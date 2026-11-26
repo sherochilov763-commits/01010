@@ -1,5 +1,7 @@
-# Har bir yangilanishda avtomatik testlar. Railway'da «Wait for CI» yoqilgan bo'lsa,
-# testlar o'tmaguncha yangi versiya ishga chiqmaydi — eski versiya ishlashda davom etadi.
+# Testlar ikki xil:
+#  • har push'da — tezkor: unit, xavfsizlik, build (~2 daqiqa);
+#  • har kuni 22:00 (Toshkent) — butun sayt (E2E, ~30 daqiqa), faqat o'sha kuni o'zgarish bo'lgan bo'lsa.
+#    Qo'lda ham ishga tushirish mumkin: GitHub → Actions → Testlar → «Run workflow».
 name: Testlar
 
 on:
@@ -7,16 +9,32 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "0 17 * * *"   # 17:00 UTC = 22:00 Toshkent
+  workflow_dispatch:
 
 jobs:
   test:
-    name: Unit + E2E
+    name: Unit + (kechqurun) E2E
     runs-on: ubuntu-24.04  # Playwright 1.56 ubuntu-26.04 ni qo'llamaydi
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      # Kechki tekshiruv: so'nggi 24 soatda main'ga o'zgarish kelmagan bo'lsa — butun sayt testi o'tkazib yuboriladi
+      - name: Bugun o'zgarish bormi
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -z "$(git log --since='24 hours ago' --oneline)" ]; then
+            echo "Bugun o'zgarish yo'q — kechki test o'tkazib yuborildi"; echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+          # Butun sayt testi: faqat kechqurun yoki qo'lda
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "e2e=1" >> "$GITHUB_OUTPUT"; fi
 
       - uses: actions/setup-node@v4
+        if: steps.changed.outputs.skip != '1'
         with:
           node-version: 20
           cache: npm
@@ -25,29 +43,36 @@ jobs:
             frontend/package-lock.json
 
       - name: Kutubxonalar
+        if: steps.changed.outputs.skip != '1'
         run: |
           npm ci --prefix backend
           npm ci --prefix frontend
 
       - name: Unit testlar (mavzular, pul himoyasi, menyu, xatolar)
+        if: steps.changed.outputs.skip != '1'
         run: npm run test:unit
 
       - name: Xavfsizlik testlari (ma'lum hujumlar takrorlanadi)
+        if: steps.changed.outputs.skip != '1'
         run: npm run test:security
 
       - name: Build
+        if: steps.changed.outputs.skip != '1'
         run: npm run build
 
       - uses: actions/setup-python@v5
+        if: steps.changed.outputs.e2e == '1' && steps.changed.outputs.skip != '1'
         with:
           python-version: "3.11"
 
       - name: Playwright (Chromium)
+        if: steps.changed.outputs.e2e == '1' && steps.changed.outputs.skip != '1'
         run: |
           pip install playwright==1.56.0 pillow libfaketime
           python -m playwright install --with-deps chromium
 
       - name: E2E testlar (haqiqiy server + brauzer)
+        if: steps.changed.outputs.e2e == '1' && steps.changed.outputs.skip != '1'
         # Testlar Toshkent vaqtida yozilgan (brauzer ham Asia/Tashkent) — UTC'da 19:00–24:00 oralig'ida
         # «bugun» sanasi bir kunga farq qilib, vazifa testlari yiqilardi
         # Kechasi push qilinganda ham yiqilmasin — run.sh testlarni soxta «bugun 20:00» da ishlatadi (libfaketime)

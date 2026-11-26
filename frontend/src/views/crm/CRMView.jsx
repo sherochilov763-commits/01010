@@ -4,7 +4,7 @@ import { Button, ConfirmDialog, Field, Incremental, Modal, getInputStyle, initia
 import { isWorkerRole, leadStagesFor } from "../../constants.js";
 import { LINES, LineContext, leadLineOf, useLine } from "../../lib/lines.js";
 import { LineHeader } from "../../components/LineSelector.jsx";
-import { LEAD_CARD_CSS, LeadCard, PriorityIcon, leadSignals } from "./LeadCard.jsx";
+import { LEAD_CARD_CSS, LeadCard, PriorityIcon, dealOf, leadSignals } from "./LeadCard.jsx";
 import { LeadPanel } from "./LeadPanel.jsx";
 import { PRIORITIES, PRIORITY_KEYS, priorityOf, sortLeads } from "../../lib/leadPriority.js";
 import { fetchChatTools, fetchJobs, fetchTelegramChats } from "../../storage.js";
@@ -421,7 +421,10 @@ function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: al
     e.preventDefault();
     const leadId = e.dataTransfer.getData("text/plain") || draggedLeadId;
     const lead = (leads || []).find((l) => l.id === leadId);
-    if (lead && lead.stage !== stageKey) onMoveLead(lead, stageKey);
+    // 142-eskiz: buyurtmasi yo'q lidni ish bosqichiga sudrash — «Smeta / Buyurtma» oynasi (buyurtmasiz ish bosqichi bo'lmaydi)
+    if (lead && ["design", "printing", "ready"].includes(stageKey) && ["new", "measure", "negotiation"].includes(lead.stage) && !dealOf(lead, orders)) {
+      onCreateOrderFromLead?.(lead);
+    } else if (lead && lead.stage !== stageKey) onMoveLead(lead, stageKey);
     setDraggedLeadId(null);
     setDragOverStage(null);
   }

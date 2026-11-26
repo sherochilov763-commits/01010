@@ -648,6 +648,9 @@ export const saveSalesConfig = (cfg) => apiReq("/sales/config", "PUT", cfg).then
 export const saveQuote = (leadId, body) => apiReq(`/quotes/${encodeURIComponent(leadId)}`, "PUT", body);
 export const createQuote = (body) => apiReq("/quotes", "POST", body);
 export const convertQuote = (body) => apiReq("/quotes/convert", "POST", body);
+// 142-eskiz: Buyurtmalar ko'rinishi (har xodim o'zi uchun)
+export const fetchOrdersView = () => apiReq("/me/orders-view");
+export const putOrdersView = (prefs) => apiReq("/me/orders-view", "PUT", { prefs });
 // Avans kam — rahbarga so'rov (Telegram'da tasdiqlanadi)
 export const requestQuoteOrder = (body) => apiReq("/quotes/request", "POST", body);
 export const fetchQuoteRequests = () => apiReq("/quotes/requests");

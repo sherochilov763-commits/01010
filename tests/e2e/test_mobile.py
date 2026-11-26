@@ -97,7 +97,8 @@ async def main():
         # Topshirildi
         await touch_swipe(m, cdp, R1, -230)
         await m.locator("[data-order-row='UV-261013-004'] [data-testid=m-deliver]").click(); await m.wait_for_timeout(1200)
-        st = await m.locator("[data-order-row='UV-261013-004'] [data-stage]").get_attribute("data-stage")
+        # 142-eskiz: «Oddiy» ko'rinishda qatorda bosqich belgisi yo'q — holat serverdan tekshiriladi
+        st = [o for o in orders(adm) if o.get("orderNumber") == "UV-261013-004"][0].get("prodStage")
         ok("surib «Topshirildi» → holat delivered", st == "delivered", st)
         # vertikal aylantirish qatorni ochmaydi
         await drag(m, "[data-order-row='UV-261012-001'] .uvix-swipe-fg", 6, -120)

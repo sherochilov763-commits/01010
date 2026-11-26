@@ -17,6 +17,7 @@ import { ChatHistorySection } from "./ChatHistorySection.jsx";
 import { FeedbackSection } from "./FeedbackSection.jsx";
 import { AppearancePreviewCard, AppearanceSection, CompanyAppearanceCard } from "./AppearanceSection.jsx";
 import { VoiceSettingsCard } from "../../components/VoiceAssistant.jsx";
+import { OrdersViewCard } from "./OrdersViewCard.jsx";
 import { TrashSection } from "./TrashSection.jsx";
 import { BackupRestoreSection } from "./BackupRestoreSection.jsx";
 import { TelegramAccountSection } from "./TelegramAccountSection.jsx";
@@ -340,6 +341,7 @@ function useSettingsBody({ onOpenView, categories, notif, bgState, currentUser, 
       {isAdmin && companyAppearance && <CompanyAppearanceCard appearance={appearance} company={companyAppearance} onApply={onApplyCompanyAppearance} />}
       <AppearancePreviewCard appearance={appearance} />
       {bgState && <BackgroundSection bgState={bgState} />}
+      <OrdersViewCard />
       <VoiceSettingsCard />
     </>,
     bildirish: <>

@@ -106,6 +106,7 @@ function PayBar({ pct, left, wide }) {
 
 /* ---------------- ORDERS VIEW ---------------- */
 const LabelModal = lazy(() => import("./LabelModal.jsx"));
+import { orderCosts, useOrdersView } from "../../lib/ordersView.js";
 
 export function OrdersView({ onNewOrder, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat }) {
   // Rollar va huquqlar: o'chirish — «Ha» (so'rovsiz) / «So'rov» (rahbar tasdiqlaydi) / «Yo'q»
@@ -114,6 +115,8 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
   const canEdit = (o) => !!o && (isAdmin || scope("orders.edit") === "all" || scope("orders.edit") === "line" || (scope("orders.edit") === "own" && o.createdBy === currentUser.name));
   const canDel = (o) => !!o && (isAdmin || (can("orders.delete") && (scope("orders.edit") === "all" || scope("orders.edit") === "line" || (scope("orders.edit") === "own" && o.createdBy === currentUser.name))));
   const isMobile = useIsMobile();
+  // 142-eskiz: ko'rinish — «Oddiy» / «Batafsil» va alohida qismlar (Sozlamalar → Buyurtmalar ko'rinishi)
+  const ov = useOrdersView();
   const [modal, setModal] = useState(null); // {edit} — faqat tahrirlash (yangi buyurtma smeta orqali)
   const [viewMode, setViewModeState] = useState(readView);
   const setViewMode = (v) => setViewModeState(v);
@@ -400,7 +403,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
   ];
   // Yo'nalish chiplari — faqat «Ikkalasi» rejimida (aks holda butun ilova bitta yo'nalishda)
   const lineChips = [];
-  const stageChips = PROD_STAGES.filter((k) => stageCounts[k] || stageF === k);
+  const stageChips = ov.stages ? PROD_STAGES.filter((k) => stageCounts[k] || stageF === k) : [];
   const stageChip = (k) => {
     const c = prodColors(k); const on = stageF === k;
     return (
@@ -426,6 +429,8 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
   );
   const listPaid = list.reduce((sum, o) => sum + orderTotalPaid(o), 0);
   const listDebt = list.reduce((sum, o) => sum + Math.max(0, orderDebt(o)), 0);
+  const listCost = useMemo(() => (ov.cost ? list.reduce((a, o) => { const c = orderCosts(o, transactions); return { total: a.total + c.total, profit: a.profit + c.profit }; }, { total: 0, profit: 0 }) : { total: 0, profit: 0 }), [ov.cost, list, transactions]);
+  const colCount = 4 + (ov.stages ? 1 : 0) + (ov.cost ? 3 : 0) + (ov.debt ? 2 : 0);
   const viewToggle = (
     <div role="group" aria-label="Ko'rinish" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 9, padding: 3, gap: 2, flexShrink: 0 }}>
       {[["customers", "Mijoz bo'yicha"], ["list", "Ro'yxat"]].map(([v, l]) => (
@@ -455,7 +460,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
           className="uvix-row" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "center", padding: "9px 14px 9px 30px", borderTop: `1px dashed ${THEME.border}`, cursor: "pointer" }}>
           <span style={{ minWidth: 0 }}>
             <b style={{ fontWeight: 600 }}>{orderTitle(o)}</b><span style={{ color: THEME.muted, fontVariantNumeric: "tabular-nums" }}> · {o.orderNumber}</span>{o.place && <> <PlaceTag place={o.place} small /></>}
-            <span style={{ display: "block", marginTop: 4 }}><StageChip stage={st} /></span>
+            {ov.stages && <span style={{ display: "block", marginTop: 4 }}><StageChip stage={st} /></span>}
           </span>
           <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: debt > 0 ? THEME.rose : THEME.dim }}>{debt > 0 ? fmt(debt) : "—"}</span>
         </div>
@@ -470,7 +475,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
             <b style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13.5, overflow: "hidden", whiteSpace: "nowrap", minWidth: 0 }}><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span>{o.place && <PlaceTag place={o.place} small />}</b>
             <span style={{ display: "block", fontSize: 12, color: THEME.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{o.orderNumber} · {compact ? fmt(o.agreementUzs || 0) : shortDateUz(o.date)}{st && !compact ? ` · ${stageHint(o, empById) || ""}` : ""}</span>
           </span>
-          <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}><StageChip stage={st} />{!compact && <MiniMetro stage={st} />}</span>
+          <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>{ov.stages && <><StageChip stage={st} />{!compact && <MiniMetro stage={st} />}</>}</span>
           <PayBar pct={payOf(paid, o.agreementUzs || 0)} left={debt} />
           {!compact && <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmt(o.agreementUzs || 0)}</span>}
           <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: debt > 0 ? THEME.rose : THEME.dim }}>{debt > 0 ? fmt(debt) : "—"}</span>
@@ -495,7 +500,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
         </div>
         {!cards && (
           <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 10, padding: "9px 16px", background: THEME.isDark ? THEME.hover : "#FAFAFA", borderBottom: `1px solid ${THEME.border}`, fontSize: 12, color: THEME.muted }}>
-            <span /><span>Mijoz</span><span>{compact ? "Bosqich" : "Ish bosqichi"}</span><span>To'lov</span>{!compact && <span style={{ textAlign: "right" }}>Summa</span>}<span style={{ textAlign: "right" }}>Qarz</span><span style={{ textAlign: "right" }}>{compact ? "" : "Amal"}</span>
+            <span /><span>Mijoz</span><span>{!ov.stages ? "" : compact ? "Bosqich" : "Ish bosqichi"}</span><span>To'lov</span>{!compact && <span style={{ textAlign: "right" }}>Summa</span>}<span style={{ textAlign: "right" }}>Qarz</span><span style={{ textAlign: "right" }}>{compact ? "" : "Amal"}</span>
           </div>
         )}
         {sorted.map((g) => {
@@ -530,7 +535,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
                         <div style={{ fontSize: 12, color: THEME.dim }}>{g.orders.length} ta · {fmt(g.total)}{g.debt > 0 ? <span style={{ color: THEME.rose }}> · qarz {fmt(g.debt)}</span> : ""}</div>
                       </div>
                     </div>
-                    <div style={{ marginTop: 8 }}><StageBar counts={g.stages} /></div>
+                    {ov.stages && <div style={{ marginTop: 8 }}><StageBar counts={g.stages} /></div>}
                     <div style={{ marginTop: 6 }}><PayBar pct={payOf(paid, g.total)} left={g.debt} wide /></div>
                     {payBtn && <div style={{ marginTop: 8 }}>{payBtn}</div>}
                   </>
@@ -544,7 +549,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
                         <span style={{ display: "block", fontSize: 12, color: THEME.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{compact ? <><b style={{ color: THEME.text, fontVariantNumeric: "tabular-nums" }}>{fmt(g.total)}</b> · {g.orders.length} ta · </> : `${sub} · `}<b style={{ color: lines.length > 1 ? THEME.muted : lineColor(lines[0], THEME.isDark) }}>{compact ? (lines.length > 1 ? "2 yo'n." : lines[0] === "UVONYX" ? "ONYX" : "UVIX") : lineTxt}</b></span>
                       </span>
                     </span>
-                    <MetroLine counts={g.stages} orders={g.orders} stageOf={stageOf} compact={compact} onPick={(st) => setStageF(stageF === st ? null : st)} />
+                    {ov.stages ? <MetroLine counts={g.stages} orders={g.orders} stageOf={stageOf} compact={compact} onPick={(st) => setStageF(stageF === st ? null : st)} /> : <span />}
                     <PayBar pct={payOf(paid, g.total)} left={g.debt} />
                     {!compact && <span style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fmt(g.total)}</span>}
                     <span style={{ textAlign: "right", fontWeight: g.debt ? 600 : 400, color: g.debt ? THEME.rose : THEME.dim, fontVariantNumeric: "tabular-nums" }}>{g.debt ? fmt(g.debt) : "—"}</span>
@@ -657,7 +662,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
               const st = stageOf(o);
               const ct = contactOf(o);
               return (
-                <MobileOrderRow key={o.id} order={o} stage={st} paid={paid} debt={debt} total={total}
+                <MobileOrderRow key={o.id} order={o} stage={st} showStage={ov.stages} paid={paid} debt={debt} total={total}
                   pinned={marks.pinSet.has(o.id)} onPin={() => marks.togglePin(o.id)}
                   open={swiped?.id === o.id ? swiped.side : null}
                   onOpenChange={(side) => setSwiped(side ? { id: o.id, side } : null)}
@@ -673,7 +678,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
           <table className="uvix-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
             <thead>
               <tr style={{ textAlign: "left", background: THEME.isDark ? THEME.hover : "#FAFAFA", borderBottom: `1px solid ${THEME.border}` }}>
-                {[["Buyurtma"], ["Mijoz"], ["Holat"], ["Material"], ["Summa, so'm", "right"], ["To'langan", "right"], ["Qarz", "right"], [""]].map(([h, al]) => (
+                {[["Buyurtma"], ["Mijoz"], ov.stages && ["Holat"], ov.cost && ["Material"], ["Summa, so'm", "right"], ov.debt && ["To'langan", "right"], ov.debt && ["Qarz", "right"], ov.cost && ["Xarajat"], ov.cost && ["Foyda", "right"], [""]].filter(Boolean).map(([h, al]) => (
                   <th key={h || "act"} style={{ padding: "10px 16px", fontSize: 12.5, color: THEME.muted, fontWeight: 500, whiteSpace: "nowrap", textAlign: al || "left" }}>{h}</th>
                 ))}
               </tr>
@@ -689,7 +694,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
                 const mat = [o.materialType, o.area ? `${String(o.area).replace(".", ",")} m²` : ""].filter(Boolean).join(" · ");
                 const st = stageOf(o);
                 return (<Fragment key={o.id}>
-                  {lineHead && <tr data-line-group={lineOfOrder(o)}><td colSpan={8} style={{ padding: "9px 16px", fontWeight: 800, fontSize: 13, color: lineColor(lineOfOrder(o), THEME.isDark), background: lineColor(lineOfOrder(o), THEME.isDark) + "12", borderTop: `3px solid ${lineColor(lineOfOrder(o), THEME.isDark)}` }}>● {lineOfOrder(o)} · {list.filter((x) => lineOfOrder(x) === lineOfOrder(o)).length} ta</td></tr>}
+                  {lineHead && <tr data-line-group={lineOfOrder(o)}><td colSpan={colCount} style={{ padding: "9px 16px", fontWeight: 800, fontSize: 13, color: lineColor(lineOfOrder(o), THEME.isDark), background: lineColor(lineOfOrder(o), THEME.isDark) + "12", borderTop: `3px solid ${lineColor(lineOfOrder(o), THEME.isDark)}` }}>● {lineOfOrder(o)} · {list.filter((x) => lineOfOrder(x) === lineOfOrder(o)).length} ta</td></tr>}
                   <tr key={o.id} data-flip={o.id} data-order={o.orderNumber} className={`uvix-row${isSel ? " uvix-row-selected" : ""}`} aria-selected={isSel}
                     style={{ borderBottom: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined }}
                     onMouseEnter={(e) => pv.enter(o, e.currentTarget)} onMouseLeave={pv.leave}
@@ -707,7 +712,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
                         <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 11.5 }}>{o.orderNumber}</span>
                         <span>·</span>
                         {shortDateUz(o.date)}
-                        {o.subcategory && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.muted, background: THEME.chip, padding: "0 5px", borderRadius: 4, lineHeight: "17px" }}>{o.subcategory}</span>}
+                        {ov.line && o.subcategory && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.muted, background: THEME.chip, padding: "0 5px", borderRadius: 4, lineHeight: "17px" }}>{o.subcategory}</span>}
                         {o.groupId && o.groupSize > 1 && <span data-group={o.groupId} style={{ fontSize: 11, fontWeight: 600, color: THEME.violet, background: THEME.violetSoft, padding: "0 6px", borderRadius: 4, lineHeight: "17px" }}>{o.groupId} · {o.groupIdx}/{o.groupSize}</span>}
                       </div>
                       </div>
@@ -718,14 +723,14 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
                         <Avatar name={o.customer} size={28} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "-"}</div>
-                          {o.manager && <div style={{ fontSize: 12, color: THEME.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.manager}</div>}
+                          {ov.people && o.manager && <div style={{ fontSize: 12, color: THEME.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.manager}</div>}
                         </div>
                       </div>
                     </td>
-                    <td style={{ padding: "10px 16px", maxWidth: 190 }}><StageChip stage={st} hint={st ? stageHint(o, empById) : ""} /></td>
-                    <td style={{ padding: "10px 16px", maxWidth: 200 }}>
+                    {ov.stages && <td style={{ padding: "10px 16px", maxWidth: 190 }}><StageChip stage={st} hint={st ? stageHint(o, empById) : ""} /></td>}
+                    {ov.cost && <td style={{ padding: "10px 16px", maxWidth: 200 }}>
                       <div style={{ color: mat ? THEME.mutedDark : THEME.dim, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{mat || "—"}</div>
-                    </td>
+                    </td>}
                     <td style={{ padding: "10px 16px", whiteSpace: "nowrap", textAlign: "right" }}>
                       {brakSum > 0 ? (
                         <>
@@ -737,8 +742,14 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
                       )}
                       {o.agreementUsd ? <div style={{ fontSize: 12, color: THEME.dim }}>{usd(o.agreementUsd)}</div> : null}
                     </td>
-                    <td style={{ padding: "10px 16px", whiteSpace: "nowrap", textAlign: "right", color: paid ? THEME.text : THEME.dim }}>{paid ? fmt(paid) : "—"}</td>
-                    <td style={{ padding: "10px 16px", whiteSpace: "nowrap", textAlign: "right", fontWeight: debt > 0 ? 600 : 400, color: debt > 0 ? THEME.rose : THEME.dim }}>{debt > 0 ? fmt(debt) : "—"}</td>
+                    {ov.debt && <td style={{ padding: "10px 16px", whiteSpace: "nowrap", textAlign: "right", color: paid ? THEME.text : THEME.dim }}>{paid ? fmt(paid) : "—"}</td>}
+                    {ov.debt && <td style={{ padding: "10px 16px", whiteSpace: "nowrap", textAlign: "right", fontWeight: debt > 0 ? 600 : 400, color: debt > 0 ? THEME.rose : THEME.dim }}>{debt > 0 ? fmt(debt) : "—"}</td>}
+                    {ov.cost && (() => { const c = orderCosts(o, transactions); return (<>
+                      <td data-testid="order-cost" style={{ padding: "8px 16px", maxWidth: 260 }}>
+                        {c.total > 0 ? <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>{Object.entries(c.by).map(([k, v]) => <span key={k} style={{ fontSize: 11.5, padding: "1px 6px", borderRadius: 5, background: THEME.chip, color: THEME.mutedDark, whiteSpace: "nowrap" }}>{k} {fmt(v)}</span>)}</div> : <span style={{ color: THEME.dim }}>—</span>}
+                      </td>
+                      <td data-testid="order-profit" style={{ padding: "10px 16px", whiteSpace: "nowrap", textAlign: "right", fontWeight: 600, color: c.profit >= 0 ? THEME.green : THEME.rose }}>{fmt(c.profit)}</td>
+                    </>); })()}
                     <td style={{ padding: "6px 12px 6px 4px", width: 1 }} onClick={(e) => e.stopPropagation()}>
                       <div className="uvix-row-actions" style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
                         <button onClick={() => setPaymentsFor(o)} title="To'lovlar" aria-label="To'lovlar" className="uvix-iconbtn" style={getIconBtn()}><Landmark size={14} /></button>
@@ -756,10 +767,12 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
             {list.length > 0 && (
               <tfoot data-testid="orders-total">
                 <tr style={{ borderTop: `2px solid ${THEME.text}` }}>
-                  <td colSpan={4} style={{ padding: "12px 16px", fontSize: 13.5 }}><b>{effMonth ? `${MONTHS_UZ[Number(effMonth.slice(5, 7)) - 1]} jami` : "Jami"}</b> <span style={{ color: THEME.muted }}>· {list.length} ta buyurtma</span></td>
+                  <td colSpan={2 + (ov.stages ? 1 : 0) + (ov.cost ? 1 : 0)} style={{ padding: "12px 16px", fontSize: 13.5 }}><b>{effMonth ? `${MONTHS_UZ[Number(effMonth.slice(5, 7)) - 1]} jami` : "Jami"}</b> <span style={{ color: THEME.muted }}>· {list.length} ta buyurtma</span></td>
                   <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(listSum)}</td>
-                  <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(listPaid)}</td>
-                  <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: listDebt > 0 ? THEME.rose : THEME.muted }}>{listDebt > 0 ? fmt(listDebt) : "—"}</td>
+                  {ov.debt && <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(listPaid)}</td>}
+                  {ov.debt && <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: listDebt > 0 ? THEME.rose : THEME.muted }}>{listDebt > 0 ? fmt(listDebt) : "—"}</td>}
+                  {ov.cost && <td data-testid="orders-cost-total" style={{ padding: "12px 16px", fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(listCost.total)}</td>}
+                  {ov.cost && <td style={{ padding: "12px 16px", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: listCost.profit >= 0 ? THEME.green : THEME.rose }}>{fmt(listCost.profit)}</td>}
                   <td />
                 </tr>
               </tfoot>

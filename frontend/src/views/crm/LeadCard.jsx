@@ -3,7 +3,7 @@
 // bir xil o'lchamdagi belgilar: muhimlik · yo'nalish · keyingi ish · yangi xabar · sovish · qayta mijoz · smeta · manba.
 // Kartani bosish — o'ngdan (telefonda pastdan) lid paneli ochiladi (LeadPanel.jsx).
 import { useEffect, useRef } from "react";
-import { ArrowLeft, ArrowRight, CalendarClock, Check, FileText, MessageCircle, Pencil, Phone, Repeat, Ruler, Snowflake, Timer } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarClock, Check, FileText, MessageCircle, PackageCheck, Pencil, Phone, Repeat, Ruler, Snowflake, Timer } from "lucide-react";
 import { LINE_META, lineColor } from "../../lib/lines.js";
 import { PROD_LABEL, PROD_STAGES, prodColors } from "../../lib/production.js";
 import { orderTotalPaid } from "../../lib/finance.js";
@@ -240,6 +240,12 @@ export function LeadCard({ lead, line, showLine, orders, jobs, employees, compac
           {sig.coldDays > 0 && !sig.wait && <Chip tone="cold" tip={`${sig.coldDays} kundan beri harakat yo'q — lid sovib qolmasin`} testid={sig.coldDays >= 14 ? "stale-badge" : "lead-cold"}><Snowflake size={11} />{sig.coldDays} kun</Chip>}
           {sig.prevCount > 0 && <Chip tone="rep" tip={`Qayta mijoz: avval ${sig.prevCount} ta buyurtma\nJami ${money(sig.prevSum)}`} testid="lead-repeat"><Repeat size={11} />{sig.prevCount + 1}-marta</Chip>}
           {!deal && q && <Chip tone="quote" tip={`Smeta ${q.no} · ${money(q.total)}\nBosing — to'lov / buyurtma`} testid="lead-quote-cta" onClick={stop(onCreateOrder)} style={{ cursor: "pointer" }}><FileText size={11} />{q.no}</Chip>}
+          {!deal && !closed && onCreateOrder && (
+            <button type="button" data-testid="lead-to-order" onClick={stop(onCreateOrder)} title={q ? `Smeta ${q.no} · ${money(q.total)} — buyurtmaga o'tkazish` : "Buyurtmaga o'tkazish — Smeta / Buyurtma oynasi"}
+              style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 22, padding: "0 8px", borderRadius: 6, border: 0, background: THEME.greenBg, color: THEME.greenText || THEME.green, fontFamily: "inherit", fontSize: 11.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+              <PackageCheck size={12} />Buyurtmaga
+            </button>
+          )}
           {src && <span data-testid="source-chip" data-tip={`Manba: ${src.text}`} style={{ position: "relative", marginLeft: "auto", width: 20, height: 20, borderRadius: 6, background: `${src.color}1C`, color: src.color, display: "inline-grid", placeItems: "center", flexShrink: 0 }}><SrcIcon size={11} strokeWidth={2.4} /></span>}
         </div>
       </>}
