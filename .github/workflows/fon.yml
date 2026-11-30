@@ -4,12 +4,13 @@ permissions: { contents: write }
 jobs:
   get:
     runs-on: ubuntu-24.04
+    if: "!contains(github.event.head_commit.message, 'fon-tayyor')"
     steps:
       - uses: actions/checkout@v4
       - run: |
           mkdir -p fon
-          curl -sSfL -o fon/a.jpg "https://downloadscdn6.magnific.com/548821/35/34861.jpg?filename=trees-forest-frost-top-view-background-abstract-drone-view-nature-seasonal-winter-spruce.jpg&token=exp=1796059930~hmac=317fff6aa5878c6f8b0d15468208ba55"
-          curl -sSfL -o fon/b.jpg "https://downloadscdn6.magnific.com/181624/49/48742.jpg?filename=aerial-shot-beautiful-forest-completely-covered-with-snow.jpg&token=exp=1796059934~hmac=55a1b507bce15ebe513b1685716234ea"
+          curl -sSfL -o fon/v.mp4 "https://pikaso.cdnpk.net/private/production/6211577031/026ab2d2-db31-4bca-a356-99b721d70fa8-0.mp4?token=exp=1796256000~hmac=5c080658bf217bab48aa97a9f3e43bcbe4cafe93fa40830643a241b55fbf0008"
+          curl -sSfL -o fon/p.png "https://pikaso.cdnpk.net/private/production/6211399938/render.png?token=exp=1796256000~hmac=9a3e56c8e6c6a5acaaa7435fc83ee45fb7e7f5b959e31f73af2f57f3398ffeae"
           ls -la fon
           git config user.name bot && git config user.email bot@users.noreply.github.com
-          git add fon && git commit -m "fon" && git push origin HEAD:tmp-fon
+          git add fon && git commit -m "fon-tayyor" && git push origin HEAD:tmp-fon
