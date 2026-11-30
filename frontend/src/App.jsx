@@ -188,7 +188,8 @@ function AppInner() {
   // Shaxsiy fon va shisha rejimi (faqat kompyuterda — telefonda tezlik uchun o'chiq)
   const bgState = useBackground(!!currentUser && !isWorkerRole(currentUser.role));
   const narrow = useBgSuppressed();
-  const bgOn = !!bgState.resolved && !narrow;
+  // 153: fasl foni telefonda ham (yengil rejimda); boshqa fonlar telefonda tezlik uchun o'chiq
+  const bgOn = !!bgState.resolved && (!narrow || bgState.bg.kind === "season");
   const glassOn = bgOn && bgState.bg.glass;
   const nightDark = bgOn && bgState.bg.kind === "dynamic" && bgState.bg.nightDark && bgState.resolved.dark;
   const appearance = useMemo(() => resolveAppearance(companyAppearance, myAppearance, currentUser?.role), [companyAppearance, myAppearance, currentUser?.role]);
@@ -369,6 +370,8 @@ function AppInner() {
     return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };
   }, [currentUser]);
 
+  // 153: shisha rejimi shell'dan tashqaridagi qismlarga (pastki menyu) ham — body sinfi orqali
+  useEffect(() => { document.body.classList.toggle("uvix-glass-on", glassOn); return () => document.body.classList.remove("uvix-glass-on"); }, [glassOn]);
   // Brauzer/telefon yuqori panel rangi joriy mavzuga mos bo'lsin
   useEffect(() => {
     const m = document.querySelector('meta[name="theme-color"]');
@@ -934,7 +937,16 @@ function AppInner() {
         /* Fon (oboi) — sahifa ortida qotib turadi; ustida yumshoq parda, yozuvlar o'qilsin */
         .uvix-bg { position: fixed; inset: 0; z-index: -1; background-size: cover; background-position: center; pointer-events: none; }
         .uvix-bg::after { content: ""; position: absolute; inset: 0; background: ${glassOn ? `rgba(0,0,0,${Math.min(0.85, (bgState.resolved?.dark ? 0.22 : 0.64) + (bgState.bg.dim || 0))})` : withAlpha(THEME.surface, Math.min(0.85, 0.35 + (bgState.bg.dim || 0)))}; }
-        @media ${BG_OFF_QUERY} { .uvix-bg { display: none; } }
+        @media ${BG_OFF_QUERY} { .uvix-bg:not(.uvix-bg-season) { display: none; } }
+        /* 153: telefonda muzli shisha — yengilroq xiralashtirish, suzuvchi shisha pastki menyu */
+        @media (max-width: 860px) {
+          .uvix-glass .uvix-card, .uvix-glass .uvix-order-panel { -webkit-backdrop-filter: blur(10px) saturate(1.2) !important; backdrop-filter: blur(10px) saturate(1.2) !important; border-radius: 18px !important; }
+          .uvix-glass-on .uvix-bottomnav { left: 12px !important; right: 12px !important; bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important; padding: 6px 4px !important; border-radius: 24px; background: rgba(20,28,38,0.58) !important; -webkit-backdrop-filter: blur(16px) saturate(1.3) !important; backdrop-filter: blur(16px) saturate(1.3) !important; border: 1px solid rgba(255,255,255,0.12) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 14px 36px rgba(0,0,0,0.35); }
+          .uvix-glass-on .uvix-tab[aria-current=page] { color: ${THEME.violet} !important; }
+          .uvix-glass .uvix-main-pad { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)) !important; }
+          .uvix-glass .uvix-iconbtn, .uvix-glass .uvix-topbar button:not(.uvix-hplus) { background: rgba(255,255,255,0.08) !important; border-color: rgba(255,255,255,0.12) !important; }
+          .uvix-glass .uvix-m-filters { background: rgba(16,22,30,0.55) !important; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+        }
         /* Shisha rejimi (Bitrix24 kabi): panellar shaffof, fon ko'rinadi, matn oq */
         .uvix-glass .uvix-glass-side { background: rgba(14,14,16,0.42) !important; -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3); border-color: rgba(255,255,255,0.08) !important; }
         .uvix-glass .uvix-card, .uvix-glass .uvix-order-panel { background: rgba(20,20,23,0.5) !important; border-color: rgba(255,255,255,0.09) !important; -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
@@ -1127,7 +1139,7 @@ function AppInner() {
         ${APPROVALS_CSS()}
         ${LOCK_CSS()}
       `}</style>
-      {bgOn && <div className="uvix-bg no-print" aria-hidden="true" data-testid="app-bg" data-phase={bgState.resolved.phase || ""} data-season={season || ""} style={{ backgroundImage: `url("${bgState.resolved.url}")` }} />}
+      {bgOn && <div className={`uvix-bg no-print${season ? " uvix-bg-season" : ""}`} aria-hidden="true" data-testid="app-bg" data-phase={bgState.resolved.phase || ""} data-season={season || ""} style={{ backgroundImage: `url("${bgState.resolved.url}")` }} />}
       <SeasonFx season={season} enabled={!!season && bgState.bg.anim !== false} />
       <div className={`uvix-shell uvix-layout-${navCfg.layout} uvix-density-${appearance.density || "comfortable"}${bgOn ? " uvix-has-bg" : ""}${glassOn ? " uvix-glass" : ""}`} style={{ display: "flex", minHeight: "100vh", background: bgOn ? "transparent" : THEME.surface, maxWidth: "100vw", overflowX: navCfg.layout === "top" ? "visible" : "hidden" }}>
         <Sidebar nav={visibleNav} navCfg={navCfg} view={navView} setView={goView} user={currentUser} onLogout={logout} sidebarStyle={appearance.sidebarStyle} isOpen={sidebarOpen} onClose={() => { setSidebarOpen(false); navCfg.setEditing(false); }} badges={navBadges}

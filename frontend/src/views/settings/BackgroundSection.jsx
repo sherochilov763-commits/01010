@@ -96,7 +96,7 @@ export function BackgroundSection({ bgState }) {
             style={{ accentColor: THEME.violet, width: 140 }} aria-label="Fonni xiralashtirish" />
         </label>
       </div>
-      {suppressed && bg.kind !== "none" && (
+      {suppressed && bg.kind !== "none" && bg.kind !== "season" && (
         <div role="status" data-testid="bg-suppressed" style={{ fontSize: 12.5, marginTop: 12, padding: "8px 10px", borderRadius: 8, background: THEME.amberBg, color: THEME.amber }}>
           Fon saqlandi, lekin bu qurilmada ko'rsatilmaydi (telefon yoki planshet). Kompyuterda ochganingizda ko'rinadi.
         </div>

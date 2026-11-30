@@ -4,6 +4,7 @@ import { useBackToClose } from "../lib/history.js";
 import { Avatar, Button, Card, EmptyState, MetricCard, SectionTitle, getInputStyle } from "../components/ui.jsx";
 import { DASHBOARD_GROUPS, DASHBOARD_SIZE_SPANS, DASHBOARD_WIDGET_CATALOG, GLASS_DASHBOARD_MAIN } from "../constants.js";
 import { ActiveOrder, LineRings, MonthBars, PayGauge, TgChatsCard } from "./dashboard/GlassWidgets.jsx";
+import { PhoneHome } from "./dashboard/PhoneHome.jsx";
 import { computeFinanceStats, orderDebt } from "../lib/finance.js";
 import { dateLabel, fmt, localDateStr, money, monthKey, monthLabel, todayStr, usd } from "../lib/format.js";
 import { THEME, CHART_COLORS } from "../theme.js";
@@ -257,7 +258,7 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
   // Huquq yo'q bo'lsa — kassa/foyda kartalari ko'rsatilmaydi
   const HIDDEN_BY_PERM = new Set([...(canCash ? [] : ["m_totalMoney", "paymentMethods"]), ...(canProfit ? [] : ["m_addedValue", "m_kraska", "fixedCosts"])]);
   // 143c: shisha (fasl) fonida — muzli shisha tartibi; asosiy guruhdan tashqari bloklar xodimning tartibida qoladi
-  const glassPreset = THEME.mode === "glass" && !editMode && !cfg.hasMine;
+  const glassPreset = THEME.mode === "glass" && !editMode && !cfg.hasMine && !phone; // telefonda o'z tuzilishi qoladi
   const glassIds = new Set(GLASS_DASHBOARD_MAIN.map(([id]) => id));
   const [archOpen, setArchOpen] = useState(false);
   // Arxiv: xodim tartibidagi qolgan (ko'rinadigan) bloklar — o'chirilmaydi, faqat yig'ilib turadi
@@ -588,7 +589,7 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
       { id: "customersStats", icon: Users, c: THEME.blue || THEME.violet, t: "Mijozlar", s: `${CS.fresh} yangi · ${CS.returning} qaytgan`, v: `${CS.customers}`, v2: "mijoz" },
       { id: "recentPay", icon: Banknote, c: THEME.green, t: "So'nggi to'lovlar", s: "kim, qachon, qaysi buyurtmaga", v: `${K.payCount} ta` },
     ].filter((r) => r.perm !== false && (visibleIds.has(r.id) || !DASHBOARD_WIDGET_CATALOG.some((c) => c.id === r.id)));
-    return (
+    const report = (
       <div className="uvix-preport" data-testid="phone-report" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div role="group" aria-label="Davr" className="uvix-preport-chips">
           {[{ v: "today", l: "Bugun" }, { v: "week", l: "Hafta" }, { v: "mtd", l: "Oy boshidan" }].map((o) => (
@@ -620,6 +621,17 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
         <style>{PHONE_REPORT_CSS()}</style>
       </div>
     );
+    // 155-eskiz (2-variant): muzli shisha rejimida telefon bosh sahifasi — 4 raqam + «Qilish kerak / Ishda»; eski hisobot «Batafsil» ichida
+    if (THEME.mode === "glass") {
+      const newLeads = (leads || []).filter((l) => l && !l.deletedAt && l.stage === "new").length;
+      return (
+        <PhoneHome K={K} cashNow={cashNow} canCash={canCash} periodLabel={{ today: "bugun", week: "bu hafta", mtd: "oy boshidan" }[periodMode] || fmtR(P)}
+          attn={attn} onAttn={onAttn} newLeads={newLeads} onLeads={() => go("crm", {})} orders={orders} stageOf={stageOf} onOpenOrder={onOpenOrder} onGo={go}>
+          {report}
+        </PhoneHome>
+      );
+    }
+    return report;
   }
 
   return (

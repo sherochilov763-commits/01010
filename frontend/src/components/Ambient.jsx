@@ -34,7 +34,8 @@ export function SeasonFx({ season, enabled }) {
         o: 0.2 + Math.random() * 0.45, k: Math.floor(Math.random() * 4),
       };
     };
-    let P = Array.from({ length: COUNT[season] || 40 }, () => mk(false));
+    const narrow = window.matchMedia?.("(max-width: 640px), (hover: none) and (pointer: coarse)").matches;
+    let P = Array.from({ length: Math.round((COUNT[season] || 40) * (narrow ? 0.3 : 1)) }, () => mk(false));
     const draw = (t) => {
       raf = requestAnimationFrame(draw);
       if (document.visibilityState !== "visible" || t - last < 30) return; // ~30 kadr/s yetarli, protsessorni ayaymiz
