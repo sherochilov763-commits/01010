@@ -2,7 +2,8 @@ import { Suspense, lazy, useContext, useEffect, useMemo, useState } from "react"
 import { AlertTriangle, Banknote, ChevronRight, Clock, CreditCard, Factory, FileBarChart2, FolderTree, Landmark, Package, PieChart, Settings, ShieldCheck, TrendingDown, TrendingUp, Users, Wallet, X } from "lucide-react";
 import { useBackToClose } from "../lib/history.js";
 import { Avatar, Button, Card, EmptyState, MetricCard, SectionTitle, getInputStyle } from "../components/ui.jsx";
-import { DASHBOARD_GROUPS, DASHBOARD_SIZE_SPANS, DASHBOARD_WIDGET_CATALOG } from "../constants.js";
+import { DASHBOARD_GROUPS, DASHBOARD_SIZE_SPANS, DASHBOARD_WIDGET_CATALOG, GLASS_DASHBOARD_MAIN } from "../constants.js";
+import { ActiveOrder, LineRings, MonthBars, PayGauge, TgChatsCard } from "./dashboard/GlassWidgets.jsx";
 import { computeFinanceStats, orderDebt } from "../lib/finance.js";
 import { dateLabel, fmt, localDateStr, money, monthKey, monthLabel, todayStr, usd } from "../lib/format.js";
 import { THEME, CHART_COLORS } from "../theme.js";
@@ -255,7 +256,16 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
   const view = editMode ? cfg.editing : cfg.shown;
   // Huquq yo'q bo'lsa — kassa/foyda kartalari ko'rsatilmaydi
   const HIDDEN_BY_PERM = new Set([...(canCash ? [] : ["m_totalMoney", "paymentMethods"]), ...(canProfit ? [] : ["m_addedValue", "m_kraska", "fixedCosts"])]);
-  const layout = view.layout.filter((w) => editMode || !HIDDEN_BY_PERM.has(w.id));
+  // 143c: shisha (fasl) fonida — muzli shisha tartibi; asosiy guruhdan tashqari bloklar xodimning tartibida qoladi
+  const glassPreset = THEME.mode === "glass" && !editMode && !cfg.hasMine;
+  const glassIds = new Set(GLASS_DASHBOARD_MAIN.map(([id]) => id));
+  const [archOpen, setArchOpen] = useState(false);
+  // Arxiv: xodim tartibidagi qolgan (ko'rinadigan) bloklar — o'chirilmaydi, faqat yig'ilib turadi
+  const archived = glassPreset ? view.layout.filter((w) => w.visible && !glassIds.has(w.id) && !HIDDEN_BY_PERM.has(w.id)) : [];
+  const baseLayout = glassPreset
+    ? [...GLASS_DASHBOARD_MAIN.map(([id, size]) => ({ id, size, visible: true })), ...(archOpen ? archived.map((w) => ({ ...w, archived: true })) : [])]
+    : view.layout;
+  const layout = baseLayout.filter((w) => editMode || !HIDDEN_BY_PERM.has(w.id));
   const cardStyles = view.cardStyles || {};
   const { dragId, onDragStart } = useDragReorder(cfg);
   const [openMenu, setOpenMenu] = useState(null);
@@ -274,6 +284,11 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
     debtAging: () => <DebtAgingCard ag={AG} canRemind={canSendMsg} onRemind={remind} onOpen={() => { setOpenTab("customers", "debt"); go("customers", {}); }} />,
     production: () => <ProductionCard pr={PR} onOpen={(f) => go("orders", f.stage ? { stage: f.stage } : {})} />,
     customersStats: () => <CustomersCard cs={CS} onOpen={() => go("customers", {})} />,
+    lineRings: () => (line === "all" ? <LineRings orders={kassaOrders || ordersIn} period={P} paymentsIn={paymentsIn} /> : null),
+    monthBars: () => <MonthBars orders={orders} paymentsIn={paymentsIn} todayKey={todayKey} />,
+    activeOrder: () => <ActiveOrder orders={orders} stageOf={stageOf} onOpen={(o) => (onOpenOrder ? onOpenOrder(o) : go("orders", { search: o.orderNumber }))} />,
+    payGauge: () => <PayGauge orders={orders} period={P} />,
+    tgChats: () => <TgChatsCard onOpen={() => go("chats", {})} />,
     lineShare: () => (line === "all" ? <LineShareCard orders={kassaOrders || ordersIn} period={P} paymentsIn={paymentsIn} /> : null),
     funnel: () => <FunnelCard leads={leads} period={P} />,
     topMaterials: () => <TopMaterialsCard list={topMaterials(orders, P)} />,
@@ -703,6 +718,12 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
           </div>
         );
       })}
+      {glassPreset && archived.length > 0 && (
+        <button type="button" data-testid="dash-archive" onClick={() => setArchOpen((v) => !v)} aria-expanded={archOpen}
+          style={{ alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 999, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.muted, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>
+          {archOpen ? "Arxivni yopish ▴" : `Arxiv · yana ${archived.length} ta blok ▾`}
+        </button>
+      )}
       {editMode && <div className="uvix-edit-spacer" aria-hidden="true" />}
       {modals}
     </div>

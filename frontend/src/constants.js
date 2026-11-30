@@ -106,6 +106,11 @@ export const DASHBOARD_WIDGET_CATALOG = [
   { id: "managers", group: "main", label: "Menejerlar: bugun · hafta · oy", defaultSize: "ml" },
   { id: "attention", group: "main", label: "Diqqat talab qiladi", defaultSize: "lg" },
   { id: "recentPay", group: "main", label: "So'nggi to'lovlar", defaultSize: "lg" },
+  { id: "lineRings", group: "main", label: "Yo'nalishlar halqasi (shisha uslubi)", defaultSize: "ml" },
+  { id: "monthBars", group: "main", label: "Oylik tushum: 12 oy, kapsula ustunlar", defaultSize: "xl" },
+  { id: "activeOrder", group: "main", label: "Faol buyurtma va bosqich chizig'i", defaultSize: "ml" },
+  { id: "payGauge", group: "main", label: "To'lov yig'ilishi (qarzsiz yopilgan %)", defaultSize: "sm" },
+  { id: "tgChats", group: "main", label: "Telegram: so'nggi yozishmalar", defaultSize: "md" },
   { id: "expenseDonut", group: "money", label: "Korxona rasxodi (dumaloq diagramma)", defaultSize: "md" },
   { id: "payTypes", group: "money", label: "To'lov turlari: naqd · karta · bank", defaultSize: "md" },
   { id: "fixedCosts", group: "money", label: "Oylik xarajatlar (doimiy xarajatlar qoplandimi)", defaultSize: "md" },
@@ -144,6 +149,9 @@ export const DEFAULT_DASHBOARD_LAYOUT = [
   "expenseDonut", "payTypes", "fixedCosts",
   "debtAging", "production", "customersStats",
 ].map((id) => ({ id, visible: true, size: DASHBOARD_WIDGET_CATALOG.find((c) => c.id === id).defaultSize }));
+// 143c — muzli shisha (fasl) fonida Dashboard shu tartibda chiqadi (xodim o'z ko'rinishini saqlamagan bo'lsa)
+// Faqat shu 6 blok; qolganlari «Arxiv» ichida (bosilganda ochiladi)
+export const GLASS_DASHBOARD_MAIN = [["kpis", "full"], ["lineRings", "ml"], ["monthBars", "xl"], ["activeOrder", "ml"], ["payGauge", "sm"], ["tgChats", "md"]];
 export const PAGE_SIZE = 25;
 
 /* ---------------- HISOBOT ---------------- */

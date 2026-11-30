@@ -195,7 +195,9 @@ function AppInner() {
   const autoNight = useAutoNight(appearance);
   // Mavzu har doim shu yakuniy holatdan hisoblanadi (shisha fon, tungi fon, avtomatik tun) — boshqa joyda setTheme chaqirilmaydi
   const season = bgOn && bgState.resolved.season ? bgState.resolved.season : null;
-  const effectiveAppearance = effectiveOf(appearance, { glass: glassOn, night: nightDark || autoNight, season });
+  const baseEffective = effectiveOf(appearance, { glass: glassOn, night: nightDark || autoNight, season });
+  // 152: Chatlar va CRM — Grafit (qorong'i) mavzuda «Telegram tun» ranglari, ko'zga yumshoqroq
+  const effectiveAppearance = (view === "chats" || view === "crm") && baseEffective.mode === "dark" && !baseEffective.glass ? { ...baseEffective, mode: "tgnight" } : baseEffective;
   useSpotlight();
   const themeKeyRef = useRef("");
   const themeKey = JSON.stringify(effectiveAppearance);
@@ -945,7 +947,20 @@ function AppInner() {
           .uvix-card { background-image: radial-gradient(380px circle at var(--mx, -400px) var(--my, -400px), ${withAlpha(THEME.isDark ? "#FFFFFF" : THEME.violet, THEME.isDark ? 0.055 : 0.04)}, transparent 60%) !important; }
         }
         .uvix-glass .uvix-card, .uvix-glass .uvix-order-panel { box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 18px 44px rgba(0,0,0,0.28) !important; }
-        .uvix-glass .uvix-glass-side { box-shadow: inset -1px 0 0 rgba(255,255,255,0.04); }
+        /* 143c: yon panel — suzuvchi yumaloq shisha, faol bo'lim oqish pill; kartochkalar kattaroq yumaloq */
+        @media (min-width: 900px) {
+          .uvix-glass .uvix-sidebar.uvix-glass-side { margin: 16px 0 16px 16px; height: auto !important; max-height: calc(100vh - 32px); align-self: flex-start; top: 16px !important; border-radius: 22px; border: 1px solid rgba(255,255,255,0.12) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 24px 60px rgba(0,0,0,0.3) !important; }
+        }
+        .uvix-glass .uvix-nav-item { border-radius: 12px !important; }
+        /* 143c: kalta yon panel — guruh sarlavhalari, belgilar va bo'sh joy yo'q, balandligi ro'yxatga teng */
+        @media (min-width: 900px) {
+          .uvix-glass .uvix-sidebar .uvix-nav-group, .uvix-glass .uvix-sidebar .uvix-nav-ic, .uvix-glass .uvix-sidebar .uvix-nav-spacer, .uvix-glass .uvix-sidebar .uvix-nav-edit { display: none !important; }
+          .uvix-glass .uvix-sidebar .uvix-nav-item { height: 36px !important; font-size: 14px !important; }
+        }
+        .uvix-glass .uvix-nav-active { background: rgba(255,255,255,0.14) !important; color: #F2F6FA !important; box-shadow: none !important; }
+        .uvix-glass .uvix-nav-active::before { display: none !important; }
+        .uvix-glass .uvix-card, .uvix-glass .uvix-order-panel { border-radius: 20px !important; }
+        .uvix-glass .uvix-search-trigger { border-radius: 12px !important; background: rgba(255,255,255,0.06) !important; }
         .uvix-dash-card, .uvix-live-toast { animation: uvixRise .45s cubic-bezier(.2,.8,.2,1) backwards; }
         @keyframes uvixRise { from { opacity: 0; transform: translateY(8px); } }
         @media (prefers-reduced-motion: reduce) { .uvix-dash-card, .uvix-live-toast { animation: none; } }

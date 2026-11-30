@@ -53,7 +53,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
               aria-current={active ? "page" : undefined}
               style={itemStyle}
             >
-              <Icon size={16} color={active ? THEME.violet : "currentColor"} style={{ flexShrink: 0 }} />
+              <Icon className="uvix-nav-ic" size={16} color={active ? THEME.violet : "currentColor"} style={{ flexShrink: 0 }} />
               <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.label}</span>
               {badge ? <span style={{ fontSize: 11, fontWeight: 700, color: THEME.rose, background: THEME.roseBg, padding: "0 7px", borderRadius: 10, lineHeight: "18px" }}>{badge > 99 ? "99+" : badge}</span> : null}
             </button>
@@ -61,8 +61,8 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
         })}
       </div>
       )}
-      {!navCfg?.editing && <div style={{ flex: 1 }} />}
-      {navCfg && !navCfg.editing && <div style={{ marginBottom: 4 }}><EditNavButton nav={navCfg} /></div>}
+      {!navCfg?.editing && <div className="uvix-nav-spacer" style={{ flex: 1 }} />}
+      {navCfg && !navCfg.editing && <div className="uvix-nav-edit" style={{ marginBottom: 4 }}><EditNavButton nav={navCfg} /></div>}
       <div style={{ borderTop: `1px solid ${THEME.navBorder}`, display: "flex", alignItems: "center", gap: 9, padding: "12px 8px 2px" }}>
         <Avatar name={user.name} />
         <div style={{ minWidth: 0, flex: 1 }}>

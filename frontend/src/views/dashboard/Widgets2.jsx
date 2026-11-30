@@ -13,11 +13,11 @@ export const mln = (v) => { const n = Number(v) || 0; const a = Math.abs(n); con
 const UZ_M = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
 export const dayUz = (iso) => { if (!iso) return ""; const [, m, d] = String(iso).slice(0, 10).split("-").map(Number); return `${d}-${UZ_M[m - 1]}`; };
 
-export function Spark({ values, color, w = 96, h = 28 }) {
+export function Spark({ values, color, w = 96, h = 28, fluid = false }) {
   const v = values && values.length > 1 ? values : [0, 0];
   const max = Math.max(1, ...v);
   const pts = v.map((x, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(h - 3 - (x / max) * (h - 6)).toFixed(1)}`).join(" ");
-  return <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" style={{ display: "block", flexShrink: 0 }}><polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" /></svg>;
+  return <svg width={fluid ? "100%" : w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={fluid ? "none" : undefined} aria-hidden="true" style={{ display: "block", flexShrink: 0 }}><polyline points={pts} fill="none" stroke={color} strokeWidth={fluid ? 1.6 : 2} vectorEffect={fluid ? "non-scaling-stroke" : undefined} strokeLinejoin="round" strokeLinecap="round" /></svg>;
 }
 export function Delta({ pct, abs, good = "up", suffix }) {
   if (pct == null && abs == null) return null;
@@ -42,9 +42,10 @@ function Kpi({ id, label, value, sub, spark, color, onClick, valueColor }) {
     <Card className="uvix-dash-card" onClick={onClick} data-kpi={id} style={{ padding: "14px 16px", cursor: onClick ? "pointer" : "default", minWidth: 0 }}>
       <div style={{ fontSize: 12.5, color: THEME.muted }}>{label}</div>
       <div style={{ display: "flex", alignItems: "flex-end", gap: 8, marginTop: 4, minWidth: 0 }}>
-        <b style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: valueColor || THEME.text }}><CountUp value={value} /></b>
-        {spark && <span style={{ marginLeft: "auto", minWidth: 0, overflow: "hidden" }}><Spark values={spark} color={color} /></span>}
+        <b style={{ fontSize: THEME.mode === "glass" ? 30 : 24, fontWeight: THEME.mode === "glass" ? 300 : 700, letterSpacing: THEME.mode === "glass" ? -1 : -0.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: valueColor || THEME.text }}><CountUp value={value} /></b>
+        {spark && THEME.mode !== "glass" && <span style={{ marginLeft: "auto", minWidth: 0, overflow: "hidden" }}><Spark values={spark} color={color} /></span>}
       </div>
+      {spark && THEME.mode === "glass" && <div style={{ marginTop: 6 }}><Spark values={spark} color={THEME.violet} w={240} h={30} fluid /></div>}
       <div style={{ marginTop: 5, fontSize: 12, color: THEME.muted, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{sub}</div>
     </Card>
   );

@@ -73,6 +73,12 @@ export const APPEARANCE_MODE_PRESETS = {
     border: "#2B251F", border2: "#382F27", borderSoft: "rgba(237,230,221,0.06)", chip: "#241F1A", hover: "#211C17",
     navText: "#ADA397", navDim: "#938A7E", navActiveText: "#EDE6DD", navBorder: "#241F1A",
   },
+  // "Telegram tun" — Chatlar va CRM uchun (152-eskiz): Grafit tanlangan bo'lsa shu bo'limlarda ishlatiladi
+  tgnight: { dark: true,
+    ink: "#17212B", surface: "#0E1621", card: "#17212B", text: "#F5F5F5", muted: "#8FA1B3", mutedDark: "#C3CED9", dim: "#7F91A4",
+    border: "#22303D", border2: "#2C3B4A", borderSoft: "rgba(245,245,245,0.06)", chip: "#202B36", hover: "#1E2A36",
+    navText: "#8FA1B3", navDim: "#7F91A4", navActiveText: "#F5F5F5", navBorder: "#101921",
+  },
   // "OLED qora" — to'liq qora (telefon: batareya tejaladi)
   oled: { dark: true,
     ink: "#000000", surface: "#000000", card: "#0B0B0C", text: "#F4F4F5", muted: "#A1A1AA", mutedDark: "#D4D4D8", dim: "#8B8B94",
