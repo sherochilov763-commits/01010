@@ -36,6 +36,7 @@ import { CommandPalette, SearchTrigger, useCommandHotkey } from "./components/Co
 import { buildCustomers } from "./lib/customers.js";
 import { useNotifications } from "./lib/notify.js";
 import { useBackground, useBgSuppressed, BG_OFF_QUERY } from "./lib/background.js";
+import { LiveMoneyToast, SeasonFx, useSpotlight } from "./components/Ambient.jsx";
 import { NotificationBell, ncenterCss } from "./components/NotificationBell.jsx";
 import { CheckInButton } from "./components/CheckInButton.jsx";
 import { AttendanceGate } from "./components/AttendanceGate.jsx";
@@ -193,7 +194,9 @@ function AppInner() {
   const appearance = useMemo(() => resolveAppearance(companyAppearance, myAppearance, currentUser?.role), [companyAppearance, myAppearance, currentUser?.role]);
   const autoNight = useAutoNight(appearance);
   // Mavzu har doim shu yakuniy holatdan hisoblanadi (shisha fon, tungi fon, avtomatik tun) — boshqa joyda setTheme chaqirilmaydi
-  const effectiveAppearance = effectiveOf(appearance, { glass: glassOn, night: nightDark || autoNight });
+  const season = bgOn && bgState.resolved.season ? bgState.resolved.season : null;
+  const effectiveAppearance = effectiveOf(appearance, { glass: glassOn, night: nightDark || autoNight, season });
+  useSpotlight();
   const themeKeyRef = useRef("");
   const themeKey = JSON.stringify(effectiveAppearance);
   if (themeKeyRef.current !== themeKey) { setTheme(buildTheme(effectiveAppearance)); applyChatPalette(THEME); themeKeyRef.current = themeKey; }
@@ -937,6 +940,15 @@ function AppInner() {
         .uvix-glass thead tr { background: rgba(255,255,255,0.04) !important; }
         .uvix-glass .uvix-row:hover { background-color: rgba(255,255,255,0.05) !important; }
         .uvix-glass .uvix-topbar h1, .uvix-glass .uvix-topbar { text-shadow: 0 1px 2px rgba(0,0,0,0.25); }
+        /* 143: tirik qatlam — sichqoncha nuri, shisha yaltirog'i, kartochkalar ohista paydo bo'ladi */
+        @media (hover: hover) and (pointer: fine) {
+          .uvix-card { background-image: radial-gradient(380px circle at var(--mx, -400px) var(--my, -400px), ${withAlpha(THEME.isDark ? "#FFFFFF" : THEME.violet, THEME.isDark ? 0.055 : 0.04)}, transparent 60%) !important; }
+        }
+        .uvix-glass .uvix-card, .uvix-glass .uvix-order-panel { box-shadow: inset 0 1px 0 rgba(255,255,255,0.07), 0 18px 44px rgba(0,0,0,0.28) !important; }
+        .uvix-glass .uvix-glass-side { box-shadow: inset -1px 0 0 rgba(255,255,255,0.04); }
+        .uvix-dash-card, .uvix-live-toast { animation: uvixRise .45s cubic-bezier(.2,.8,.2,1) backwards; }
+        @keyframes uvixRise { from { opacity: 0; transform: translateY(8px); } }
+        @media (prefers-reduced-motion: reduce) { .uvix-dash-card, .uvix-live-toast { animation: none; } }
         @media (prefers-reduced-transparency: reduce) { .uvix-glass .uvix-card, .uvix-glass .uvix-glass-side, .uvix-glass .uvix-order-panel { -webkit-backdrop-filter: none; backdrop-filter: none; background: ${THEME.card} !important; } }
         button { font-family: inherit; }
         input, select, textarea { font-family: inherit; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
@@ -1100,7 +1112,8 @@ function AppInner() {
         ${APPROVALS_CSS()}
         ${LOCK_CSS()}
       `}</style>
-      {bgOn && <div className="uvix-bg no-print" aria-hidden="true" data-testid="app-bg" data-phase={bgState.resolved.phase || ""} style={{ backgroundImage: `url("${bgState.resolved.url}")` }} />}
+      {bgOn && <div className="uvix-bg no-print" aria-hidden="true" data-testid="app-bg" data-phase={bgState.resolved.phase || ""} data-season={season || ""} style={{ backgroundImage: `url("${bgState.resolved.url}")` }} />}
+      <SeasonFx season={season} enabled={!!season && bgState.bg.anim !== false} />
       <div className={`uvix-shell uvix-layout-${navCfg.layout} uvix-density-${appearance.density || "comfortable"}${bgOn ? " uvix-has-bg" : ""}${glassOn ? " uvix-glass" : ""}`} style={{ display: "flex", minHeight: "100vh", background: bgOn ? "transparent" : THEME.surface, maxWidth: "100vw", overflowX: navCfg.layout === "top" ? "visible" : "hidden" }}>
         <Sidebar nav={visibleNav} navCfg={navCfg} view={navView} setView={goView} user={currentUser} onLogout={logout} sidebarStyle={appearance.sidebarStyle} isOpen={sidebarOpen} onClose={() => { setSidebarOpen(false); navCfg.setEditing(false); }} badges={navBadges}
           top={<><LineSelector /><SearchTrigger onClick={() => { setSidebarOpen(false); openCmdk(); }} /><QrScanButton full onClick={() => setSidebarOpen(false)} /></>} />
@@ -1381,6 +1394,7 @@ function AppInner() {
         />
         </Suspense>
       )}
+      <LiveMoneyToast transactions={transactions} me={currentUser?.name} enabled={!!currentUser && !isWorkerRole(currentUser.role) && permsCtx.can("kassa.view")} />
       <CommandPalette
         open={cmdkOpen}
         onClose={() => setCmdkOpen(false)}

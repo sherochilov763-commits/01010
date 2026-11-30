@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CountUp } from "./Ambient.jsx";
 import { AlertTriangle, FolderTree, Plus, X } from "lucide-react";
 import { PAGE_SIZE, PAYMENT_TYPES } from "../constants.js";
 import { fmt, money, uid } from "../lib/format.js";
@@ -66,7 +67,7 @@ export function MetricCard({ label, value, sub, accent: accentProp, bg: bgProp, 
         )}
       </div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-        <span style={{ fontSize: 22, fontFamily: THEME.fontNum, fontWeight: 600, color: isFilled ? fg : THEME.text, letterSpacing: -0.4, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}>{value}</span>
+        <span style={{ fontSize: 22, fontFamily: THEME.fontNum, fontWeight: 600, color: isFilled ? fg : THEME.text, letterSpacing: -0.4, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}><CountUp value={value} /></span>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minHeight: 20 }}>
         {pctBadge && (

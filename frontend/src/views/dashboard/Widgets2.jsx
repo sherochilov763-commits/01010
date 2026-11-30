@@ -1,12 +1,13 @@
 // Widgets2.jsx — yangi Dashboard bloklari (eskiz 51–56): 4 raqam, tushum grafigi, menejerlar, diqqat, so'nggi to'lovlar,
 // rasxod (dumaloq), to'lov turlari, oylik xarajatlar, qarz yoshi, ishlab chiqarish, mijozlar va chek; ixtiyoriylar.
+import { CountUp } from "../../components/Ambient.jsx";
 import { useMemo, useState } from "react";
 import { AlertTriangle, Banknote, CheckCircle2, ChevronRight, CircleDashed, Clock, CreditCard, Landmark, Maximize2, Package, Palette, Plus, Send, ShieldCheck, Trash2, Trophy, Wallet } from "lucide-react";
 import { Button, Card, Modal, getInputStyle } from "../../components/ui.jsx";
 import { fmt, localDateStr, money } from "../../lib/format.js";
 import { LINE_META, lineColor } from "../../lib/lines.js";
 import { PROD_LABEL, prodColors } from "../../lib/production.js";
-import { THEME } from "../../theme.js";
+import { THEME, withAlpha } from "../../theme.js";
 
 export const mln = (v) => { const n = Number(v) || 0; const a = Math.abs(n); const s = n < 0 ? "−" : ""; return a >= 1e6 ? `${s}${(Math.round(a / 1e5) / 10).toLocaleString("ru-RU")} mln` : `${s}${fmt(Math.round(a))}`; };
 const UZ_M = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
@@ -41,7 +42,7 @@ function Kpi({ id, label, value, sub, spark, color, onClick, valueColor }) {
     <Card className="uvix-dash-card" onClick={onClick} data-kpi={id} style={{ padding: "14px 16px", cursor: onClick ? "pointer" : "default", minWidth: 0 }}>
       <div style={{ fontSize: 12.5, color: THEME.muted }}>{label}</div>
       <div style={{ display: "flex", alignItems: "flex-end", gap: 8, marginTop: 4, minWidth: 0 }}>
-        <b style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: valueColor || THEME.text }}>{value}</b>
+        <b style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: valueColor || THEME.text }}><CountUp value={value} /></b>
         {spark && <span style={{ marginLeft: "auto", minWidth: 0, overflow: "hidden" }}><Spark values={spark} color={color} /></span>}
       </div>
       <div style={{ marginTop: 5, fontSize: 12, color: THEME.muted, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{sub}</div>
@@ -79,7 +80,7 @@ export function RevenueChart({ cur, prev, title = "Tushum dinamikasi", prevLabel
         <div style={{ position: "absolute", inset: "0 0 18px 0", display: "flex", alignItems: "flex-end", gap: n > 40 ? 1 : 3 }}>
           {c.map((x, i) => (
             <div key={x.date} onMouseEnter={() => setHover(i)} title={`${dayUz(x.date)}: ${money(x.value)}`} style={{ flex: 1, height: "100%", display: "flex", alignItems: "flex-end", cursor: "default" }}>
-              <div style={{ width: "100%", height: `${(x.value / max) * 100}%`, minHeight: x.value > 0 ? 2 : 0, background: THEME.blue || THEME.violet, opacity: hover == null || hover === i ? (i === n - 1 ? 1 : 0.85) : 0.45, borderRadius: "3px 3px 0 0" }} />
+              <div style={{ width: "100%", height: `${(x.value / max) * 100}%`, minHeight: x.value > 0 ? 2 : 0, background: THEME.mode === "glass" ? `linear-gradient(180deg, ${THEME.blue}, ${withAlpha(THEME.blue, 0.22)})` : THEME.blue || THEME.violet, opacity: hover == null || hover === i ? (i === n - 1 ? 1 : 0.85) : 0.45, borderRadius: THEME.mode === "glass" ? 999 : "3px 3px 0 0", boxShadow: THEME.mode === "glass" && i === n - 1 ? `0 0 16px ${withAlpha(THEME.blue, 0.5)}` : "none" }} />
             </div>
           ))}
         </div>

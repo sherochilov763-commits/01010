@@ -14,7 +14,23 @@ export const DAY_PHASES = [
   { key: "oqshom", label: "Oqshom", from: 17, to: 20, url: assetUrl("wallpapers/oqshom.svg"), dark: true },
   { key: "tun", label: "Tun", from: 20, to: 5, url: assetUrl("wallpapers/tun.svg"), dark: true },
 ];
-export const DEFAULT_BG = { kind: "none", preset: "mesh", glass: false, nightDark: true, dim: 0 };
+// Fasllar: fon, urg'u rangi va animatsiya (qor, gul barglari, quyosh nuri, barglar)
+export const SEASONS = [
+  { key: "qish", label: "Qish", icon: "❄", months: [11, 0, 1], url: assetUrl("wallpapers/fasl-qish.svg") },
+  { key: "bahor", label: "Bahor", icon: "🌸", months: [2, 3, 4], url: assetUrl("wallpapers/fasl-bahor.svg") },
+  { key: "yoz", label: "Yoz", icon: "☀", months: [5, 6, 7], url: assetUrl("wallpapers/fasl-yoz.svg") },
+  { key: "kuz", label: "Kuz", icon: "🍂", months: [8, 9, 10], url: assetUrl("wallpapers/fasl-kuz.svg") },
+];
+function tashkentMonth(d = new Date()) {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", month: "numeric" }).format(d)) - 1;
+}
+export function seasonOf(choice, d = new Date()) {
+  const fixed = SEASONS.find((x) => x.key === choice);
+  if (fixed) return fixed;
+  const m = tashkentMonth(d);
+  return SEASONS.find((x) => x.months.includes(m)) || SEASONS[0];
+}
+export const DEFAULT_BG = { kind: "none", preset: "mesh", glass: false, nightDark: true, dim: 0, season: "auto", anim: true };
 
 function tashkentHour(d = new Date()) {
   return Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", hour12: false }).format(d)) % 24;
@@ -27,6 +43,7 @@ export function dayPhase(d = new Date()) {
 export function resolveBg(bg, now = new Date()) {
   if (!bg || bg.kind === "none") return null;
   if (bg.kind === "custom") return bg.image ? { url: bg.image, dark: true } : null;
+  if (bg.kind === "season") { const f = seasonOf(bg.season, now); return { url: f.url, dark: true, season: f.key }; }
   if (bg.kind === "dynamic") { const p = dayPhase(now); return { url: p.url, dark: p.dark, phase: p.key }; }
   const p = BG_PRESETS.find((x) => x.key === bg.preset) || BG_PRESETS[0];
   return { url: p.url, dark: false };

@@ -1114,7 +1114,8 @@ app.put("/api/me/nav", requireAuth, (req, res) => {
 });
 
 // ---- Shaxsiy fon (oboi) va shisha rejimi — har xodimning o'zi uchun ----
-const BG_KINDS = new Set(["none", "preset", "dynamic", "custom"]);
+const BG_KINDS = new Set(["none", "preset", "dynamic", "custom", "season"]);
+const BG_SEASONS = new Set(["auto", "qish", "bahor", "yoz", "kuz"]);
 const BG_PRESETS = new Set(["mesh", "land"]);
 // Shaxsiy ko'rinish (mavzu) — har bir xodim uchun alohida
 const { registerAppearance, cleanRoleDefaults } = require("./appearance");
@@ -1130,7 +1131,8 @@ app.put("/api/me/background", requireAuth, (req, res) => {
   const b = req.body?.bg;
   if (b === null) { deleteStmt.run(key); return res.json({ bg: null }); }
   if (!b || typeof b !== "object" || !BG_KINDS.has(b.kind)) return res.status(400).json({ error: "invalid_bg" });
-  const clean = { kind: b.kind, preset: BG_PRESETS.has(b.preset) ? b.preset : "mesh", glass: !!b.glass, nightDark: !!b.nightDark, dim: Math.max(0, Math.min(0.8, Number(b.dim) || 0)) };
+  const clean = { kind: b.kind, preset: BG_PRESETS.has(b.preset) ? b.preset : "mesh", glass: !!b.glass, nightDark: !!b.nightDark, dim: Math.max(0, Math.min(0.8, Number(b.dim) || 0)),
+    season: BG_SEASONS.has(b.season) ? b.season : "auto", anim: b.anim !== false };
   if (b.kind === "custom") {
     const img = String(b.image || "");
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 2_500_000) return res.status(400).json({ error: "invalid_image", message: "Rasm JPG/PNG/WebP va 1.8 MB dan kichik bo'lishi kerak" });

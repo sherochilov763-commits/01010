@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Check, ImagePlus, Monitor } from "lucide-react";
 import { Card } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
-import { BG_PRESETS, DAY_PHASES, dayPhase, shrinkImage, useBgSuppressed } from "../../lib/background.js";
+import { BG_PRESETS, DAY_PHASES, SEASONS, dayPhase, seasonOf, shrinkImage, useBgSuppressed } from "../../lib/background.js";
 
 export function BackgroundSection({ bgState }) {
   const { bg, save } = bgState;
@@ -12,6 +12,7 @@ export function BackgroundSection({ bgState }) {
   const [dim, setDim] = useState(null); // surgich harakatlanayotganda — qo'yib yuborilganda saqlanadi
   const fileRef = useRef(null);
   const now = dayPhase();
+  const fasl = seasonOf(bg.season);
   const suppressed = useBgSuppressed();
 
   async function apply(patch) {
@@ -58,12 +59,34 @@ export function BackgroundSection({ bgState }) {
           <span style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}>
             {DAY_PHASES.map((p) => <span key={p.key} style={{ backgroundImage: `url("${p.url}")`, backgroundSize: "cover", backgroundPosition: "center" }} />)}
           </span>)}
+        {tile("season", bg.kind === "season" ? `Fasl · ${fasl.label.toLowerCase()}` : "Fasl bo'yicha", bg.kind === "season", () => apply({ kind: "season", glass: true }),
+          <span style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}>
+            {SEASONS.map((p) => <span key={p.key} style={{ backgroundImage: `url("${p.url}")`, backgroundSize: "cover", backgroundPosition: "center" }} />)}
+          </span>)}
         {tile("custom", busy ? "Yuklanmoqda..." : bg.kind === "custom" ? "O'z rasmim · almashtirish" : "O'z rasmim", bg.kind === "custom", () => fileRef.current?.click(),
           bg.kind === "custom" && bg.image ? img(bg.image) : <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: THEME.dim }}><ImagePlus size={22} /></span>)}
       </div>
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={onFile} style={{ display: "none" }} aria-label="Fon rasmini tanlash" />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 16, opacity: bg.kind === "none" ? 0.5 : 1, pointerEvents: bg.kind === "none" ? "none" : "auto" }}>
+        {bg.kind === "season" && (
+          <div data-testid="season-picker">
+            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8 }}>Fasl</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {[{ key: "auto", label: `Avto · ${seasonOf("auto").label.toLowerCase()}`, icon: "" }, ...SEASONS].map((x) => {
+                const on = (bg.season || "auto") === x.key;
+                return (
+                  <button key={x.key} type="button" data-season-pick={x.key} aria-pressed={on} onClick={() => apply({ season: x.key })}
+                    style={{ padding: "6px 12px", borderRadius: 999, border: `1px solid ${on ? THEME.violet : THEME.border2}`, background: on ? THEME.violetSoft : THEME.card, color: THEME.text, fontSize: 12.5, fontWeight: on ? 600 : 500, cursor: "pointer", fontFamily: "inherit" }}>
+                    {x.icon ? `${x.icon} ` : ""}{x.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: 12, color: THEME.dim, marginTop: 6 }}>«Avto» — sanaga qarab o'zi almashadi: dekabr–fevral qish, mart–may bahor, iyun–avgust yoz, sentyabr–noyabr kuz.</div>
+          </div>
+        )}
+        {bg.kind === "season" && toggle(bg.anim !== false, (v) => apply({ anim: v }), "Fasl animatsiyasi", "Qor, gul barglari, quyosh nuri yoki to'kilayotgan barglar. Kompyuter sekinlashsa o'chiring", "season-anim")}
         {toggle(!!bg.glass, (v) => apply({ glass: v }), "Shisha rejimi", "Panellar shaffof bo'ladi, fon ko'rinib turadi, yozuvlar oq (Bitrix24 uslubi)", "glass-toggle")}
         {bg.kind === "dynamic" && !bg.glass && toggle(!!bg.nightDark, (v) => apply({ nightDark: v }), "Oqshom va tunda qorong'i rejim", "17:00 dan 05:00 gacha ko'z charchamasligi uchun Grafit ranglar")}
         <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>

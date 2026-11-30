@@ -120,6 +120,13 @@ export const APPEARANCE_COLOR_PRESETS = {
     chart: ["#0077A8", "#B5136F", "#B58900", "#2F3640", "#00A6D6", "#E0489A", "#D9A400", "#6B717C", "#005F86", "#8E0F57"],
     chartDark: ["#22B8E8", "#F25CB4", "#E8C547", "#A1A1AA", "#7DD3FC", "#F9A8D4", "#FDE68A", "#71717A", "#0EA5E9", "#DB2777"] },
 };
+// Fasl mavzusi (shisha fon ustida): har faslning o'z urg'usi
+Object.assign(APPEARANCE_COLOR_PRESETS, {
+  "season-qish": { primary: "#2F7FC1", primaryDark: "#8FD0FF", accent: "#0E7490", accentDark: "#CFEAFF", label: "Qish", chartDark: ["#8FD0FF", "#5B86AD", "#CFEAFF", "#3FB97A", "#E0A23A", "#F26464", "#A78BFA", "#2DD4BF", "#94A3B8", "#FB923C"] },
+  "season-bahor": { primary: "#C2417A", primaryDark: "#FFB3CF", accent: "#15803D", accentDark: "#8FE0B0", label: "Bahor", chartDark: ["#FFB3CF", "#8FE0B0", "#C2417A", "#3FB97A", "#E0A23A", "#F26464", "#A78BFA", "#2DD4BF", "#94A3B8", "#FB923C"] },
+  "season-yoz": { primary: "#B7791F", primaryDark: "#FFD27A", accent: "#0F766E", accentDark: "#7FD6DE", label: "Yoz", chartDark: ["#FFD27A", "#7FD6DE", "#E8A33A", "#3FB97A", "#E0A23A", "#F26464", "#A78BFA", "#2DD4BF", "#94A3B8", "#FB923C"] },
+  "season-kuz": { primary: "#C2410C", primaryDark: "#FFA45C", accent: "#92400E", accentDark: "#FFD3A8", label: "Kuz", chartDark: ["#FFA45C", "#FFD3A8", "#C2410C", "#3FB97A", "#E0A23A", "#F26464", "#A78BFA", "#2DD4BF", "#94A3B8", "#FB923C"] },
+});
 // eski nomlar (saqlangan sozlamalar uchun)
 APPEARANCE_COLOR_PRESETS.purple = APPEARANCE_COLOR_PRESETS.indigo;
 APPEARANCE_COLOR_PRESETS.pink = APPEARANCE_COLOR_PRESETS.indigo;
@@ -158,8 +165,8 @@ export function isNightNow(appr, now = new Date(), systemDark = false) {
   return f < t ? m >= f && m < t : m >= f || m < t;
 }
 // Ekranda qo'llanadigan ko'rinish: shisha fon > tungi (fon yoki avtomatik) > tanlangan mavzu
-export function effectiveAppearance(appr, { glass = false, night = false } = {}) {
-  if (glass) return { ...appr, mode: "dark", glass: true };
+export function effectiveAppearance(appr, { glass = false, night = false, season = null } = {}) {
+  if (glass) return { ...appr, mode: "dark", glass: true, ...(season ? { colorScheme: `season-${season}` } : {}) };
   if (night) {
     const nt = NIGHT_THEMES.includes(appr.nightTheme) ? appr.nightTheme : "dark";
     if (isDarkMode(appr.mode) && (appr.autoDark || "off") === "off") return appr; // fon kechasi: allaqachon qorong'i mavzu bo'lsa — o'zgarmaydi
@@ -186,6 +193,7 @@ export function buildTheme(appearance) {
   const colorSet = a.colorScheme === "custom"
     ? { primary: a.customPrimary || DEFAULT_APPEARANCE.customPrimary, accent: a.customAccent || DEFAULT_APPEARANCE.customAccent }
     : { primary: isDark ? preset.primaryDark : preset.primary, accent: isDark ? preset.accentDark : preset.accent };
+  const seasonal = String(a.colorScheme || "").startsWith("season-");
   const softBg = (hex, w) => mixColors(hex, mode.card, w ?? (isDark ? 0.84 : 0.92));
   // urg'u rangi ustidagi matn: oq yetarli darajada o'qilsa oq, aks holda qora (och urg'ularda)
   const onPrimary = contrastRatio("#FFFFFF", colorSet.primary) >= 4 ? "#FFFFFF" : "#111113";
@@ -199,7 +207,7 @@ export function buildTheme(appearance) {
     cyan: colorSet.accent, cyanBg: softBg(colorSet.accent),
     green: isDark ? "#3FB97A" : "#15803D", greenBg: softBg(isDark ? "#3FB97A" : "#15803D"), greenText: isDark ? "#7DD3A8" : "#166534",
     // yumshoq (tint) fon ustidagi holat matni uchun to'qroq/yorqinroq variantlar
-    amberText: isDark ? "#F0C277" : "#92400E", blueText: isDark ? "#9DB8F7" : "#1E40AF",
+    amberText: isDark ? "#F0C277" : "#92400E",
     rose: isDark ? "#F26464" : "#DC2626", roseBg: softBg(isDark ? "#F26464" : "#DC2626"), roseText: isDark ? "#FCA5A5" : "#991B1B",
     roseMuted: isDark ? "#E7A3A3" : "#9F3A3A", roseBorder: mixColors(isDark ? "#F26464" : "#DC2626", mode.card, isDark ? 0.6 : 0.75),
     chartGrid: mode.border, chip: mode.chip,
@@ -207,7 +215,9 @@ export function buildTheme(appearance) {
     fontNum: "'Onest', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif",
     isDark,
     amber: isDark ? "#E0A23A" : "#B45309", amberBg: softBg(isDark ? "#E0A23A" : "#D97706"),
-    blue: isDark ? "#5B8DEF" : "#1F5FD6", blueBg: softBg(isDark ? "#5B8DEF" : "#1F5FD6"),
+    // fasl mavzusida «ko'k» urg'u ham fasl rangiga ergashadi (grafiklar, havolalar)
+    blue: seasonal ? colorSet.primary : isDark ? "#5B8DEF" : "#1F5FD6", blueBg: softBg(seasonal ? colorSet.primary : isDark ? "#5B8DEF" : "#1F5FD6"),
+    blueText: seasonal ? colorSet.accent : isDark ? "#9DB8F7" : "#1E40AF",
     // navigatsiya paneli
     navBg: mode.ink, navText: mode.navText, navDim: mode.navDim, navActiveText: mode.navActiveText, navBorder: mode.navBorder,
     navActiveBg: softBg(colorSet.primary, isDark ? 0.86 : 0.93), navHover: mode.hover,
