@@ -50,6 +50,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
           <div style={{ color: THEME.text, fontWeight: 600, fontSize: 15, lineHeight: 1.1, letterSpacing: -0.2 }}>UVIX</div>
           <div style={{ color: THEME.navDim, fontSize: 11.5 }}>Moliya tizimi</div>
         </div>
+        {glass && navCfg && !navCfg.editing && <span className="uvix-head-edit" data-testid="side-navedit"><EditNavButton nav={navCfg} compact /></span>}
         {glass && !navCfg?.editing && (
           <button type="button" className="uvix-side-toggle" data-testid="side-toggle" onClick={toggleMini}
             aria-label={mini ? "Yon panelni yoyish" : "Yon panelni yig'ish"} title={mini ? "Yoyish" : "Yig'ish"} aria-expanded={!mini}>
@@ -99,7 +100,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
       </div>
       )}
       {!navCfg?.editing && <div className="uvix-nav-spacer" style={{ flex: 1 }} />}
-      {navCfg && !navCfg.editing && <div className="uvix-nav-edit" style={{ marginBottom: 4 }}><EditNavButton nav={navCfg} compact={mini} /></div>}
+      {navCfg && !navCfg.editing && !glass && <div className="uvix-nav-edit" style={{ marginBottom: 4 }}><EditNavButton nav={navCfg} /></div>}
       <div className="uvix-side-foot" style={{ borderTop: `1px solid ${THEME.navBorder}`, display: "flex", alignItems: "center", gap: 9, padding: "12px 8px 2px" }}>
         <Avatar name={user.name} />
         <div className="uvix-side-user" style={{ minWidth: 0, flex: 1 }}>

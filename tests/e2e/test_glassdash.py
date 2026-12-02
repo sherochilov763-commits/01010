@@ -40,8 +40,8 @@ async def main():
         pb = await d.evaluate("(() => { const p = document.querySelector('[data-testid=nav-pill]'), a = document.querySelector('.uvix-nav-active'); if (!p || !a) return null; const r1 = p.getBoundingClientRect(), r2 = a.getBoundingClientRect(); return [Math.abs(r1.top - r2.top), Math.abs(r1.height - r2.height)]; })()")
         ok("157: yon panel pill — faol bo'lim ostida", pb is not None and pb[0] < 2 and pb[1] < 2, pb)
         # 158: «Menyuni sozlash» shisha rejimida ham bor
-        ed = d.locator(".uvix-sidebar .uvix-editnav")
-        ok("158: «Menyuni sozlash» tugmasi ko'rinadi", await ed.count() == 1 and await ed.is_visible())
+        ed = d.locator(".uvix-sidebar .uvix-side-head .uvix-editnav")
+        ok("158: «Menyuni sozlash» belgisi tepada (yig.ish tugmasi yonida)", await ed.count() == 1 and await ed.is_visible())
         await ed.click(); await d.wait_for_timeout(500)
         ok("158: bosilsa — menyu sozlagichi ochiladi", await d.locator(".uvix-sidebar .uvix-nav-item").count() == 0)
         ok("158: sozlagichda tugmalar (yashirish, tartib)", await d.locator(".uvix-sidebar .uvix-naveditor-done").count() == 1)

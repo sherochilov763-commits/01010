@@ -981,8 +981,9 @@ function AppInner() {
         @media (min-width: 900px) {
           /* 158: belgilar va guruh sarlavhalari qaytdi (ingichka chiziq bilan ajratilgan), yig'iladigan panel */
           .uvix-glass .uvix-sidebar .uvix-nav-spacer { display: none !important; }
-          .uvix-glass .uvix-sidebar .uvix-nav-edit { margin-top: 6px; }
-          .uvix-side-mini .uvix-nav-edit { display: flex; justify-content: center; }
+          .uvix-head-edit { display: flex; flex-shrink: 0; }
+          .uvix-head-edit .uvix-editnav { width: 28px !important; height: 28px !important; border-radius: 9px !important; color: rgba(234,242,250,0.7) !important; border: 1px solid rgba(255,255,255,0.14) !important; }
+          .uvix-head-edit .uvix-editnav:hover { background: rgba(255,255,255,0.1) !important; color: #F2F6FA !important; }
           .uvix-glass .uvix-sidebar .uvix-nav-item { height: 35px !important; font-size: 14px !important; gap: 12px !important; overflow: hidden; }
           .uvix-glass .uvix-sidebar .uvix-nav-ic { width: 17px; height: 17px; }
           .uvix-glass .uvix-sidebar .uvix-nav-group { text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px !important; font-weight: 600 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
