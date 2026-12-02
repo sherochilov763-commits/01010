@@ -18,6 +18,12 @@ async def open_lead_quote(pg, lid):
     await pg.locator(f"[data-lead={lid}]").first.click(); await pg.wait_for_timeout(700)
     await pg.locator("[data-testid=lead-panel-actions] [data-act=quote]").click(); await pg.wait_for_timeout(900)
 
+async def open_lead(pg, lid):
+    for _ in range(3):
+        if await pg.locator("[data-testid=lead-panel]").count() == 0: break
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(500)
+    await pg.locator(f"[data-lead={lid}]").first.click(); await pg.wait_for_timeout(800)
+
 async def main():
     adm = admin_token()
     cur = leads(adm)
@@ -68,6 +74,23 @@ async def main():
         ok("buyurtma maydoni — pechat m² (2,72), bo'yoq summasi yozilmaydi", o.get("area") == 2.72 and o.get("kraskaSum") == 0)
         ok("lid: smeta buyurtmaga aylandi", lead(adm, "q_l1")["quote"]["status"] == "converted")
         ok("oyna yopildi", await d.locator("[data-testid=quote-sheet2]").count() == 0)
+        # 159: CRM lid panelida ishlab chiqarish bosqichlari (buyurtmadan avtomatik)
+        await nav(d, "CRM"); await d.wait_for_timeout(1200)
+        await open_lead(d, "q_l1")
+        ok("159: lid panelida «Ishlab chiqarish» bloki", await d.locator("[data-testid=lp-prod] [data-testid=stage-timeline]").count() == 1)
+        ok("159: «avtomatik» belgisi", await d.locator("[data-testid=lp-prod-auto]").count() == 1)
+        r = api(f"/api/orders/{o['id']}/stage", {"stage": "printing"}, adm)
+        await d.keyboard.press("Escape"); await d.wait_for_timeout(300)
+        await d.reload(); await d.wait_for_timeout(1800)
+        await nav(d, "CRM"); await d.wait_for_timeout(1200)
+        await open_lead(d, "q_l1")
+        cur = await d.locator("[data-testid=lp-prod]").inner_text()
+        ok("159: bosqich o'zgarsa CRM'da ham siljiydi (Pechatda)", "Pechat" in cur, (r, cur[:120]))
+        ok("159: lid bosqichi ham ergashdi", lead(adm, "q_l1")["stage"] == "printing", lead(adm, "q_l1")["stage"])
+        await d.screenshot(path=OUT + "crm_prod.png")
+        await d.locator("[data-testid=lp-prod] [data-lp-order]").first.click(); await d.wait_for_timeout(900)
+        ok("159: buyurtma bosilsa — buyurtma oynasi ochiladi", await d.locator("[data-testid=order-panel], [role=dialog]").count() >= 1)
+        await d.keyboard.press("Escape"); await d.wait_for_timeout(400)
         # Buyurtma panelida pozitsiyalar
         await d.keyboard.press("Escape"); await d.wait_for_timeout(400)
         await d.evaluate("window.history.length")

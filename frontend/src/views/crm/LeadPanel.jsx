@@ -6,7 +6,9 @@ import { CalendarClock, Check, Plus, ChevronDown, Copy, ExternalLink, FileText, 
 import { THEME } from "../../theme.js";
 import { money } from "../../lib/format.js";
 import { LINE_META, lineColor } from "../../lib/lines.js";
-import { PROD_LABEL } from "../../lib/production.js";
+import { PROD_LABEL, prodColors, prodLabel } from "../../lib/production.js";
+import { StageTimeline } from "../../components/StageTimeline.jsx";
+import { orderTotalPaid } from "../../lib/finance.js";
 import { PRIORITIES, avatarOf, nextActivity, openJobsOf, priorityOf } from "../../lib/leadPriority.js";
 import { sourceMeta } from "../../components/LeadSource.jsx";
 import { useBackToClose } from "../../lib/history.js";
@@ -184,15 +186,38 @@ export function LeadPanel({ lead, sig = {}, stages, orders, jobs, phone, onClose
       {!tasks.length && !jobsOpen.length && <div style={{ ...box, color: THEME.muted }}>Hali vazifa yo'q</div>}
       {/* O'lchov/boshqa vazifa — tepadagi «Vazifa» tugmasida (takrorlanmasin) */}
       {!tasks.length && onEditTask && <div style={{ padding: "0 2px" }}><button type="button" data-testid="room-assign" onClick={() => onEditTask("design")} style={linkBtn}><Pencil size={14} />Dizaynerga vazifa berish</button></div>}
-      <div style={{ ...secLbl, marginTop: 8 }}>BUYURTMALAR</div>
-      <div style={{ ...box, display: "flex", flexDirection: "column", gap: 8 }}>
-        {deal ? deal.list.map((o) => (
-          <button key={o.id} type="button" onClick={() => onOpenOrder?.(o)} style={{ ...linkBtn, justifyContent: "space-between", width: "100%" }}>
-            <span><Package size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{o.orderNumber} · <span style={{ color: THEME.muted, fontWeight: 500 }}>{PROD_LABEL[o.prodStage] || "Navbatda"}</span></span>
-            {Number(o.agreementUzs) > 0 && <span style={{ color: THEME.text }}>{money(o.agreementUzs)}</span>}
-          </button>
-        )) : <span style={{ color: THEME.muted }}>Hali yo'q{lead.quote?.status === "open" ? ` · smeta ${lead.quote.no} tayyor` : " — «Smeta» orqali yaratiladi"}</span>}
+      {/* 159: ishlab chiqarish bosqichlari — buyurtmadan avtomatik (dizayner/pechatchi o'zgartirsa shu yerda ham siljiydi) */}
+      <div style={{ ...secLbl, marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>ISHLAB CHIQARISH
+        {deal && <span data-testid="lp-prod-auto" style={{ fontSize: 10.5, fontWeight: 600, letterSpacing: 0, color: THEME.green, background: `${THEME.green}1F`, padding: "1px 8px", borderRadius: 99 }}>● avtomatik</span>}
       </div>
+      {deal ? (
+        <div data-testid="lp-prod" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {deal.list.map((o) => {
+            const stg = o.prodStage || "new", pc = prodColors(stg);
+            const total = Number(o.agreementUzs) || 0, pct = total > 0 ? Math.min(100, Math.round((orderTotalPaid(o) / total) * 100)) : null;
+            return (
+              <div key={o.id} role="button" tabIndex={0} data-lp-order={o.id} onClick={() => onOpenOrder?.(o)} onKeyDown={(e) => { if (e.key === "Enter") onOpenOrder?.(o); }}
+                style={{ ...box, cursor: onOpenOrder ? "pointer" : "default", padding: "11px 13px" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ minWidth: 0 }}>
+                    <b style={{ display: "block", fontSize: 13.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><Package size={13} style={{ verticalAlign: -2, marginRight: 6 }} />{o.title || o.jobTitle || o.category || o.orderNumber}</b>
+                    <small style={{ fontSize: 11.5, color: THEME.dim }}>{o.orderNumber}</small>
+                  </span>
+                  <span style={{ flexShrink: 0, fontSize: 11.5, fontWeight: 600, padding: "3px 10px", borderRadius: 99, color: stg === "delivered" ? THEME.muted : pc.color, background: pc.bg }}>{prodLabel(stg, o.subcategory)}</span>
+                </div>
+                <StageTimeline order={o} stage={stg} />
+                {pct != null && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 11.5, color: THEME.muted }}>
+                    <span>To'lov</span>
+                    <span style={{ flex: 1, height: 5, borderRadius: 3, background: THEME.border, overflow: "hidden" }}><span style={{ display: "block", width: `${pct}%`, height: "100%", background: THEME.green }} /></span>
+                    <span>{pct}% · {money(total)}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : <div style={box}><span style={{ color: THEME.muted }}>Hali buyurtma yo'q{lead.quote?.status === "open" ? ` · smeta ${lead.quote.no} tayyor` : " — «Smeta» orqali yaratiladi"}</span></div>}
       <FilesCard files={files} />
     </div>
   );
