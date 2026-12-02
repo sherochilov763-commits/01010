@@ -980,7 +980,9 @@ function AppInner() {
         /* 143c: kalta yon panel — guruh sarlavhalari, belgilar va bo'sh joy yo'q, balandligi ro'yxatga teng */
         @media (min-width: 900px) {
           /* 158: belgilar va guruh sarlavhalari qaytdi (ingichka chiziq bilan ajratilgan), yig'iladigan panel */
-          .uvix-glass .uvix-sidebar .uvix-nav-spacer, .uvix-glass .uvix-sidebar .uvix-nav-edit { display: none !important; }
+          .uvix-glass .uvix-sidebar .uvix-nav-spacer { display: none !important; }
+          .uvix-glass .uvix-sidebar .uvix-nav-edit { margin-top: 6px; }
+          .uvix-side-mini .uvix-nav-edit { display: flex; justify-content: center; }
           .uvix-glass .uvix-sidebar .uvix-nav-item { height: 35px !important; font-size: 14px !important; gap: 12px !important; overflow: hidden; }
           .uvix-glass .uvix-sidebar .uvix-nav-ic { width: 17px; height: 17px; }
           .uvix-glass .uvix-sidebar .uvix-nav-group { text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px !important; font-weight: 600 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

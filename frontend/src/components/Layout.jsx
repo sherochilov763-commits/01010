@@ -19,7 +19,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
   const isClassic = style === "classic";
   const isMinimal = style === "minimal";
   // 157: shisha rejimida tanlangan bo'lim belgisi bo'limlar orasida prujinadek suriladi
-  const listRef = useRef(null), pillRef = useRef(null);
+  const listRef = useRef(null), pillRef = useRef(null), grouped = useRef(true);
   const glass = THEME.mode === "glass";
   const pillOn = glass && !navCfg?.editing;
   // 158: yig'iladigan yon panel (faqat shisha rejimi, kompyuterda) — kenglik prujina bilan o'zgaradi, tanlov eslab qolinadi
@@ -63,6 +63,13 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
       ) : (
       <div ref={listRef} className={`uvix-scroll${pillOn ? " uvix-has-pill" : ""}`} style={{ display: "flex", flexDirection: "column", gap: isMinimal ? 0 : 2, overflowY: "auto", minHeight: 0, position: "relative" }}>
         {pillOn && <span ref={pillRef} className="uvix-nav-pill" data-testid="nav-pill" aria-hidden="true" />}
+        {(() => {
+          // Tartib o'zgartirilib, bir guruh bir necha joyga bo'linib ketsa — sarlavhalar takrorlanmasin (umuman ko'rsatilmaydi)
+          const runs = []; nav.forEach((n) => { const g = NAV_GROUP[n.key] || null; if (runs[runs.length - 1] !== g) runs.push(g); });
+          const named = runs.filter(Boolean);
+          grouped.current = new Set(named).size === named.length;
+          return null;
+        })()}
         {nav.map((n, idx) => {
           const Icon = n.icon;
           const active = view === n.key;
@@ -70,7 +77,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
           // Guruh sarlavhasi: tartib o'zgartirilgan bo'lsa ham, guruh almashgan joyda chiqadi
           const grp = NAV_GROUP[n.key] || null;
           const prevGrp = idx ? NAV_GROUP[nav[idx - 1].key] || null : null;
-          const header = grp && grp !== prevGrp
+          const header = !grouped.current ? null : grp && grp !== prevGrp
             ? <div key={`g-${n.key}`} className={`uvix-nav-group${idx ? " uvix-nav-group-sep" : ""}`} style={{ fontSize: 11.5, fontWeight: 500, color: THEME.navDim, padding: idx ? "14px 12px 4px" : "4px 12px 4px", flexShrink: 0 }}>{mini ? `${grp.slice(0, 3)}…` : grp}</div>
             : !grp && prevGrp ? <div key={`g-${n.key}`} style={{ height: 10, flexShrink: 0 }} /> : null;
           const itemStyle = {
@@ -99,7 +106,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
       </div>
       )}
       {!navCfg?.editing && <div className="uvix-nav-spacer" style={{ flex: 1 }} />}
-      {navCfg && !navCfg.editing && <div className="uvix-nav-edit" style={{ marginBottom: 4 }}><EditNavButton nav={navCfg} /></div>}
+      {navCfg && !navCfg.editing && <div className="uvix-nav-edit" style={{ marginBottom: 4 }}><EditNavButton nav={navCfg} compact={mini} /></div>}
       <div className="uvix-side-foot" style={{ borderTop: `1px solid ${THEME.navBorder}`, display: "flex", alignItems: "center", gap: 9, padding: "12px 8px 2px" }}>
         <Avatar name={user.name} />
         <div className="uvix-side-user" style={{ minWidth: 0, flex: 1 }}>

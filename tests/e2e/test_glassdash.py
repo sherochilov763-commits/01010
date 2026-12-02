@@ -39,6 +39,14 @@ async def main():
         # 157: yon panelda tanlangan bo'lim belgisi (pill) faol bo'lim ostida turadi
         pb = await d.evaluate("(() => { const p = document.querySelector('[data-testid=nav-pill]'), a = document.querySelector('.uvix-nav-active'); if (!p || !a) return null; const r1 = p.getBoundingClientRect(), r2 = a.getBoundingClientRect(); return [Math.abs(r1.top - r2.top), Math.abs(r1.height - r2.height)]; })()")
         ok("157: yon panel pill — faol bo'lim ostida", pb is not None and pb[0] < 2 and pb[1] < 2, pb)
+        # 158: «Menyuni sozlash» shisha rejimida ham bor
+        ed = d.locator(".uvix-sidebar .uvix-editnav")
+        ok("158: «Menyuni sozlash» tugmasi ko'rinadi", await ed.count() == 1 and await ed.is_visible())
+        await ed.click(); await d.wait_for_timeout(500)
+        ok("158: bosilsa — menyu sozlagichi ochiladi", await d.locator(".uvix-sidebar .uvix-nav-item").count() == 0)
+        ok("158: sozlagichda tugmalar (yashirish, tartib)", await d.locator(".uvix-sidebar .uvix-naveditor-done").count() == 1)
+        await d.screenshot(path=OUT + "glass_naveditor.png")
+        await d.locator(".uvix-sidebar .uvix-naveditor-done").click(); await d.wait_for_timeout(500)
         # 158: yon panelni yig'ish / yoyish
         ok("158: guruh sarlavhalari va belgilar ko'rinadi", await d.locator(".uvix-sidebar .uvix-nav-group").first.is_visible() and await d.locator(".uvix-sidebar .uvix-nav-ic").first.is_visible())
         await d.locator("[data-testid=side-toggle]").click(); await d.wait_for_timeout(500)
