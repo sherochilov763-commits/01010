@@ -1,7 +1,10 @@
 import { ArrowLeft, ChevronLeft, LogOut, Menu } from "lucide-react";
 import { GlassLayer } from "./LiquidGlass.jsx";
-import { useRef } from "react";
-import { useSlidingPill } from "../lib/spring.js";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { springTo, useSlidingPill } from "../lib/spring.js";
+
+const MINI_KEY = "uvix:sideMini";
+const readMini = () => { try { return localStorage.getItem(MINI_KEY) === "1"; } catch { return false; } };
 import { NAV, NAV_GROUP, roleLabel } from "../constants.js";
 import { EditNavButton, NavEditor } from "./Nav.jsx";
 import { longDateUz } from "../lib/format.js";
@@ -17,21 +20,44 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
   const isMinimal = style === "minimal";
   // 157: shisha rejimida tanlangan bo'lim belgisi bo'limlar orasida prujinadek suriladi
   const listRef = useRef(null), pillRef = useRef(null);
-  const pillOn = THEME.mode === "glass" && !navCfg?.editing;
-  useSlidingPill(listRef, pillRef, ".uvix-nav-active", view, pillOn);
+  const glass = THEME.mode === "glass";
+  const pillOn = glass && !navCfg?.editing;
+  // 158: yig'iladigan yon panel (faqat shisha rejimi, kompyuterda) — kenglik prujina bilan o'zgaradi, tanlov eslab qolinadi
+  const [miniPref, setMiniPref] = useState(readMini);
+  const mini = glass && miniPref && !navCfg?.editing && !isOpen;
+  const toggleMini = () => { const v = !miniPref; setMiniPref(v); try { localStorage.setItem(MINI_KEY, v ? "1" : "0"); } catch { /* */ } };
+  const sideRef = useRef(null), widthNow = useRef(null);
+  const fullW = navCfg?.editing ? 300 : isMinimal ? 212 : 232, miniW = 76;
+  useLayoutEffect(() => {
+    const el = sideRef.current; if (!el || !glass) { widthNow.current = null; return undefined; }
+    const to = mini ? miniW : fullW;
+    if (widthNow.current == null) { widthNow.current = to; el.style.width = `${to}px`; return undefined; }
+    return springTo(widthNow.current, to, 0, (w) => { widthNow.current = w; el.style.width = `${w}px`; });
+  }, [mini, fullW, glass]);
+  useSlidingPill(listRef, pillRef, ".uvix-nav-active", `${view}|${mini}`, pillOn);
+  // yig'ilgan holatda: belgining ustiga borilganda nom yonida chiqadi
+  const [tip, setTip] = useState(null);
+  useEffect(() => { if (!mini) setTip(null); }, [mini]);
+  const showTip = (e, label) => { if (!mini) return; const r = e.currentTarget.getBoundingClientRect(); setTip({ label, x: r.right + 12, y: r.top + r.height / 2 }); };
   return (
     <>
       {isOpen && <div className="uvix-sidebar-backdrop no-print" onClick={onClose} />}
-      <div className={`uvix-sidebar uvix-glass-side no-print${isOpen ? " uvix-sidebar-open" : ""}${THEME.mode === "glass" ? " uvix-lg" : ""}`} style={{ width: navCfg?.editing ? 300 : isMinimal ? 212 : 232, transition: "width .2s ease", background: THEME.navBg, borderRight: `1px solid ${THEME.navBorder}`, flexShrink: 0, display: "flex", flexDirection: "column", padding: "18px 12px 12px", position: "sticky", top: 0, height: "100vh" }}>
+      <div ref={sideRef} data-mini={mini ? "1" : undefined} className={`uvix-sidebar uvix-glass-side no-print${isOpen ? " uvix-sidebar-open" : ""}${glass ? " uvix-lg" : ""}${mini ? " uvix-side-mini" : ""}`} style={{ ...(glass ? {} : { width: fullW, transition: "width .2s ease" }), background: THEME.navBg, borderRight: `1px solid ${THEME.navBorder}`, flexShrink: 0, display: "flex", flexDirection: "column", padding: "18px 12px 12px", position: "sticky", top: 0, height: "100vh" }}>
         <GlassLayer />
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px 18px" }}>
+      <div className="uvix-side-head" style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px 18px" }}>
         <BrandMark />
-        <div>
+        <div className="uvix-side-brand" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden" }}>
           <div style={{ color: THEME.text, fontWeight: 600, fontSize: 15, lineHeight: 1.1, letterSpacing: -0.2 }}>UVIX</div>
           <div style={{ color: THEME.navDim, fontSize: 11.5 }}>Moliya tizimi</div>
         </div>
+        {glass && !navCfg?.editing && (
+          <button type="button" className="uvix-side-toggle" data-testid="side-toggle" onClick={toggleMini}
+            aria-label={mini ? "Yon panelni yoyish" : "Yon panelni yig'ish"} title={mini ? "Yoyish" : "Yig'ish"} aria-expanded={!mini}>
+            <ChevronLeft size={15} strokeWidth={2.4} />
+          </button>
+        )}
       </div>
-      {!navCfg?.editing && top}
+      {!navCfg?.editing && !mini && top}
       {navCfg?.editing ? (
         <div style={{ overflowY: "auto", flex: 1, margin: "0 -4px", padding: "0 4px" }}><NavEditor nav={navCfg} /></div>
       ) : (
@@ -45,7 +71,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
           const grp = NAV_GROUP[n.key] || null;
           const prevGrp = idx ? NAV_GROUP[nav[idx - 1].key] || null : null;
           const header = grp && grp !== prevGrp
-            ? <div key={`g-${n.key}`} className="uvix-nav-group" style={{ fontSize: 11.5, fontWeight: 500, color: THEME.navDim, padding: idx ? "14px 12px 4px" : "4px 12px 4px", flexShrink: 0 }}>{grp}</div>
+            ? <div key={`g-${n.key}`} className={`uvix-nav-group${idx ? " uvix-nav-group-sep" : ""}`} style={{ fontSize: 11.5, fontWeight: 500, color: THEME.navDim, padding: idx ? "14px 12px 4px" : "4px 12px 4px", flexShrink: 0 }}>{mini ? `${grp.slice(0, 3)}…` : grp}</div>
             : !grp && prevGrp ? <div key={`g-${n.key}`} style={{ height: 10, flexShrink: 0 }} /> : null;
           const itemStyle = {
             display: "flex", alignItems: "center", gap: 10, height: isMinimal ? 32 : 34, padding: "0 12px", flexShrink: 0,
@@ -60,11 +86,13 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
               onClick={() => { setView(n.key); if (onClose) onClose(); }}
               className={`uvix-nav-item${active ? " uvix-nav-active" : ""}`}
               aria-current={active ? "page" : undefined}
+              aria-label={mini ? n.label : undefined}
+              onPointerEnter={(e) => showTip(e, n.label)} onPointerLeave={() => setTip(null)}
               style={itemStyle}
             >
               <Icon className="uvix-nav-ic" size={16} color={active ? THEME.violet : "currentColor"} style={{ flexShrink: 0 }} />
-              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.label}</span>
-              {badge ? <span style={{ fontSize: 11, fontWeight: 700, color: THEME.rose, background: THEME.roseBg, padding: "0 7px", borderRadius: 10, lineHeight: "18px" }}>{badge > 99 ? "99+" : badge}</span> : null}
+              <span className="uvix-nav-lb" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.label}</span>
+              {badge ? <span className="uvix-nav-badge" style={{ fontSize: 11, fontWeight: 700, color: THEME.rose, background: THEME.roseBg, padding: "0 7px", borderRadius: 10, lineHeight: "18px" }}>{badge > 99 ? "99+" : badge}</span> : null}
             </button>
           )];
         })}
@@ -72,9 +100,9 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
       )}
       {!navCfg?.editing && <div className="uvix-nav-spacer" style={{ flex: 1 }} />}
       {navCfg && !navCfg.editing && <div className="uvix-nav-edit" style={{ marginBottom: 4 }}><EditNavButton nav={navCfg} /></div>}
-      <div style={{ borderTop: `1px solid ${THEME.navBorder}`, display: "flex", alignItems: "center", gap: 9, padding: "12px 8px 2px" }}>
+      <div className="uvix-side-foot" style={{ borderTop: `1px solid ${THEME.navBorder}`, display: "flex", alignItems: "center", gap: 9, padding: "12px 8px 2px" }}>
         <Avatar name={user.name} />
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="uvix-side-user" style={{ minWidth: 0, flex: 1 }}>
           <div style={{ color: THEME.text, fontSize: 13, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.name}</div>
           <div style={{ color: THEME.navDim, fontSize: 11.5 }}>{roleLabel(user.role)}</div>
         </div>
@@ -83,6 +111,7 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
         </button>
       </div>
       </div>
+      {tip && <div className="uvix-side-tip" role="tooltip" style={{ left: tip.x, top: tip.y }}>{tip.label}</div>}
     </>
   );
 }

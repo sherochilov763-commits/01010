@@ -63,9 +63,12 @@ export function useSlidingPill(containerRef, pillRef, activeSelector, key, enabl
         cur.current = r;
       });
     }
-    const onResize = () => { const r = measure(); if (r) { cur.current = r; place(r); } };
+    const onResize = () => { const r = measure(); if (r) { stop.current(); cur.current = r; place(r); } };
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    // 158: konteyner kengligi o'zgarsa (yon panel yig'ilsa/yoyilsa) — pill ham ergashadi
+    let ro = null, lastW = box.offsetWidth;
+    if (typeof ResizeObserver !== "undefined") { ro = new ResizeObserver(() => { if (box.offsetWidth !== lastW) { lastW = box.offsetWidth; onResize(); } }); ro.observe(box); }
+    return () => { window.removeEventListener("resize", onResize); ro?.disconnect(); };
   }, [key, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => () => stop.current(), []);
 }
