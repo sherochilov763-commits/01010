@@ -85,3 +85,18 @@ test("tasodifiy smetalar: jami = qatorlar yig'indisi, ikki nusxa bir xil", () =>
     if (!a.error) assert.equal(a.total, a.items.reduce((s, i) => s + i.total, 0));
   }
 });
+
+test("163: kelishilgan narx — ustama va chegirma, $ narx kurs bilan", () => {
+  const items = [{ id: "a", kind: "pechat", calc: "lump", cur: "uzs", price: 2500000 }, { id: "b", kind: "lazer", calc: "pcs", qty: 12, cur: "uzs", price: 15000 }];
+  const r = be.computeQuote(items, 0, { amount: "3 000 000", cur: "uzs" });
+  assert.equal(r.total, 2680000); assert.equal(r.price, 3000000); assert.equal(r.ustama, 320000);
+  const n = be.computeQuote(items, 0, { amount: 2500000, cur: "uzs" });
+  assert.equal(n.ustama, -180000); // chegirma
+  const none = be.computeQuote(items, 0, null);
+  assert.equal(none.price, none.total); assert.equal(none.ustama, 0); assert.equal(none.agreed, null);
+  assert.match(be.computeQuote(items, 0, { amount: 250, cur: "usd" }).error, /kursini/);
+  const u = be.computeQuote(items, 12840, { amount: "250,5", cur: "usd" });
+  assert.equal(u.price, 3216000); assert.equal(u.agreed.amount, 250.5); assert.equal(u.rate, 12840); assert.equal(u.usd, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(u)), JSON.parse(JSON.stringify(fe.computeQuote(items, 12840, { amount: "250,5", cur: "usd" }))));
+  assert.equal(be.KIND_LABEL.yetkazish, "Yetkazib berish"); assert.equal(be.KINDS.length, 8);
+});

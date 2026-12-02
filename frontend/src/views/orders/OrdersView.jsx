@@ -108,7 +108,7 @@ function PayBar({ pct, left, wide }) {
 const LabelModal = lazy(() => import("./LabelModal.jsx"));
 import { orderCosts, useOrdersView } from "../../lib/ordersView.js";
 
-export function OrdersView({ onNewOrder, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat }) {
+export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat }) {
   // Rollar va huquqlar: o'chirish — «Ha» (so'rovsiz) / «So'rov» (rahbar tasdiqlaydi) / «Yo'q»
   const { can, scope } = usePerms();
   const directDel = isAdmin || can("orders.delete", "direct");
@@ -754,7 +754,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
                       <div className="uvix-row-actions" style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
                         <button onClick={() => setPaymentsFor(o)} title="To'lovlar" aria-label="To'lovlar" className="uvix-iconbtn" style={getIconBtn()}><Landmark size={14} /></button>
                         <button onClick={() => setInvoiceFor(o)} title="Hisob-faktura" aria-label="Hisob-faktura" className="uvix-iconbtn" style={getIconBtn()} data-invoice={o.id}><FileText size={14} /></button>
-                        {canEdit(o) && <button onClick={() => setModal({ edit: o })} title="Tahrirlash" aria-label="Tahrirlash" className="uvix-iconbtn" style={getIconBtn()}><Pencil size={14} /></button>}
+                        {canEdit(o) && <button onClick={() => (onEditOrder ? onEditOrder(o) : setModal({ edit: o }))} title="Tahrirlash" aria-label="Tahrirlash" className="uvix-iconbtn" style={getIconBtn()}><Pencil size={14} /></button>}
                         {canDel(o) && (
                           <button onClick={() => setConfirmDel(o)} title="O'chirish" aria-label="O'chirish" className="uvix-iconbtn" style={getIconBtn()}><Trash2 size={14} color={THEME.rose} /></button>
                         )}
@@ -794,7 +794,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
             onClose={() => setSelectedId(null)}
             onPayments={() => setPaymentsFor(selected)}
             onInvoice={() => setInvoiceFor(selected)}
-            onEdit={canEdit(selected) ? () => setModal({ edit: selected }) : null}
+            onEdit={canEdit(selected) ? () => (onEditOrder ? onEditOrder(selected) : setModal({ edit: selected })) : null}
             onDelete={() => setConfirmDel(selected)}
             stage={stageOf(selected)}
             employees={employees}
@@ -822,7 +822,7 @@ export function OrdersView({ onNewOrder, orders, allOrders, transactions, curren
             onClose={() => setSheetId(null)}
             onPayments={() => setPaymentsFor(sheetOrder)}
             onInvoice={() => setInvoiceFor(sheetOrder)}
-            onEdit={canEdit(sheetOrder) ? () => setModal({ edit: sheetOrder }) : null}
+            onEdit={canEdit(sheetOrder) ? () => (onEditOrder ? onEditOrder(sheetOrder) : setModal({ edit: sheetOrder })) : null}
             onDelete={() => setConfirmDel(sheetOrder)}
             stage={stageOf(sheetOrder)}
             employees={employees}

@@ -2,7 +2,7 @@
 // AYNAN SHU MANTIQ serverda ham bor: backend/quote-calc.js (tests/unit/quote-calc.test.mjs ikkalasini solishtiradi — farq bo'lsa test yiqiladi).
 //
 // Pozitsiya (item):
-//   kind   — material | pechat | ish | montaj | dizayn
+//   kind   — material | pechat | ish | montaj | dizayn | lazer | yetkazish | olchov
 //   name   — nomi (ixtiyoriy, bo'sh bo'lsa tur nomi)
 //   calc   — m2 (maydon × narx) | pcs (dona × narx) | lump (kelishilgan summa)
 //   parts  — m2 uchun detallar: [{ w, h, n }] — mm, butun son; maydon = Σ w×h×n ÷ 1 000 000, 0,01 m² gacha yaxlitlanadi
@@ -14,8 +14,11 @@
 //   so'm:  total = round(units × price)
 //   $:     totalUsd = round2(units × price); total = totalUsd × kurs, 1 000 so'mgacha yaxlitlanadi
 //   jami   = Σ total
-const KINDS = ["material", "pechat", "ish", "montaj", "dizayn"];
-const KIND_LABEL = { material: "Material", pechat: "Pechat", ish: "Ish", montaj: "Montaj", dizayn: "Dizayn" };
+// Kelishilgan narx (161–163-eskizlar): agreed = { amount, cur } — mijozga aytilgan narx (ixtiyoriy).
+//   price  = agreed bo'lsa — uning so'mdagi qiymati ($ → kurs, 1 000 gacha), bo'lmasa — jami (Σ total)
+//   ustama = price − jami (hech bir xizmatga tushmagan qism; manfiy bo'lsa — chegirma)
+const KINDS = ["material", "pechat", "ish", "montaj", "dizayn", "lazer", "yetkazish", "olchov"];
+const KIND_LABEL = { material: "Material", pechat: "Pechat", ish: "Ish", montaj: "Montaj", dizayn: "Dizayn", lazer: "Lazer kesish", yetkazish: "Yetkazib berish", olchov: "O'lchov" };
 const CALCS = ["m2", "pcs", "lump"];
 const LIMITS = { items: 40, parts: 60, mm: 100000, n: 100000, qty: 1000000, uzs: 1e11, usd: 1e7, rateMin: 1000, rateMax: 1e6 };
 
@@ -72,8 +75,8 @@ function cleanItem(raw, idx) {
   return { item };
 }
 
-// Smeta hisobi: { items (hisoblangan), total, totalUsd, usd (bormi), area: { pechat, material }, error }
-function computeQuote(rawItems, rateIn) {
+// Smeta hisobi: { items (hisoblangan), total, totalUsd, usd (bormi), area: { pechat, material }, price, ustama, agreed, error }
+function computeQuote(rawItems, rateIn, agreedIn) {
   if (!Array.isArray(rawItems) || !rawItems.length) return { error: "Kamida bitta pozitsiya qo'shing" };
   if (rawItems.length > LIMITS.items) return { error: `Pozitsiyalar juda ko'p (${LIMITS.items} tagacha)` };
   const items = [];
@@ -85,8 +88,14 @@ function computeQuote(rawItems, rateIn) {
   const ids = new Set();
   for (const it of items) { if (ids.has(it.id)) return { error: "Pozitsiya id takrorlangan" }; ids.add(it.id); }
   const usd = items.some((it) => it.cur === "usd");
-  const rate = usd ? round2(toNum(rateIn)) : 0;
-  if (usd && !(rate >= LIMITS.rateMin && rate <= LIMITS.rateMax)) return { error: "Dollar kursini kiriting" };
+  // Kelishilgan narx
+  const aAmt = agreedIn && typeof agreedIn === "object" ? toNum(agreedIn.amount) : NaN;
+  const aCur = agreedIn?.cur === "usd" ? "usd" : "uzs";
+  const hasAgreed = aAmt > 0;
+  if (hasAgreed && aAmt > (aCur === "usd" ? LIMITS.usd : LIMITS.uzs)) return { error: "Kelishilgan narx juda katta" };
+  const needRate = usd || (hasAgreed && aCur === "usd");
+  const rate = needRate ? round2(toNum(rateIn)) : 0;
+  if (needRate && !(rate >= LIMITS.rateMin && rate <= LIMITS.rateMax)) return { error: "Dollar kursini kiriting" };
   // Maydon: avval o'z detallari bor qatorlar, keyin «… qatordan» olinganlar (zanjir yo'q — faqat o'z detalli qatordan)
   const byId = new Map(items.map((it) => [it.id, it]));
   for (const it of items) if (it.calc === "m2" && it.parts) it.area = ownArea(it);
@@ -108,7 +117,10 @@ function computeQuote(rawItems, rateIn) {
     total += it.total;
     if (it.calc === "m2" && (it.kind === "pechat" || it.kind === "material")) area[it.kind] = round2(area[it.kind] + it.area);
   }
-  return { items, total, totalUsd, usd, rate, area };
+  const agreed = hasAgreed ? { amount: aCur === "usd" ? round2(aAmt) : Math.round(aAmt), cur: aCur } : null;
+  const price = agreed ? (aCur === "usd" ? round1000(agreed.amount * rate) : agreed.amount) : total;
+  if (agreed && !(price > 0)) return { error: "Kelishilgan narx 0 bo'lmasligi kerak" };
+  return { items, total, totalUsd, usd: needRate, itemsUsd: usd, rate, area, price, ustama: price - total, agreed };
 }
 
 // Qisqa tavsif (buyurtma izohi, Telegram): «Akril 3 mm — 3,26 m² × 14 $ = 586 000»

@@ -565,7 +565,7 @@ function AppInner() {
       const prev = orders.find((o) => o.id === order.id);
       if (prev && (Number(order.agreementUzs) || 0) < (Number(prev.agreementUzs) || 0)) {
         totalRequest = { kind: "order_total", orderId: order.id, agreementUzs: order.agreementUzs, reason: extra?.totalReason || "Sabab ko'rsatilmagan" };
-        order = { ...order, agreementUzs: prev.agreementUzs, agreementUsd: prev.agreementUsd };
+        order = { ...order, agreementUzs: prev.agreementUzs, agreementUsd: prev.agreementUsd, ...(order.itemsTotal != null ? { ustama: (prev.agreementUzs || 0) - order.itemsTotal, agreed: prev.agreed || { amount: prev.agreementUzs || 0, cur: "uzs" } } : {}) };
       }
     }
     if (totalRequest) {
@@ -593,6 +593,19 @@ function AppInner() {
         : `Buyurtmaga bog'liq material xarajati qo'shildi: ${money(linkedExpenseTx.amount)} (${linkedExpenseTx.date})`);
     }
     showToast(isEdit ? "O‘zgartirildi" : "Qo‘shildi");
+    return order;
+  }
+  // 163: buyurtma smetasi o'zgarsa — bog'langan lid smetasi ham (bitta manba: lid, smeta, buyurtma bir xil)
+  function syncLeadQuote(order) {
+    if (!order?.leadId || !Array.isArray(order.items)) return;
+    const at = new Date().toISOString();
+    const next = leads.map((l) => {
+      if (l.id !== order.leadId || !l.quote) return l;
+      const quote = { ...l.quote, v: 2, items: order.items, total: order.agreementUzs, itemsTotal: order.itemsTotal, ustama: order.ustama, rate: order.exchangeRate || 0, updatedAt: at, updatedBy: currentUser.name };
+      if (order.agreed) quote.agreed = order.agreed; else delete quote.agreed;
+      return { ...l, quote, estimatedValue: order.agreementUzs, updatedAt: at };
+    });
+    persistLeads(next);
   }
   function deleteOrder(order) {
     const next = orders.map((o) => (o.id === order.id ? { ...o, deletedAt: new Date().toISOString(), deletedBy: currentUser.name } : o));
@@ -690,6 +703,15 @@ function AppInner() {
 
 
   function moveLead(lead, newStage) {
+    // 163: Muzokaradan keyingi bosqich (ish bosqichlari, «Yopilgan») — faqat smeta → buyurtma orqali
+    if (["design", "printing", "ready", "won"].includes(newStage) && !["design", "printing", "ready", "won"].includes(lead.stage)) {
+      const ids = [...(lead.orderIds || []), lead.orderId].filter(Boolean);
+      if (!orders.some((o) => ids.includes(o.id) && !o.deletedAt)) {
+        setQuoteSheet({ lead: leads.find((l) => l.id === lead.id) || lead });
+        showToast("Muzokaradan keyingi bosqich uchun smeta tuzib, buyurtma yarating");
+        return;
+      }
+    }
     // Smetadan buyurtmaga aylangan bitimda vazifalar har bir buyurtmaning o'zida — lid uchun alohida tayinlash so'ralmaydi
     const viaOrders = lead.quote?.status === "converted";
     if (!viaOrders && newStage === "design" && !lead.design?.assigneeId) return setTaskAssign({ lead, kind: "design", targetStage: newStage });
@@ -1223,6 +1245,7 @@ function AppInner() {
             {view === "orders" && (
               <OrdersView
                 onNewOrder={() => setQuoteSheet({})}
+                onEditOrder={(o) => setQuoteSheet({ order: o })}
                 orders={lOrders}
                 allOrders={orders}
                 transactions={scope.txList}
@@ -1491,7 +1514,11 @@ function AppInner() {
       {!permsCtx.viewAs && <VoiceAssistant orders={orders} onAction={onVoiceAction} />}
       {quoteSheet && (
         <Suspense fallback={null}>
-          <QuoteSheet key={quoteSheet.lead?.id || "new"} lead={quoteSheet.lead || null} prefill={quoteSheet.prefill || null} payment={quoteSheet.payment || null}
+          <QuoteSheet key={quoteSheet.order?.id || quoteSheet.lead?.id || "new"} lead={quoteSheet.lead || null} prefill={quoteSheet.prefill || null} payment={quoteSheet.payment || null}
+            order={quoteSheet.order ? orders.find((o) => o.id === quoteSheet.order.id) || quoteSheet.order : null}
+            employees={employees} materialOptions={(categories && categories["Material"]) || []} transactions={transactions} allOrders={orders}
+            onOrderSave={(o, tx, extra) => { const saved = saveOrder(o, true, tx, extra); syncLeadQuote(saved || o); }}
+            onUploadPhotos={uploadPhotos} onDeletePhoto={deletePhoto}
             currentUser={currentUser} isAdmin={isAdmin} customers={buildCustomers(orders, leads, customers)}
             onClose={() => setQuoteSheet(null)}
             onSaved={(lead) => { if (lead) { onServerChange({ lead }); showToast(`Smeta ${lead.quote?.no || ""} saqlandi — CRM'da «${lead.customer}»`); } }}

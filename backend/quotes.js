@@ -37,9 +37,16 @@ function localDate(d) {
 }
 // Smeta hisobi (xato bo'lsa — 400)
 function calcOf(b) {
-  const r = QC.computeQuote(b?.items, b?.rate);
+  const r = QC.computeQuote(b?.items, b?.rate, b?.agreed);
   if (r.error) throw new Bad(r.error);
   return r;
+}
+// Eski «buyurtma formasi»dan ko'chgan maydonlar (163): joy/obyekt, material turi, kommentariya
+function orderExtras(b) {
+  const o = {};
+  if (typeof b?.place === "string") o.place = str(b.place, 160);
+  if (typeof b?.materialTypeName === "string" && b.materialTypeName.trim()) o.materialType = str(b.materialTypeName, 80);
+  return o;
 }
 // To'lov qatorlari: [{ amount, paymentType }]
 function payLines(b) {
@@ -105,13 +112,13 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
   function saveQuoteOn(lead, calc, b, user, at) {
     if (!calc) { delete lead.quote; lead.updatedAt = at; return; }
     lead.quote = {
-      v: 2, no: lead.quote?.no || nextQuoteNo(), items: calc.items, total: calc.total, totalUsd: calc.totalUsd,
+      v: 2, no: lead.quote?.no || nextQuoteNo(), items: calc.items, total: calc.price, itemsTotal: calc.total, ustama: calc.ustama, agreed: calc.agreed || undefined, totalUsd: calc.totalUsd,
       rate: calc.usd ? calc.rate : 0, rateSrc: calc.usd ? (b.rateSrc === "manual" ? "manual" : "cbu") : undefined, rateAt: calc.usd ? at : undefined,
       status: "open", subcategory: b.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT",
       createdAt: lead.quote?.createdAt || at, createdBy: lead.quote?.createdBy || user.name, updatedAt: at, updatedBy: user.name,
       ...(lead.quote?.request?.status === "pending" ? { request: lead.quote.request } : {}),
     };
-    lead.estimatedValue = calc.total;
+    lead.estimatedValue = calc.price;
     if (!lead.jobTitle) lead.jobTitle = calc.items.map((i) => i.name || QC.KIND_LABEL[i.kind]).filter(Boolean).join(", ").slice(0, 80);
     if (lead.stage === "new") { lead.stage = "negotiation"; lead.stageAt = at; }
     lead.updatedAt = at;
@@ -176,7 +183,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     }
     saveQuoteOn(lead, calc, { ...b, subcategory: req.lineScope || b.subcategory }, req.user, at);
     write("uvix:leads", leads);
-    audit(req.user.name, created ? `Yangi bitim (smeta ${lead.quote.no}): ${lead.customer}` : calc ? `Smeta ${lead.quote.no} saqlandi: ${lead.customer} (${money(calc.total)})` : `Smeta o'chirildi: ${lead.customer}`, at);
+    audit(req.user.name, created ? `Yangi bitim (smeta ${lead.quote.no}): ${lead.customer}` : calc ? `Smeta ${lead.quote.no} saqlandi: ${lead.customer} (${money(calc.price)})` : `Smeta o'chirildi: ${lead.customer}`, at);
     res.json({ lead, created });
   }));
   // Lidsiz mijoz (ustaxonaga kelgan, telefon qilgan) — smeta yangi lid bo'lib saqlanadi
@@ -191,7 +198,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     saveQuoteOn(lead, calc, { ...b, subcategory: line }, req.user, at);
     const leads = readJson("uvix:leads", []);
     write("uvix:leads", [lead, ...(Array.isArray(leads) ? leads : [])]);
-    audit(req.user.name, `Smeta ${lead.quote.no} saqlandi: ${customer} (${money(calc.total)})`, at);
+    audit(req.user.name, `Smeta ${lead.quote.no} saqlandi: ${customer} (${money(calc.price)})`, at);
     res.json({ lead });
   }));
 
@@ -200,7 +207,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
   function createOrder(b, user, { scope = null, force = false, approvedBy = null } = {}) {
     const cfg = salesConfig();
     const calc = calcOf(b);
-    const total = calc.total;
+    const total = calc.price; // mijozga aytilgan (kelishilgan) narx; xizmatlar jami — calc.total
     const lines = payLines(b);
     const paid = lines.reduce((s, l) => s + l.amount, 0);
     if (paid > total) throw new Bad(`To'lov (${money(paid)}) smeta summasidan (${money(total)}) ko'p`);
@@ -238,9 +245,11 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
       items: calc.items, quoteV: 2,
       // Maydon — bosilgan (pechat) m²: bo'yoq ombori sarfi shundan hisoblanadi
       area: calc.area.pechat, materialArea: calc.area.material,
-      manager, exchangeRate: calc.usd ? calc.rate : 0, agreementUsd: calc.totalUsd, agreementUzs: total,
+      manager, exchangeRate: calc.usd ? calc.rate : 0, agreementUsd: calc.agreed ? (calc.agreed.cur === "usd" ? calc.agreed.amount : 0) : calc.totalUsd, agreementUzs: total,
+      itemsTotal: calc.total, ustama: calc.ustama, ...(calc.agreed ? { agreed: calc.agreed } : {}),
+      ...orderExtras(b),
       materialLines: [], kraskaLines: [], kraskaSum: 0, materialSum: 0, payments: [],
-      note: str(b.note, 500), // pozitsiyalar — order.items (buyurtma panelida ro'yxat)
+      note: str(b.note, 1000), // kommentariya; pozitsiyalar — order.items (buyurtma panelida ro'yxat)
       createdBy: user.name, createdAt: at, photos: [],
       leadId: lead.id, quoteNo: no, prodStage: "new", prodAt: at,
       ...(approvedBy ? { approvedBy, approvedAt: at } : {}),
@@ -248,7 +257,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     const batchId = paid > 0 ? rid() : null;
     for (const l of lines) order.payments.push({ id: rid(), amount: l.amount, date, paymentType: l.paymentType, comment: `Smeta ${no} avansi`, createdBy: user.name, createdAt: at, batchId });
 
-    lead.quote = { ...(lead.quote || {}), v: 2, no, items: calc.items, total, totalUsd: calc.totalUsd, rate: calc.usd ? calc.rate : 0, status: "converted", subcategory, convertedAt: at, convertedBy: user.name, orderIds: [order.id], createdAt: lead.quote?.createdAt || at, updatedAt: at, advanceForced: paid < need ? true : undefined, request: lead.quote?.request ? { ...lead.quote.request, status: approvedBy ? "approved" : lead.quote.request.status } : undefined };
+    lead.quote = { ...(lead.quote || {}), v: 2, no, items: calc.items, total, itemsTotal: calc.total, ustama: calc.ustama, agreed: calc.agreed || undefined, totalUsd: calc.totalUsd, rate: calc.usd ? calc.rate : 0, status: "converted", subcategory, convertedAt: at, convertedBy: user.name, orderIds: [order.id], createdAt: lead.quote?.createdAt || at, updatedAt: at, advanceForced: paid < need ? true : undefined, request: lead.quote?.request ? { ...lead.quote.request, status: approvedBy ? "approved" : lead.quote.request.status } : undefined };
     lead.orderIds = [...new Set([...(lead.orderIds || []), order.id])];
     if (!lead.orderId) lead.orderId = order.id;
     lead.estimatedValue = total;
@@ -319,8 +328,8 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     const calc = calcOf(b);
     const lines = payLines(b);
     const paid = lines.reduce((s, l) => s + l.amount, 0);
-    if (paid > calc.total) throw new Bad(`To'lov (${money(paid)}) smeta summasidan (${money(calc.total)}) ko'p`);
-    const need = Math.ceil((calc.total * (salesConfig().advancePct || 0)) / 100);
+    if (paid > calc.price) throw new Bad(`To'lov (${money(paid)}) smeta summasidan (${money(calc.price)}) ko'p`);
+    const need = Math.ceil((calc.price * (salesConfig().advancePct || 0)) / 100);
     if (paid >= need) throw new Bad("Avans yetarli — tasdiq kerak emas, buyurtmani yarating");
     const leads = readJson("uvix:leads", []);
     const leadList = Array.isArray(leads) ? leads : [];
@@ -337,13 +346,13 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
       leadList.unshift(lead);
     } else if (lead.quote?.status === "converted") { lead = newDealFrom(lead, req.user, at); leadList.unshift(lead); }
     saveQuoteOn(lead, calc, { ...b, subcategory: line }, req.user, at);
-    const r = { id: rid(), at, status: "pending", by: { id: req.user.id, name: req.user.name }, scope, leadId: lead.id, customer: lead.customer, total: calc.total, paid, need,
+    const r = { id: rid(), at, status: "pending", by: { id: req.user.id, name: req.user.name }, scope, leadId: lead.id, customer: lead.customer, total: calc.price, paid, need,
       lines: calc.items.map(QC.describeItem).slice(0, 12),
       body: { items: b.items, rate: b.rate, rateSrc: b.rateSrc, payments: lines, subcategory: line, manager: str(b.manager, 80), title: str(b.title, 100) } };
     lead.quote.request = { id: r.id, status: "pending", by: req.user.name, at };
     write("uvix:leads", leadList);
     write(KEY_REQ, [r, ...reqList()].slice(0, 300));
-    audit(req.user.name, `So'rov: avanssiz buyurtma — ${lead.customer} (${money(calc.total)}), avans ${money(paid)}`, at);
+    audit(req.user.name, `So'rov: avanssiz buyurtma — ${lead.customer} (${money(calc.price)}), avans ${money(paid)}`, at);
     sendRequest(r).catch(() => {});
     res.json({ request: r, lead });
   }));

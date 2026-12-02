@@ -43,12 +43,13 @@ async def main():
         await o.keyboard.press("Escape"); await o.wait_for_timeout(300)
         # 3) summani kamaytirish
         row = o.locator("tr.uvix-row", has_text="UV-261009-001"); await row.hover(); await row.locator("[aria-label=Tahrirlash]").click(); await o.wait_for_timeout(600)
-        inp = o.locator(".uvix-modal-panel input[inputmode=numeric]").first
+        # 163: tahrirlash — smeta oynasi; narx kelishilgan narx maydonida
+        inp = o.locator("[data-testid=quote-sheet2] [data-testid=qs-agreed]")
         await inp.fill("3500000"); await o.wait_for_timeout(200)
         ok("kamaytirishda sabab maydoni", await o.locator("[data-testid=total-decrease]").count() == 1)
         await o.locator("textarea[data-testid=total-reason]").fill("Mijoz bilan qayta kelishildi")
         await o.screenshot(path=S + "a1_total.png")
-        await o.locator(".uvix-modal-panel button", has_text="Saqlash").last.click(); await o.wait_for_timeout(1500)
+        await o.locator("[data-testid=qs-save-order]").click(); await o.wait_for_timeout(1500)
         ok("summa o'zgarmadi (tasdiq kutadi)", order(adm, "UV-261009-001")["agreementUzs"] == 4500000)
         # 4) ilovani chetlab — to'g'ridan-to'g'ri so'rov
         cur = order(az, "UV-261013-004")

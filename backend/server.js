@@ -14,6 +14,7 @@ const { TG_API } = require("./telegram-bot");
 const multer = require("multer");
 const db = require("./db");
 const { registerTaskRoutes, mergeLeadTaskState } = require("./tasks");
+const { guardLeadWorkStages } = require("./production");
 const { mergeOrderState } = require("./production");
 const { createLoginGuard, normName } = require("./login-guard");
 const { validateKvValue } = require("./kv-validate");
@@ -1200,7 +1201,7 @@ app.post("/api/kv/:key/merge", (req, res) => {
       else (u.at === "start" ? toStart : toEnd).push(u.item);
     }
     let next = [...toStart, ...list, ...toEnd];
-    if (key === "uvix:leads") next = mergeLeadTaskState(next, oldValue ? JSON.parse(oldValue) : []);
+    if (key === "uvix:leads") next = guardLeadWorkStages(mergeLeadTaskState(next, oldValue ? JSON.parse(oldValue) : []), oldValue ? JSON.parse(oldValue) : [], JSON.parse(getStmt.get("uvix:orders")?.value || "[]"));
     if (key === "uvix:transactions") next = guardTx(req, next, oldList);
     if (key === "uvix:orders") {
       const g = moneyGuard.guardOrders(next, oldList, req.user);
@@ -1304,7 +1305,7 @@ app.put("/api/kv/:key", (req, res) => {
     try {
       const oldLeads = oldValue ? JSON.parse(oldValue) : [];
       const incomingLeads = linesApi.mergeScopedPut(key, JSON.parse(value), oldLeads, req.scopeFor(key), JSON.parse(getStmt.get("uvix:orders")?.value || "[]"));
-      const merged = mergeLeadTaskState(incomingLeads, oldLeads);
+      const merged = guardLeadWorkStages(mergeLeadTaskState(incomingLeads, oldLeads), oldLeads, JSON.parse(getStmt.get("uvix:orders")?.value || "[]"));
       upsertStmt.run(key, JSON.stringify(merged));
       res.json({ key, rev: revOf(key), value: scopedValue(req, key, JSON.stringify(merged)) });
       notifyUrgentLeads(oldLeads, merged, req.user);

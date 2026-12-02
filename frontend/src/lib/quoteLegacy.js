@@ -46,3 +46,14 @@ export function voiceItemsToRows(items) {
     return { id: rid(), kind: "material", name, calc: "lump", cur: "uzs", price: String(Math.round(it.price)) };
   }).filter(Boolean);
 }
+
+// 163: buyurtma → smeta qatorlari (buyurtmani tahrirlash ham smeta oynasida).
+// Smetali buyurtma — o'z pozitsiyalari; eski (smetasiz) — bitta «kelishilgan summa» qatori.
+export function orderToRows(o) {
+  if (!o) return { rows: [], rate: 0 };
+  if (Array.isArray(o.items) && o.items.length) {
+    const r = quoteToRows({ v: o.quoteV === 2 ? 2 : 1, items: o.items, rate: o.exchangeRate || 0 });
+    if (r.rows.length) return { rows: r.rows, rate: r.rate || o.exchangeRate || 0 };
+  }
+  return { rows: [{ id: rid(), kind: "material", name: o.title || "Umumiy", calc: "lump", cur: "uzs", price: String(Math.round(Number(o.agreementUzs) || 0)) }], rate: o.exchangeRate || 0, legacy: true };
+}

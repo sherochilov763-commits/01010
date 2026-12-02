@@ -10,6 +10,7 @@ import { THEME } from "../theme.js";
 import { downloadAnalyticsPdf, fetchAnalytics, sendAnalyticsPdf } from "../storage.js";
 import { useLine } from "../lib/lines.js";
 import { LineHeader } from "../components/LineSelector.jsx";
+import { KIND_LABEL, KINDS } from "../lib/quoteCalc.js";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
 const pad = (n) => String(n).padStart(2, "0");
@@ -59,6 +60,7 @@ export function ReportView({ orders, transactions, categories }) {
   const range = rangeFor(kind, offset, custom);
   const { line, split } = useLine();
   const [dataB, setDataB] = useState(null);
+  const [tab, setTab] = useState("general"); // 163: «Xizmatlar va ustama»
 
   useEffect(() => {
     let alive = true;
@@ -109,6 +111,7 @@ export function ReportView({ orders, transactions, categories }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {seg([["general", "Umumiy"], ["services", "Xizmatlar va ustama"]], tab, setTab, "an-tab")}
       {/* boshqaruv paneli */}
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         {seg([["month", "Oy"], ["quarter", "Chorak"], ["year", "Yil"], ["custom", "Oraliq"]], kind, setPeriod, "an-period")}
@@ -132,12 +135,119 @@ export function ReportView({ orders, transactions, categories }) {
         <Button onClick={pdf} disabled={!!busy} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><FileText size={14} /> {busy === "pdf" ? "Tayyorlanmoqda…" : "PDF hisobot"}</Button>
       </div>
       {msg && <div style={{ fontSize: 13, color: msg.ok ? THEME.green : THEME.rose }}>{msg.text}</div>}
+      {tab === "services" && <ServicesReport orders={orders} range={range} prevRange={kind === "custom" ? null : rangeFor(kind, offset - 1, custom)} line={split ? "all" : line} isMobile={isMobile} />}
+      {tab === "general" && <>
       {err && <Card><div style={{ color: THEME.rose, fontSize: 13 }}>{err}</div></Card>}
       {!data && !err && <Card><div style={{ color: THEME.muted, fontSize: 13, display: "flex", gap: 8, alignItems: "center" }}><RefreshCw size={14} className="uvix-spin" /> Hisoblanmoqda…</div></Card>}
       {data && !split && <Report d={data} isMobile={isMobile} />}
       {split && data && dataB && [["UVIXPRINT", data], ["UVONYX", dataB]].map(([l, d]) => (
         <div key={l} data-report-line={l} style={{ display: "flex", flexDirection: "column", gap: 14 }}><LineHeader line={l} /><Report d={d} isMobile={isMobile} /></div>
       ))}
+      </>}
+    </div>
+  );
+}
+
+// ---------- 163: Xizmatlar va ustama (smetali buyurtmalar: kelishilgan narx = xizmatlar + ustama) ----------
+const SV_COLOR = { material: "#1F5FD6", pechat: "#0E7490", ish: "#6D28D9", montaj: "#B45309", dizayn: "#15803D", lazer: "#DC2626", yetkazish: "#0F8A80", olchov: "#9A7B1E", ustama: "#E0A526" };
+function servicesOf(orders, from, to, line) {
+  const r = { revenue: 0, count: 0, ustama: 0, ustamaPos: 0, discount: 0, discCount: 0, unalloc: 0, unallocCount: 0, kinds: {}, managers: {}, top: [] };
+  for (const o of orders || []) {
+    if (!o || o.deletedAt || !inRange(o.date, from, to)) continue;
+    if (line && line !== "all" && (o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT") !== line) continue;
+    const price = Number(o.agreementUzs) || 0;
+    if (!(o.quoteV === 2 && Array.isArray(o.items) && o.items.length)) { r.unalloc += price; r.unallocCount++; continue; }
+    const items = o.items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+    const u = o.ustama != null ? Number(o.ustama) || 0 : price - items;
+    r.revenue += price; r.count++; r.ustama += u;
+    if (u > 0) r.ustamaPos += u; else if (u < 0) { r.discount += -u; r.discCount++; }
+    for (const it of o.items) r.kinds[it.kind] = (r.kinds[it.kind] || 0) + (Number(it.total) || 0);
+    const m = o.manager || "—"; const mm = r.managers[m] || (r.managers[m] = { revenue: 0, ustama: 0, discount: 0, count: 0 });
+    mm.revenue += price; mm.count++; if (u >= 0) mm.ustama += u; else mm.discount += -u;
+    if (u > 0) r.top.push({ id: o.id, no: o.orderNumber, customer: o.customer, price, u });
+  }
+  r.top.sort((a, b) => b.u - a.u); r.top = r.top.slice(0, 5);
+  return r;
+}
+function ServicesReport({ orders, range, prevRange, line, isMobile }) {
+  const cur = useMemo(() => servicesOf(orders, range.from, range.to, line), [orders, range.from, range.to, line]);
+  const prev = useMemo(() => (prevRange ? servicesOf(orders, prevRange.from, prevRange.to, line) : null), [orders, prevRange?.from, prevRange?.to, line]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trend = useMemo(() => {
+    const out = []; const end = new Date(range.to + "T00:00:00");
+    for (let i = 5; i >= 0; i--) {
+      const f = new Date(end.getFullYear(), end.getMonth() - i, 1), t = new Date(f.getFullYear(), f.getMonth() + 1, 0);
+      out.push({ m: MONTHS[f.getMonth()].slice(0, 3), v: servicesOf(orders, ymd(f), ymd(t), line).ustama });
+    }
+    return out;
+  }, [orders, range.to, line]);
+  const pct = (a, b) => (b ? `${(Math.round((a / b) * 1000) / 10).toString().replace(".", ",")}%` : "0%");
+  const rows = [...KINDS.map((k) => [k, KIND_LABEL[k], cur.kinds[k] || 0]), ["ustama", "Ustama", cur.ustamaPos]].filter((x) => x[2] > 0).sort((a, b) => b[2] - a[2]);
+  const totalBars = rows.reduce((s, x) => s + x[2], 0) || 1, maxBar = Math.max(1, ...rows.map((x) => x[2]));
+  const maxT = Math.max(1, ...trend.map((t) => Math.abs(t.v)));
+  const mgr = Object.entries(cur.managers).sort((a, b) => b[1].revenue - a[1].revenue);
+  const avg = cur.count ? cur.ustama / cur.count : 0;
+  const th = { textAlign: "left", fontSize: 12, fontWeight: 500, color: THEME.muted, padding: "8px 8px", borderBottom: `1px solid ${THEME.border}` };
+  const td = { padding: "9px 8px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 };
+  return (
+    <div data-testid="an-services" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ fontSize: 13, color: THEME.muted }}>{range.title} · smetali buyurtmalar: kelishilgan narx = xizmatlar + ustama. Faqat administrator va katta menejer ko'radi.</div>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0,1fr))" : "repeat(4, minmax(0,1fr))", gap: 10 }}>
+        <Kpi label="Tushum (smetali buyurtmalar)" value={mln(cur.revenue)} sub={<span style={{ color: THEME.muted }}>{cur.count} buyurtma</span>} />
+        <Card style={{ padding: 16, minWidth: 0, background: THEME.amberBg, border: `1px solid ${SV_COLOR.ustama}66` }} data-testid="sv-ustama" data-v={cur.ustama}>
+          <div style={{ fontSize: 12.5, color: THEME.amberText || THEME.amber }}>Ustama</div>
+          <div style={{ fontFamily: THEME.fontNum, fontWeight: 700, fontSize: 22, margin: "6px 0 4px", color: THEME.amberText || THEME.amber }}>{mln(cur.ustama)}</div>
+          <div style={{ fontSize: 12 }}><span style={{ color: THEME.muted }}>{pct(cur.ustama, cur.revenue)} tushumdan</span>{prev && <> · <Delta v={pctOf(cur.ustama, prev.ustama)} /></>}</div>
+        </Card>
+        <Kpi label="O'rtacha ustama / buyurtma" value={num(avg)} sub={<span style={{ color: THEME.muted }}>{cur.top[0] ? `eng ko'pi ${mln(cur.top[0].u)} · ${cur.top[0].no}` : "—"}</span>} />
+        <Kpi label="Chegirma (manfiy ustama)" value={cur.discount ? `−${mln(cur.discount)}` : "0"} color={cur.discount ? THEME.rose : undefined} sub={<span style={{ color: THEME.muted }}>{cur.discCount} buyurtmada</span>} />
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1.3fr) minmax(0,1fr)", gap: 14, alignItems: "start" }}>
+        <Card style={{ padding: 18, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12 }}>Tushum xizmatlar bo'yicha</div>
+          {rows.length === 0 && <EmptyState text="Bu davrda smetali buyurtma yo'q" />}
+          {rows.map(([k, l, v]) => (
+            <div key={k} data-sv-kind={k} style={{ display: "grid", gridTemplateColumns: isMobile ? "92px minmax(0,1fr) 104px" : "130px minmax(0,1fr) 130px", gap: 10, alignItems: "center", margin: "8px 0", fontSize: 13 }}>
+              <span style={{ fontWeight: k === "ustama" ? 700 : 500, color: k === "ustama" ? THEME.amberText || THEME.amber : THEME.text }}>{l}</span>
+              <span style={{ height: 10, borderRadius: 5, background: THEME.chip, overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${(v / maxBar) * 100}%`, background: SV_COLOR[k], borderRadius: 5 }} /></span>
+              <span style={{ textAlign: "right", color: THEME.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{mln(v)} · {Math.round((v / totalBars) * 100)}%</span>
+            </div>
+          ))}
+          {cur.unallocCount > 0 && <div data-testid="sv-unalloc" style={{ fontSize: 12.5, color: THEME.muted, marginTop: 10 }}>Smetasiz eski buyurtmalar — «Taqsimlanmagan»: {mln(cur.unalloc)} ({cur.unallocCount} ta). Ustamaga qo'shilmaydi.</div>}
+        </Card>
+        <Card style={{ padding: 18, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 12 }}>Ustama — oyma-oy</div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: 10, height: 150 }}>
+            {trend.map((t, i) => (
+              <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontSize: 11, color: THEME.muted, minWidth: 0 }}>
+                <span style={{ color: THEME.text, fontWeight: 600, whiteSpace: "nowrap" }}>{t.v ? mln(t.v).replace(" mln", "") : "0"}</span>
+                <span style={{ width: "100%", maxWidth: 38, height: `${(Math.abs(t.v) / maxT) * 100}px`, minHeight: 2, borderRadius: "7px 7px 3px 3px", background: t.v >= 0 ? SV_COLOR.ustama : THEME.rose }} />
+                {t.m}
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 11.5, color: THEME.muted, marginTop: 8 }}>mln so'm</div>
+        </Card>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "minmax(0,1fr) minmax(0,1fr)", gap: 14, alignItems: "start" }}>
+        <Card style={{ padding: 18, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>Menejerlar</div>
+          <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse" }} data-testid="sv-managers">
+            <thead><tr><th style={th}>Menejer</th><th style={{ ...th, textAlign: "right" }}>Tushum</th><th style={{ ...th, textAlign: "right" }}>Ustama</th><th style={{ ...th, textAlign: "right" }}>%</th><th style={{ ...th, textAlign: "right" }}>Chegirma</th></tr></thead>
+            <tbody>{mgr.map(([n, m]) => (
+              <tr key={n}><td style={td}>{n}</td><td style={{ ...td, textAlign: "right" }}>{mln(m.revenue)}</td><td style={{ ...td, textAlign: "right", color: THEME.amberText || THEME.amber }}>{mln(m.ustama)}</td><td style={{ ...td, textAlign: "right" }}>{pct(m.ustama - m.discount, m.revenue)}</td><td style={{ ...td, textAlign: "right", color: m.discount ? THEME.rose : THEME.muted }}>{m.discount ? `−${mln(m.discount)}` : "—"}</td></tr>
+            ))}</tbody>
+          </table></div>
+        </Card>
+        <Card style={{ padding: 18, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>Eng ko'p ustama bilan sotilganlar</div>
+          <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr><th style={th}>Buyurtma</th><th style={th}>Mijoz</th><th style={{ ...th, textAlign: "right" }}>Narx</th><th style={{ ...th, textAlign: "right" }}>Ustama</th></tr></thead>
+            <tbody>{cur.top.map((t) => (
+              <tr key={t.id}><td style={td}>{t.no}</td><td style={td}>{t.customer}</td><td style={{ ...td, textAlign: "right" }}>{mln(t.price)}</td><td style={{ ...td, textAlign: "right", color: THEME.amberText || THEME.amber }}>{num(t.u)}</td></tr>
+            ))}{!cur.top.length && <tr><td style={{ ...td, color: THEME.muted }} colSpan={4}>Ustamali buyurtma yo'q</td></tr>}</tbody>
+          </table></div>
+        </Card>
+      </div>
     </div>
   );
 }

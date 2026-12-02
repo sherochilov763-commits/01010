@@ -76,9 +76,9 @@ async def main():
         row3 = d.locator("tr[data-order='UV-261013-002']")
         await row3.hover(); await row3.locator("[aria-label=Tahrirlash]").click(); await d.wait_for_timeout(700)
         ok("formada «Nomi» va «Joy» maydonlari", await d.locator("[data-testid=order-title]").input_value() == "Oshxona fartugi" and await d.locator("[data-testid=order-place]").input_value() == "Uy · Chilonzor")
-        await d.locator(".uvix-modal-panel input[type=file]").set_input_files(big); await d.wait_for_timeout(3500)
-        ok("rasm formada ko'rindi", await d.locator(".uvix-modal-panel img").count() >= 1)
-        await d.locator(".uvix-modal-panel button", has_text="Saqlash").click(); await d.wait_for_timeout(1500)
+        await d.locator("[data-testid=qs-photos] input[type=file]").set_input_files(big); await d.wait_for_timeout(3500)
+        ok("rasm formada ko'rindi", await d.locator("[data-testid=qs-photos] img").count() >= 1)
+        await d.locator("[data-testid=qs-save-order]").click(); await d.wait_for_timeout(1500)
         o3 = [o for o in orders_(adm) if o["id"] == "o3"][0]
         ph = (o3.get("photos") or [{}])[0]
         ok("rasm + kichik nusxa saqlandi", ph.get("url") and ph.get("thumbUrl") and ph.get("thumbFilename"), ph)
@@ -114,7 +114,7 @@ async def main():
         ok("formada: mijozning joylari taklif", "Uy · Chilonzor" in sug and "Ofis · Yunusobod" in sug, sug)
         await d.locator("[data-testid=order-place-suggest] [data-place='Uy · Chilonzor']").click()
         ok("taklif bosilsa — maydonga tushdi", await d.locator("[data-testid=order-place]").input_value() == "Uy · Chilonzor")
-        if await d.locator(".uvix-modal-panel").count(): await close_modal(d)
+        if await d.locator("[data-testid=qs-cancel-edit]").count(): await d.locator("[data-testid=qs-cancel-edit]").click(); await d.wait_for_timeout(500)
         # Xotira
         st = api("/api/system/storage?fresh=1", token=adm)
         ok("server: xotira hisobi (2 fayl — rasm va kichik nusxa)", st["files"]["orderPhotos"]["count"] == 2 and st["db"]["orders"] >= 6 and st["total"] > 0, st)

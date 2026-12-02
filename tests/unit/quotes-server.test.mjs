@@ -118,3 +118,14 @@ test("smeta saqlash: v2, $ kurs bilan; noto'g'ri qator — 400", async () => {
   const bad = await t.call("PUT /api/quotes/:leadId", { params: { leadId: "L1" }, body: { items: [{ kind: "material", calc: "m2", cur: "uzs", price: 5, parts: [] }] } });
   assert.equal(bad.code, 400); assert.match(bad.data.message, /o'lchamlarni/);
 });
+
+test("163: buyurtmasiz lid Muzokaradan keyingi bosqichga o'tmaydi", () => {
+  const { guardLeadWorkStages } = createRequire(import.meta.url)("../../backend/production.js");
+  const old = [{ id: "a", stage: "negotiation", stageAt: "t0" }, { id: "b", stage: "negotiation" }, { id: "c", stage: "design" }];
+  const next = [{ id: "a", stage: "design" }, { id: "b", stage: "won", orderIds: ["o1"] }, { id: "c", stage: "printing" }, { id: "d", stage: "ready" }];
+  const r = guardLeadWorkStages(next, old, [{ id: "o1" }]);
+  assert.equal(r[0].stage, "negotiation"); assert.equal(r[0].stageAt, "t0");
+  assert.equal(r[1].stage, "won");      // buyurtmasi bor
+  assert.equal(r[2].stage, "printing"); // avval ham ish bosqichida edi
+  assert.equal(r[3].stage, "negotiation"); // yangi lid — darhol ish bosqichi emas
+});

@@ -5,15 +5,18 @@
 // Hisob — lib/quoteCalc.js (server bilan aynan bir xil kod); server baribir qayta hisoblaydi.
 // Mijozga hech narsa ketmaydi. Avans foizdan kam bo'lsa: rahbar o'zi ochadi, xodim — rahbarga Telegram so'rovi.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronUp, FileText, Layers, Loader2, Package, PenTool, Plus, Printer, Save, Scissors, Send, Trash2, Wrench, X } from "lucide-react";
+import { Camera, Check, ChevronDown, ChevronUp, FileText, Layers, Loader2, Package, PenTool, Plus, Printer, Ruler, Save, Scissors, Send, Trash2, Truck, Wrench, X, Zap } from "lucide-react";
 import { THEME } from "../../theme.js";
 import { useIsMobile } from "../../components/ui.jsx";
 import { useBackToClose } from "../../lib/history.js";
 import { useLine } from "../../lib/lines.js";
 import { computeQuote, KIND_LABEL, KINDS } from "../../lib/quoteCalc.js";
-import { quoteToRows } from "../../lib/quoteLegacy.js";
+import { orderToRows, quoteToRows } from "../../lib/quoteLegacy.js";
+import { orderTotalPaid } from "../../lib/finance.js";
 import { convertQuote, createQuote, decideQuoteRequest, requestQuoteOrder, saveQuote } from "../../storage.js";
 import { useSales } from "./useSales.js";
+import { usePerms } from "../../lib/perms.jsx";
+import { PlaceTag, placesOf } from "../../components/OrderVisual.jsx";
 
 const rid = () => Math.random().toString(36).slice(2, 10);
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("ru-RU").replace(/[ ,]/g, " ");
@@ -21,13 +24,14 @@ const fmtUsd = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).repl
 const fmtArea = (n) => String(Math.round((Number(n) || 0) * 100) / 100).replace(".", ",");
 const digits = (v) => String(v || "").replace(/[^\d]/g, "");
 const decimal = (v) => String(v || "").replace(/[^\d.,]/g, "").replace(/,/g, ".").replace(/(\..*)\./g, "$1");
-const KIND_ICON = { material: Layers, pechat: Printer, ish: Scissors, montaj: Wrench, dizayn: PenTool };
+const KIND_ICON = { material: Layers, pechat: Printer, ish: Scissors, montaj: Wrench, dizayn: PenTool, lazer: Zap, yetkazish: Truck, olchov: Ruler };
 const kindColor = (k) => ({
   material: [THEME.blue, THEME.blueBg], pechat: [THEME.cyan || "#0E7490", THEME.cyanBg || "#E0F4F8"], ish: [THEME.violet, THEME.violetSoft || THEME.chip],
   montaj: [THEME.amber, THEME.amberBg], dizayn: [THEME.green, THEME.greenBg],
-}[k]);
+  lazer: [THEME.rose, THEME.roseBg], yetkazish: ["#0F8A80", "rgba(15,138,128,.13)"], olchov: ["#9A7B1E", "rgba(154,123,30,.14)"],
+}[k] || [THEME.muted, THEME.chip]);
 // Yangi qator: tur bo'yicha odatiy hisob usuli
-const DEFAULT_CALC = { material: "m2", pechat: "m2", ish: "pcs", montaj: "lump", dizayn: "lump" };
+const DEFAULT_CALC = { material: "m2", pechat: "m2", ish: "pcs", montaj: "lump", dizayn: "lump", lazer: "pcs", yetkazish: "lump", olchov: "lump" };
 function newRow(kind, rows) {
   const r = { id: rid(), kind, name: "", calc: DEFAULT_CALC[kind], cur: "uzs", price: "" };
   if (r.calc === "pcs") r.qty = "1";
@@ -46,7 +50,8 @@ function rowCalc(row, rows, rate) {
   return r.items[r.items.length - 1];
 }
 
-export function QuoteSheet({ lead = null, prefill = null, payment = null, currentUser, isAdmin, customers = [], onClose, onSaved, onConverted, onRequested }) {
+// order — buyurtmani tahrirlash (163): o'sha smeta oynasi, saqlansa onOrderSave(yangiBuyurtma, bog'liqMaterialRasxodi)
+export function QuoteSheet({ lead = null, prefill = null, payment = null, order = null, currentUser, isAdmin, customers = [], employees = [], materialOptions = [], transactions = [], allOrders = [], onClose, onSaved, onConverted, onRequested, onOrderSave, onUploadPhotos, onDeletePhoto }) {
   const isMobile = useIsMobile();
   const sales = useSales();
   const lineCtx = useLine();
@@ -58,7 +63,7 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   const q = lead?.quote?.status === "open" ? lead.quote : null;
   const pending = q?.request?.status === "pending" ? q.request : null;
   const rejected = q?.request?.status === "rejected" ? q.request : null;
-  const init = useMemo(() => (q ? quoteToRows(q) : { rows: prefill?.rows || [], rate: 0 }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const init = useMemo(() => (order ? orderToRows(order) : q ? quoteToRows(q) : { rows: prefill?.rows || [], rate: 0 }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const firstRows = useMemo(() => (init.rows.length ? init.rows : [newRow("material", [])]), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [rows, setRows] = useState(firstRows);
   // Yangi smetada birinchi (material) qatorning «Detallar»i ochiq turadi
@@ -67,13 +72,34 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   const [customer, setCustomer] = useState(lead?.customer || prefill?.customer || "");
   const [phone, setPhone] = useState(lead?.phone || prefill?.phone || "");
   const fixedLine = !lineCtx.canSwitch ? lineCtx.line : null;
-  const [line, setLine] = useState(fixedLine || q?.subcategory || lead?.line || (lineCtx.line === "UVONYX" ? "UVONYX" : "UVIXPRINT"));
+  const [line, setLine] = useState(fixedLine || order?.subcategory || q?.subcategory || lead?.line || (lineCtx.line === "UVONYX" ? "UVONYX" : "UVIXPRINT"));
+  // 161–163: mijozga aytilgan (kelishilgan) narx — tepada; qatorlar uning ichida, qolgani ustama
+  const initAgreed = order ? (order.agreed || (init.legacy ? { amount: Math.round(Number(order.agreementUzs) || 0), cur: "uzs" } : null)) : q?.agreed || null;
+  const [agreedAmt, setAgreedAmt] = useState(initAgreed ? String(initAgreed.amount) : "");
+  const [agreedCur, setAgreedCur] = useState(initAgreed?.cur === "usd" ? "usd" : "uzs");
+  // Buyurtma ma'lumotlari (eski formadan ko'chgan)
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const [date, setDate] = useState(order?.date || today);
+  const [manager, setManager] = useState(order?.manager || lead?.manager || currentUser?.name || "");
+  const [place, setPlace] = useState(order?.place || "");
+  const [oTitle, setOTitle] = useState(order?.title || "");
+  const [totalReason, setTotalReason] = useState("");
+  const perms = usePerms();
+  const [matType, setMatType] = useState(order?.materialType || "");
+  const [note, setNote] = useState(order?.note || "");
+  const [photos, setPhotos] = useState(order?.photos || []);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const linkedMat = order ? (transactions || []).find((t) => t && t.relatedOrderId === order.id && t.category === "Material" && !t.deletedAt) : null;
+  const [matCost, setMatCost] = useState(linkedMat ? String(linkedMat.amount || "") : "");
+  const fileRef = useRef(null);
   // Kurs: Markaziy bank (bugungi) · qo'lda · smetadagi (smeta oldin saqlangan va kurs farq qilsa)
   const fx = sales.fx || null;
   const todayRate = fx?.cbu?.rate || fx?.rate || 0;
   const oldRate = init.rate || 0;
-  const [rateMode, setRateMode] = useState(q?.rateSrc === "manual" && oldRate ? "manual" : "cbu");
-  const [manualRate, setManualRate] = useState(q?.rateSrc === "manual" && oldRate ? String(oldRate) : "");
+  // Buyurtmani tahrirlashda — buyurtmaga yozilgan kurs saqlanadi (qo'lda)
+  const keepRate = (order && oldRate) || (q?.rateSrc === "manual" && oldRate);
+  const [rateMode, setRateMode] = useState(keepRate ? "manual" : "cbu");
+  const [manualRate, setManualRate] = useState(keepRate ? String(oldRate) : "");
   const rate = rateMode === "manual" ? Number(decimal(manualRate)) || 0 : rateMode === "quote" ? oldRate : todayRate;
   const [adv, setAdv] = useState(payment ? String(Math.round(payment.amount)) : "");
   const [payType, setPayType] = useState(payment?.paymentType || "naqd");
@@ -82,15 +108,20 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   const [confirmForce, setConfirmForce] = useState(false);
   const firstNameRef = useRef(null);
 
-  const usdUsed = rows.some((r) => r.cur === "usd");
-  const calc = useMemo(() => computeQuote(rows, rate), [rows, rate]);
+  const agreedNum = Number(agreedCur === "usd" ? decimal(agreedAmt) : digits(agreedAmt)) || 0;
+  const agreed = agreedNum > 0 ? { amount: agreedNum, cur: agreedCur } : null;
+  const usdUsed = rows.some((r) => r.cur === "usd") || agreed?.cur === "usd";
+  const calc = useMemo(() => computeQuote(rows, rate, agreed), [rows, rate, agreedNum, agreedCur]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowTotals = useMemo(() => new Map(rows.map((r) => [r.id, rowCalc(r, rows, rate)])), [rows, rate]);
-  const total = calc.error ? null : calc.total;
+  const total = calc.error ? null : calc.price; // mijozga (kelishilgan narx yoki qatorlar jami)
+  const itemsTotal = calc.error ? null : calc.total;
+  const ustama = calc.error ? null : calc.ustama;
+  const paidBefore = order ? orderTotalPaid(order) : 0;
   const byKind = useMemo(() => KINDS.map((k) => [k, rows.filter((r) => r.kind === k).reduce((s, r) => s + (rowTotals.get(r.id)?.total || 0), 0)]).filter(([, v]) => v > 0), [rows, rowTotals]);
-  const advNum = Number(digits(adv)) || 0;
+  const advNum = order ? paidBefore : Number(digits(adv)) || 0;
   const pct = sales.advancePct ?? 50;
   const need = total ? Math.ceil((total * pct) / 100) : 0;
-  const short = total != null && advNum < need;
+  const short = !order && total != null && advNum < need;
   const over = total != null && advNum > total;
   const locked = !!pending;
 
@@ -123,12 +154,14 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   const body = () => ({
     leadId: lead?.id || undefined, customer: customer.trim(), phone: phone.trim(), manager: lead?.manager || currentUser?.name || "",
     subcategory: line, items: rows, rate: usdUsed ? rate : undefined, rateSrc: rateMode === "manual" ? "manual" : "cbu",
+    agreed: agreed || undefined,
     payments: advNum > 0 ? [{ amount: advNum, paymentType: payType }] : [],
+    date, place: place.trim(), materialTypeName: matType.trim(), note: note.trim(), ...(manager ? { manager } : {}),
   });
   function check() {
-    if (!lead && !customer.trim()) { setErr("Mijoz nomini kiriting"); return false; }
+    if (!lead && !order && !customer.trim()) { setErr("Mijoz nomini kiriting"); return false; }
     if (calc.error) { setErr(calc.error); return false; }
-    if (over) { setErr("Avans jami summadan ko'p"); return false; }
+    if (over) { setErr(order ? "Mijoz to'lagan summa yangi narxdan ko'p — narxni tekshiring" : "Avans jami summadan ko'p"); return false; }
     setErr("");
     return true;
   }
@@ -145,6 +178,40 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
     if (short && !force) { if (isAdmin) { setConfirmForce(true); return; } return run("req", async () => { const r = await requestQuoteOrder(body()); onRequested?.(r.lead); close(); }); }
     run("order", async () => { const r = await convertQuote({ ...body(), force }); setConfirmForce(false); onConverted?.(r); close(); });
   };
+  // Buyurtmani tahrirlash: hisob smetadagi bilan bir xil (quoteCalc), saqlash — umumiy buyurtma saqlash yo'li (narx kamaysa — admin tasdig'i)
+  // Operator narxni kamaytirsa — sabab bilan admin tasdig'iga (eski formadagi qoida)
+  const canLower = isAdmin || currentUser?.role === "admin" || !!perms?.can?.("orders.price");
+  const totalDecrease = !!order && !canLower && total != null && total < (Number(order.agreementUzs) || 0);
+  const saveOrderEdit = () => {
+    if (!check()) return;
+    if (totalDecrease && totalReason.trim().length < 3) { setErr("Narxni kamaytirish sababini yozing — admin tasdiqlaydi"); return; }
+    const c = calc;
+    const next = {
+      ...order, items: c.items, quoteV: 2, itemsTotal: c.total, ustama: c.ustama,
+      agreementUzs: c.price, agreementUsd: c.agreed ? (c.agreed.cur === "usd" ? c.agreed.amount : 0) : c.totalUsd, exchangeRate: c.usd ? c.rate : 0,
+      area: c.area.pechat || (init.legacy ? Number(order.area) || 0 : 0), materialArea: c.area.material,
+      subcategory: line, date, manager, place: place.trim(), materialType: matType.trim(), note: note.trim(), photos, title: oTitle.trim() || order.title || "",
+      updatedAt: new Date().toISOString(), updatedBy: currentUser?.name || "",
+    };
+    if (c.agreed) next.agreed = c.agreed; else delete next.agreed;
+    const amt = Number(digits(matCost)) || 0;
+    let tx = null;
+    if (linkedMat && amt > 0 && amt !== linkedMat.amount) tx = { ...linkedMat, amount: amt };
+    else if (!linkedMat && amt > 0) tx = { id: rid() + rid(), type: "chiqim", date, category: "Material", subcategory: matType.trim() || materialOptions[0] || "Boshqa material", amount: amt, paymentType: "naqd",
+      note: `Buyurtma ${order.orderNumber} (${order.customer}) uchun material xarajati`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), relatedOrderId: order.id };
+    onOrderSave?.(next, tx, totalDecrease ? { totalReason: totalReason.trim() } : undefined);
+    close();
+  };
+  async function addPhotos(e) {
+    const files = Array.from(e.target.files || []); e.target.value = "";
+    if (!files.length || !order || !onUploadPhotos) return;
+    if (photos.length + files.length > 10) { setErr("Bitta buyurtmaga 10 tagacha rasm"); return; }
+    setPhotoBusy(true);
+    try { const up = await onUploadPhotos(order.id, files); setPhotos((p) => [...p, ...up]); } catch (er) { setErr(er?.message || "Rasm yuklanmadi"); } finally { setPhotoBusy(false); }
+  }
+  async function delPhoto(ph) {
+    try { await onDeletePhoto?.(ph.filename || ph.id); setPhotos((p) => p.filter((x) => x.id !== ph.id)); } catch (er) { setErr(er?.message || "Rasm o'chmadi"); }
+  }
   const decide = (action) => run(action, async () => { const r = await decideQuoteRequest(pending.id, action); if (r.order) onConverted?.(r); else onSaved?.(r.lead || null); close(); });
 
   // ---------- kichik qismlar ----------
@@ -307,22 +374,25 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   const payBox = (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-        <span style={{ color: THEME.muted, fontSize: 14 }}>Jami</span>
+        <span style={{ color: THEME.muted, fontSize: 14 }}>{agreed ? "Jami (mijozga)" : "Jami"}</span>
         <b data-testid="quote-total" style={{ fontSize: isMobile ? 20 : 21 }}>{total != null ? `${fmt(total)} so'm` : "—"}</b>
       </div>
-      {calc.usd && !calc.error && <div style={{ textAlign: "right", fontSize: 12, color: THEME.muted, marginTop: -6 }}>shundan $ {fmtUsd(calc.totalUsd)}</div>}
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      {calc.itemsUsd && !calc.error && !agreed && <div style={{ textAlign: "right", fontSize: 12, color: THEME.muted, marginTop: -6 }}>shundan $ {fmtUsd(calc.totalUsd)}</div>}
+      {agreed?.cur === "usd" && !calc.error && <div style={{ textAlign: "right", fontSize: 12, color: THEME.muted, marginTop: -6 }}>$ {fmtUsd(agreed.amount)} × {fmt(rate)}</div>}
+      {order ? (
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span style={{ color: THEME.muted }}>To'langan</span><b data-testid="qs-paid" style={{ color: THEME.green }}>{fmt(paidBefore)} so'm</b></div>
+      ) : <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <span style={{ fontSize: 13, color: THEME.muted, width: 52, flexShrink: 0 }}>Avans</span>
         <input value={adv ? fmt(adv) : ""} disabled={locked || payment?.locked} inputMode="numeric" placeholder="0" aria-label="Avans" data-testid="qs-adv" onChange={(e) => setAdv(digits(e.target.value))} style={inp({ flex: 1, textAlign: "right" })} />
         {payment?.locked ? <span style={{ fontSize: 12.5, fontWeight: 600, color: THEME.muted }}>Karta</span> : seg([["naqd", "Naqd"], ["karta", "Karta"], ["bank", "Bank"]], payType, setPayType, "qs-paytype")}
-      </div>
+      </div>}
       {total != null && !short && !over && (
         <>
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span style={{ color: THEME.muted }}>Qoldiq — mijoz qarzi</span><b data-testid="qs-debt" style={{ color: total - advNum > 0 ? THEME.rose : THEME.green }}>{fmt(total - advNum)} so'm</b></div>
           {total - advNum > 0 && <div style={{ fontSize: 11.5, color: THEME.muted, lineHeight: 1.4 }}>Buyurtma qarzi bo'lib turadi; keyingi to'lovlar shundan ayiriladi.</div>}
         </>
       )}
-      {over && <div role="alert" style={{ fontSize: 12.5, color: THEME.rose }}>Avans jami summadan ko'p</div>}
+      {over && <div role="alert" style={{ fontSize: 12.5, color: THEME.rose }}>{order ? "Mijoz to'lagan summa yangi narxdan ko'p" : "Avans jami summadan ko'p"}</div>}
       {short && !locked && (
         <div data-testid="qs-short" style={{ display: "flex", gap: 8, alignItems: "flex-start", background: THEME.amberBg, color: THEME.amberText || THEME.amber, borderRadius: 10, padding: "9px 11px", fontSize: 12.5, lineHeight: 1.4 }}>
           <Send size={15} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -334,7 +404,12 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   const btn = (primary, color) => ({ height: isMobile ? 46 : 40, width: "100%", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 10, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer",
     border: primary ? 0 : `1px solid ${THEME.border}`, background: primary ? color || THEME.blue : THEME.card, color: primary ? "#fff" : THEME.text });
   const spin = <Loader2 size={15} className="uvix-spin" />;
-  const actions = pending ? (
+  const actions = order ? (
+    <div style={{ display: "flex", flexDirection: isMobile ? "row-reverse" : "column", gap: 8 }}>
+      <button type="button" style={btn(true)} onClick={saveOrderEdit} disabled={!!busy || photoBusy} data-testid="qs-save-order"><Save size={15} />{isMobile ? "Saqlash" : "O'zgarishlarni saqlash"}</button>
+      <button type="button" style={btn(false)} onClick={close} data-testid="qs-cancel-edit">Bekor qilish</button>
+    </div>
+  ) : pending ? (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div data-testid="qs-pending" style={{ display: "flex", gap: 8, alignItems: "flex-start", background: THEME.amberBg, color: THEME.amberText || THEME.amber, borderRadius: 10, padding: "9px 11px", fontSize: 12.5, lineHeight: 1.4 }}>
         <Send size={15} style={{ flexShrink: 0, marginTop: 1 }} /><span><b>Rahbar tasdig'ini kutmoqda</b> — {pending.by} so'radi. Tasdiqlansa buyurtma o'zi ochiladi.</span>
@@ -356,7 +431,7 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   );
   const errBox = err && <div role="alert" data-testid="qs-error" style={{ fontSize: 13, color: THEME.rose, background: THEME.roseBg, borderRadius: 8, padding: "8px 10px" }}>{err}</div>;
   const rejectedBox = rejected && <div data-testid="qs-rejected" style={{ fontSize: 12.5, color: THEME.rose, background: THEME.roseBg, borderRadius: 8, padding: "8px 10px" }}>Rahbar avanssiz ochishni rad etdi ({rejected.decidedBy}). Avans oling yoki smetani o'zgartiring.</div>;
-  const custFields = !lead && (
+  const custFields = !lead && !order && (
     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 200px", gap: 8 }}>
       <input value={customer} onChange={(e) => setCustomer(e.target.value)} list="uvix-qs-cust" placeholder="Mijoz ismi" aria-label="Mijoz" data-testid="quote-customer" style={inp({ width: "100%" })} />
       <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Telefon (ixtiyoriy)" aria-label="Telefon" data-testid="qs-phone" style={inp({ width: "100%" })} />
@@ -366,7 +441,9 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
   const title = (
     <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: isMobile ? 18 : 19, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}><FileText size={18} style={{ color: THEME.muted }} />Smeta / Buyurtma{q?.no ? <span style={{ fontSize: 13, color: THEME.muted, fontWeight: 600 }}>{q.no}</span> : null}</div>
+        {order && <div data-testid="qs-edit-banner" style={{ display: "inline-block", fontSize: 12.5, fontWeight: 600, color: THEME.blue, background: THEME.blueBg, borderRadius: 8, padding: "5px 10px", marginBottom: 8 }}>Buyurtma {order.orderNumber} tahrirlanmoqda{order.quoteNo ? ` · Smeta ${order.quoteNo}` : ""} — saqlansa buyurtma{order.leadId ? " va lid smetasi" : ""} birga yangilanadi</div>}
+        <div style={{ fontSize: isMobile ? 18 : 19, fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}><FileText size={18} style={{ color: THEME.muted }} />Smeta / Buyurtma{(q?.no || order?.quoteNo) ? <span style={{ fontSize: 13, color: THEME.muted, fontWeight: 600 }}>{q?.no || order.quoteNo}</span> : null}</div>
+        {order && <div style={{ fontSize: 13, color: THEME.muted, marginTop: 2 }}>{order.customer}{order.title ? ` · ${order.title}` : ""}</div>}
         {lead && <div style={{ fontSize: 13, color: THEME.muted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.customer}{lead.phone ? ` · ${lead.phone}` : ""}{lead.jobTitle ? ` · ${lead.jobTitle}` : ""}</div>}
         {payment && <div style={{ fontSize: 13, color: THEME.green, marginTop: 2, fontWeight: 600 }}>Kartaga tushgan {fmt(payment.amount)} so'm — avans bo'ladi</div>}
       </div>
@@ -434,6 +511,74 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
     </div>
   );
 
+  // ---------- 161–163: kelishilgan narx, ustama, buyurtma ma'lumotlari ----------
+  const agreedBox = (
+    <div data-testid="qs-agreed-box" style={{ border: `2px solid ${THEME.blue}`, borderRadius: 14, padding: "10px 12px", background: THEME.blueBg, display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={{ fontSize: 12, fontWeight: 700, color: THEME.blue }}>Mijozga aytilgan narx (kelishilgan)</span>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <input value={agreedCur === "usd" ? agreedAmt : agreedAmt ? fmt(agreedAmt) : ""} disabled={locked} inputMode="decimal" data-testid="qs-agreed" aria-label="Mijozga aytilgan narx"
+          placeholder={itemsTotal ? `${fmt(itemsTotal)} (qatorlar jami)` : "Narx"}
+          onChange={(e) => setAgreedAmt(agreedCur === "usd" ? decimal(e.target.value) : digits(e.target.value))}
+          style={inp({ flex: 1, height: isMobile ? 46 : 42, fontSize: isMobile ? 20 : 20, fontWeight: 700, textAlign: "right", background: THEME.card })} />
+        {seg([["uzs", "so'm"], ["usd", "$"]], agreedCur, (v) => { if (v === agreedCur) return; if (agreedNum > 0 && rate > 0) setAgreedAmt(v === "usd" ? String(Math.round((agreedNum / rate) * 100) / 100) : String(Math.round((agreedNum * rate) / 1000) * 1000)); setAgreedCur(v); }, "qs-agreed-cur")}
+      </div>
+      <span style={{ fontSize: 11.5, color: THEME.muted, lineHeight: 1.4 }}>{agreed ? (agreedCur === "usd" && total ? `= ${fmt(total)} so'm (kurs bo'yicha). ` : "") + "Pastdagi xizmatlar shu narxning ichida — hech biriga tushmagan qism ustama." : "Bo'sh qolsa — narx qatorlar jamiga teng (ustama 0)."}</span>
+    </div>
+  );
+  const ustBox = itemsTotal != null && (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13.5 }}>
+      <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: THEME.muted }}>Xizmatlar jami</span><span data-testid="qs-items-total">{fmt(itemsTotal)}</span></div>
+      {agreed && (ustama >= 0
+        ? <div data-testid="qs-ustama" data-v={ustama} style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, color: THEME.amberText || THEME.amber, background: THEME.amberBg, borderRadius: 10, padding: "8px 10px" }}><span>Ustama</span><span>{fmt(ustama)} · {total ? String(Math.round((ustama / total) * 1000) / 10).replace(".", ",") : 0}%</span></div>
+        : <div data-testid="qs-ustama" data-v={ustama} style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, color: THEME.rose, background: THEME.roseBg, borderRadius: 10, padding: "8px 10px" }}><span>Chegirma</span><span>−{fmt(-ustama)} · {total ? String(Math.round((-ustama / total) * 1000) / 10).replace(".", ",") : 0}%</span></div>)}
+    </div>
+  );
+  const fld = (label, el, wide) => <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: THEME.muted, minWidth: 0, gridColumn: wide ? "1 / -1" : undefined }}>{label}{el}</label>;
+  const places = placesOf(allOrders, order?.customer || lead?.customer || customer);
+  const staff = [...new Set([manager, ...(employees || []).filter((e) => e && e.active !== false && !["designer", "printer", "installer"].includes(e.role)).map((e) => e.name)].filter(Boolean))];
+  const extras = (
+    <div data-testid="qs-extras" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ height: 1, background: THEME.border, margin: "2px 0 4px" }} />
+      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".06em", color: THEME.muted }}>BUYURTMA MA'LUMOTLARI</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        {fld("Sana", <input type="date" value={date} disabled={locked} onChange={(e) => setDate(e.target.value)} data-testid="qs-date" style={inp({ width: "100%" })} />)}
+        {fld("Mas'ul menejer", <select value={manager} disabled={locked} onChange={(e) => setManager(e.target.value)} data-testid="qs-manager" style={inp({ width: "100%" })}>{staff.map((n) => <option key={n} value={n}>{n}</option>)}</select>)}
+        {order && fld("Nomi — nima ish", <input value={oTitle} onChange={(e) => setOTitle(e.target.value)} data-testid="order-title" style={inp({ width: "100%" })} />, true)}
+        {fld("Joy / obyekt", <>
+          <input value={place} disabled={locked} onChange={(e) => setPlace(e.target.value)} placeholder="ixtiyoriy" data-testid={order ? "order-place" : "qs-place"} style={inp({ width: "100%" })} />
+          {places.length > 0 && (
+            <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }} data-testid="order-place-suggest">
+              {places.slice(0, 4).map((pl) => <button key={pl} type="button" onClick={() => setPlace(pl)} style={{ border: 0, padding: 0, background: "none", cursor: "pointer", opacity: place === pl ? 1 : 0.85 }}><PlaceTag place={pl} small /></button>)}
+            </span>
+          )}
+        </>, true)}
+        {fld("Material turi", <><input value={matType} disabled={locked} onChange={(e) => setMatType(e.target.value)} list="uvix-qs-mat" placeholder="masalan, Akril 3 mm" data-testid="qs-mattype" style={inp({ width: "100%" })} /><datalist id="uvix-qs-mat">{(materialOptions || []).map((m) => <option key={m} value={m} />)}</datalist></>, true)}
+        {fld("Kommentariya", <textarea value={note} disabled={locked} onChange={(e) => setNote(e.target.value)} rows={2} data-testid="qs-note" style={{ ...inp({ width: "100%", height: "auto", padding: "8px 10px" }), resize: "vertical" }} />, true)}
+        {order && fld("Material xarajati (tannarx), so'm", <input value={matCost ? fmt(matCost) : ""} onChange={(e) => setMatCost(digits(e.target.value))} inputMode="numeric" placeholder="0" data-testid="qs-matcost" style={inp({ width: "100%", textAlign: "right" })} />, true)}
+      </div>
+      {totalDecrease && (
+        <div data-testid="total-decrease" style={{ display: "flex", flexDirection: "column", gap: 6, background: THEME.amberBg, color: THEME.amberText || THEME.amber, borderRadius: 10, padding: "9px 11px", fontSize: 12.5, lineHeight: 1.4 }}>
+          <span>Narx {fmt(order.agreementUzs)} → {fmt(total)} so'm kamaymoqda. Boshqa o'zgarishlar darhol saqlanadi, yangi narx — admin tasdig'idan keyin.</span>
+          <textarea value={totalReason} onChange={(e) => setTotalReason(e.target.value)} rows={2} placeholder="Sabab (masalan: mijoz bilan qayta kelishildi)" data-testid="total-reason" style={{ ...inp({ width: "100%", height: "auto", padding: "8px 10px" }), resize: "vertical" }} />
+        </div>
+      )}
+      {order && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-testid="qs-photos">
+          {photos.map((ph) => (
+            <span key={ph.id} style={{ position: "relative", width: 52, height: 52, borderRadius: 9, overflow: "hidden", background: THEME.chip }}>
+              <img src={ph.thumbUrl || ph.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <button type="button" onClick={() => delPhoto(ph)} aria-label="Rasmni o'chirish" style={{ position: "absolute", top: 2, right: 2, width: 18, height: 18, borderRadius: "50%", border: 0, background: "rgba(0,0,0,.55)", color: "#fff", display: "grid", placeItems: "center", cursor: "pointer", padding: 0 }}><X size={11} /></button>
+            </span>
+          ))}
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={photoBusy} style={{ border: `1px dashed ${THEME.border}`, background: "none", color: THEME.blue, borderRadius: 9, height: 52, padding: "0 12px", display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+            {photoBusy ? spin : <Camera size={15} />}Rasm qo'shish
+          </button>
+          <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={addPhotos} />
+        </div>
+      )}
+    </div>
+  );
+
   const summary = (
     <>
       {lineSw}
@@ -443,8 +588,10 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
           {byKind.map(([k, v]) => <div key={k} style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: THEME.muted }}>{KIND_LABEL[k]}</span><span>{fmt(v)}</span></div>)}
         </div>
       )}
+      {ustBox}
       <div style={{ height: 1, background: THEME.border }} />
       {payBox}
+      {extras}
     </>
   );
 
@@ -458,10 +605,13 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
             <div style={{ padding: "12px 14px 10px", background: THEME.card, borderBottom: `1px solid ${THEME.border}`, display: "flex", flexDirection: "column", gap: 10 }}>{title}{custFields}{lineSw}</div>
             <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
               {rejectedBox}
+              {agreedBox}
               {rows.map(phoneCard)}
               {!locked && addBar}
               {rateBox}
               {byKind.length > 1 && <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, padding: "4px 2px" }}>{byKind.map(([k, v]) => <div key={k} style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: THEME.muted }}>{KIND_LABEL[k]}</span><span>{fmt(v)}</span></div>)}</div>}
+              {ustBox}
+              {extras}
             </div>
             <div style={{ padding: "12px 14px calc(12px + env(safe-area-inset-bottom, 0px))", background: THEME.card, borderTop: `1px solid ${THEME.border}`, display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 -6px 20px rgba(0,0,0,.05)" }}>{payBox}{errBox}{actions}</div>
             {editSheet}
@@ -472,9 +622,11 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, curren
               {title}
               {custFields}
               {rejectedBox}
+              {agreedBox}
+              <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".05em", color: THEME.muted, marginTop: 4 }}>ICHIDA NIMALAR BOR</div>
               <div>{rows.map(deskRow)}</div>
               {!locked && addBar}
-              <div style={{ fontSize: 12.5, color: THEME.muted, marginTop: "auto", paddingTop: 12 }}>m² — «Detallar»da eni × bo'yi × soni (mm) yoziladi, maydon o'zi hisoblanadi. Summa har doim formula bilan. Mijozga hech narsa ketmaydi.</div>
+              <div style={{ fontSize: 12.5, color: THEME.muted, marginTop: "auto", paddingTop: 12 }}>m² — «Detallar»da eni × bo'yi × soni (mm) yoziladi, maydon o'zi hisoblanadi. Hech bir xizmatga tushmagan qism — ustama. Mijozga hech narsa ketmaydi.</div>
             </div>
             <div className="uvix-scroll" style={{ width: 380, flexShrink: 0, borderLeft: `1px solid ${THEME.border}`, background: THEME.surface, padding: 22, display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
               <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".06em", color: THEME.muted }}>XULOSA</div>

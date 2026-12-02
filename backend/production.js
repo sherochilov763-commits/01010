@@ -126,4 +126,24 @@ function mergeOrderState(incoming, current) {
   });
 }
 
-module.exports = { PROD_STAGES, PROD_LABEL, applyOrderTaskStatus, setStage, deriveLeadStage, syncLeadStage, allocate, mergeOrderState };
+// 163: Muzokaradan keyingi bosqichlar (ish bosqichlari va «Yopilgan») — faqat smeta → buyurtma orqali.
+// Buyurtmasi yo'q lid bu bosqichlarga qo'lda o'tkazilsa — eski bosqichida qoladi (avval shu bosqichda turganlarga tegilmaydi).
+const WORK_STAGES = ["design", "printing", "ready", "won"];
+function guardLeadWorkStages(next, old, orders) {
+  if (!Array.isArray(next)) return next;
+  const prev = new Map((Array.isArray(old) ? old : []).filter((l) => l && l.id).map((l) => [l.id, l]));
+  const live = new Set((Array.isArray(orders) ? orders : []).filter((o) => o && !o.deletedAt).map((o) => o.id));
+  return next.map((l) => {
+    if (!l || !WORK_STAGES.includes(l.stage)) return l;
+    const was = prev.get(l.id);
+    if (was && WORK_STAGES.includes(was.stage)) return l;
+    const hasOrder = [...(l.orderIds || []), l.orderId].some((id) => id && live.has(id));
+    if (hasOrder) return l;
+    const back = was?.stage && !WORK_STAGES.includes(was.stage) ? was.stage : "negotiation";
+    const fixed = { ...l, stage: back };
+    if (was) { fixed.stageAt = was.stageAt; if (was.closedAt) fixed.closedAt = was.closedAt; else delete fixed.closedAt; }
+    return fixed;
+  });
+}
+
+module.exports = { PROD_STAGES, PROD_LABEL, WORK_STAGES, applyOrderTaskStatus, setStage, deriveLeadStage, syncLeadStage, guardLeadWorkStages, allocate, mergeOrderState };

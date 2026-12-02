@@ -107,7 +107,7 @@ export function OrderPanel({ order, transactions, phone, canDelete, onClose, onP
         )}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", border: `1px solid ${THEME.border}`, borderRadius: 8, overflow: "hidden" }}>
           {[
-            { l: "Summa", v: fmt(total), c: THEME.text },
+            { l: order.agreed ? "Kelishilgan narx" : "Summa", v: fmt(total), c: THEME.text },
             { l: "To'langan", v: fmt(paid), c: THEME.green },
             orderOverpaid(order) > 0
               ? { l: "Ortiqcha to'langan", v: fmt(orderOverpaid(order)), c: THEME.amber }
@@ -187,18 +187,31 @@ export function OrderPanel({ order, transactions, phone, canDelete, onClose, onP
                 <b style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(it.total)}</b>
               </div>
             ))}
-            {order.exchangeRate > 0 && order.items.some((it) => it.cur === "usd") && <div style={{ fontSize: 11.5, color: THEME.muted, padding: "6px 10px", borderTop: `1px solid ${THEME.border}` }}>Kurs: 1 $ = {fmt(order.exchangeRate)} so'm</div>}
+            {order.itemsTotal != null && order.agreed && (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "7px 10px", borderTop: `1px solid ${THEME.border}`, fontSize: 12.5 }}><span style={{ color: THEME.muted }}>Xizmatlar jami</span><b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(order.itemsTotal)}</b></div>
+                <div data-testid="order-ustama" style={{ display: "flex", justifyContent: "space-between", padding: "7px 10px", borderTop: `1px solid ${THEME.border}`, fontSize: 12.5, fontWeight: 700,
+                  background: (order.ustama || 0) >= 0 ? THEME.amberBg : THEME.roseBg, color: (order.ustama || 0) >= 0 ? THEME.amberText || THEME.amber : THEME.rose }}>
+                  <span>{(order.ustama || 0) >= 0 ? "Ustama" : "Chegirma"}</span>
+                  <span style={{ fontVariantNumeric: "tabular-nums" }}>{(order.ustama || 0) >= 0 ? fmt(order.ustama || 0) : `−${fmt(-order.ustama)}`}{order.agreementUzs ? ` · ${String(Math.round((Math.abs(order.ustama || 0) / order.agreementUzs) * 1000) / 10).replace(".", ",")}%` : ""}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "7px 10px", borderTop: `1px solid ${THEME.border}`, fontSize: 12.5, fontWeight: 700 }}><span>Kelishilgan narx{order.agreed.cur === "usd" ? ` ($ ${String(order.agreed.amount).replace(".", ",")})` : ""}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(order.agreementUzs)}</span></div>
+              </>
+            )}
+            {order.exchangeRate > 0 && (order.items.some((it) => it.cur === "usd") || order.agreed?.cur === "usd") && <div style={{ fontSize: 11.5, color: THEME.muted, padding: "6px 10px", borderTop: `1px solid ${THEME.border}` }}>Kurs: 1 $ = {fmt(order.exchangeRate)} so'm</div>}
           </div>
         )}
         <div style={{ marginTop: 14 }}>
           {row("Menejer", order.manager)}
+          {order.place ? row("Joy / obyekt", order.place) : null}
+          {order.materialType ? row("Material turi", order.materialType) : null}
           {order.agreementUsd ? row("Kelishuv ($)", usd(order.agreementUsd)) : null}
           {brak > 0 && row("Asl summa", money(order.agreementUzs || 0))}
           {brak > 0 && row("Brak", `−${money(brak)}`)}
           {orderMaterialSum(order, transactions) ? row("Material", money(orderMaterialSum(order, transactions))) : null}
           {row("Qo'shilgan qiymat", money(added), true)}
           {row("Kiritgan", order.createdBy)}
-          {order.note ? row("Izoh", order.note) : null}
+          {order.note ? row("Kommentariya", order.note) : null}
         </div>
 
         <div style={{ fontSize: 13, fontWeight: 600, margin: "18px 0 8px" }}>To'lovlar va tarix</div>

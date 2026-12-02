@@ -30,7 +30,8 @@ async def main():
         await nav(d, "CRM"); await d.wait_for_timeout(1200)
         await d.locator("[data-lead=tc_l1]").first.click(); await d.wait_for_timeout(800)
         ok("lid panelida «Ma'lumot · Muhokama» tablari", await d.locator("[data-testid=lead-panel-tabs] [data-tab=team]").count() == 1)
-        await d.locator("[data-testid=lead-panel-stage]").select_option("design"); await d.wait_for_timeout(900)
+        # 163: buyurtmasiz lid «Dizayn» bosqichiga o'tmaydi — dizaynerga vazifa lid panelidan beriladi
+        await d.locator("[data-testid=room-assign]").first.click(); await d.wait_for_timeout(900)
         f = d.locator("[data-testid=design-task-form]")
         ok("sodda oyna: format/fayl turi maydonlari yo'q", await f.count() == 1 and await f.locator("input[list=uvix-filetypes]").count() == 0 and "Format / o'lcham" not in await f.inner_text())
         ok("topshiriq beruvchi — o'zi", "Administrator" in await d.locator("[data-testid=task-by]").inner_text())
@@ -68,7 +69,7 @@ async def main():
         await d.locator("[data-testid=lead-panel-tabs] [data-tab=tg]").click(); await d.wait_for_timeout(300)
         ok("Telegram tabi (lid ulanmagan — xabar)", "ulanmagan" in await room.inner_text())
         await d.locator("[data-testid=lead-panel-tabs] [data-tab=hist]").click(); await d.wait_for_timeout(300)
-        ok("Tarix tabi: bosqich o'zgarishi", "bosqich" in await room.locator("[data-testid=lead-panel-history]").inner_text())
+        ok("Tarix tabi ochiladi", await room.locator("[data-testid=lead-panel-history]").count() == 1)
         await d.keyboard.press("Escape"); await d.wait_for_timeout(500)
         ok("Esc — panel pastga tushib yopiladi", await room.count() == 0)
         # Huquqlar va o'qilmaganlar (API)
