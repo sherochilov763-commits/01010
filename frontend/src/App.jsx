@@ -372,6 +372,12 @@ function AppInner() {
 
   // 153: shisha rejimi shell'dan tashqaridagi qismlarga (pastki menyu) ham — body sinfi orqali
   useEffect(() => { document.body.classList.toggle("uvix-glass-on", glassOn); return () => document.body.classList.remove("uvix-glass-on"); }, [glassOn]);
+  // 156: glisse qorong'i shishada; kuchsiz qurilmada (≤4 yadro) egilish o'chadi — muz va yaltiroq qirra qoladi
+  useEffect(() => {
+    const h = document.documentElement;
+    if (glassOn) { h.dataset.theme = "dark"; if ((navigator.hardwareConcurrency || 8) <= 4) h.dataset.glisseRefraction = "off"; }
+    else { delete h.dataset.theme; delete h.dataset.glisseRefraction; }
+  }, [glassOn]);
   // Brauzer/telefon yuqori panel rangi joriy mavzuga mos bo'lsin
   useEffect(() => {
     const m = document.querySelector('meta[name="theme-color"]');
@@ -964,6 +970,13 @@ function AppInner() {
           .uvix-glass .uvix-sidebar.uvix-glass-side { margin: 16px 0 16px 16px; height: auto !important; max-height: calc(100vh - 32px); align-self: flex-start; top: 16px !important; border-radius: 22px; border: 1px solid rgba(255,255,255,0.12) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 24px 60px rgba(0,0,0,0.3) !important; }
         }
         .uvix-glass .uvix-nav-item { border-radius: 12px !important; }
+        /* 156: glisse «suyuq shisha» — o'z qatlami bor elementlarda bizning xiralashtirish o'chadi */
+        .uvix-glass .uvix-lg, .uvix-glass-on .uvix-lg { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; border-color: transparent !important; isolation: isolate; }
+        .uvix-glass .uvix-card.uvix-lg { position: relative; }
+        .uvix-lgseg .lg-tab { white-space: nowrap; }
+        [data-testid=dash-period-lg] .lg-segmented { --lg-tab-width: 104px; }
+        .uvix-ph-seg .lg-segmented { --lg-tab-width: calc((min(100vw, 560px) - 40px) / 2); }
+        .uvix-lg-layer { position: absolute !important; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none; }
         /* 143c: kalta yon panel — guruh sarlavhalari, belgilar va bo'sh joy yo'q, balandligi ro'yxatga teng */
         @media (min-width: 900px) {
           .uvix-glass .uvix-sidebar .uvix-nav-group, .uvix-glass .uvix-sidebar .uvix-nav-ic, .uvix-glass .uvix-sidebar .uvix-nav-spacer, .uvix-glass .uvix-sidebar .uvix-nav-edit { display: none !important; }
@@ -971,6 +984,18 @@ function AppInner() {
         }
         .uvix-glass .uvix-nav-active { background: rgba(255,255,255,0.14) !important; color: #F2F6FA !important; box-shadow: none !important; }
         .uvix-glass .uvix-nav-active::before { display: none !important; }
+        .uvix-swseg { position: relative; display: flex; height: 40px; padding: 3px; border-radius: 20px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); touch-action: none; -webkit-user-select: none; user-select: none; }
+        .uvix-swseg > button { flex: 1; min-width: 0; border: 0; background: none; color: rgba(234,242,250,0.66); font: 500 13px/1 inherit; font-family: inherit; position: relative; z-index: 1; cursor: pointer; white-space: nowrap; transition: color .18s; -webkit-tap-highlight-color: transparent; }
+        .uvix-swseg > button.on { color: #10202E; font-weight: 600; }
+        .uvix-swthumb { position: absolute; top: 3px; bottom: 3px; left: 3px; border-radius: 17px; background: rgba(207,234,255,0.94); box-shadow: 0 4px 14px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.6); will-change: transform; pointer-events: none; }
+        .uvix-swseg-inline { height: 38px; }
+        .uvix-swseg-inline > button { font-size: 13px; }
+        .uvix-swpager { -webkit-user-select: none; user-select: none; }
+        .uvix-nav-pill, .uvix-tab-pill { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; will-change: transform, width, height; transform-origin: center; }
+        .uvix-nav-pill { border-radius: 10px; background: rgba(255,255,255,0.14); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12); }
+        .uvix-tab-pill { border-radius: 18px; background: rgba(255,255,255,0.12); box-shadow: inset 0 1px 0 rgba(255,255,255,0.1); }
+        .uvix-has-pill > .uvix-nav-item, .uvix-has-pill > .uvix-tab { position: relative; z-index: 1; }
+        .uvix-glass .uvix-has-pill > .uvix-nav-active { background: transparent !important; }
         .uvix-glass .uvix-card, .uvix-glass .uvix-order-panel { border-radius: 20px !important; }
         .uvix-glass .uvix-search-trigger { border-radius: 12px !important; background: rgba(255,255,255,0.06) !important; }
         .uvix-dash-card, .uvix-live-toast { animation: uvixRise .45s cubic-bezier(.2,.8,.2,1) backwards; }

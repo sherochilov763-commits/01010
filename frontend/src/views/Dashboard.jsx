@@ -5,6 +5,7 @@ import { Avatar, Button, Card, EmptyState, MetricCard, SectionTitle, getInputSty
 import { DASHBOARD_GROUPS, DASHBOARD_SIZE_SPANS, DASHBOARD_WIDGET_CATALOG, GLASS_DASHBOARD_MAIN } from "../constants.js";
 import { ActiveOrder, LineRings, MonthBars, PayGauge, TgChatsCard } from "./dashboard/GlassWidgets.jsx";
 import { PhoneHome } from "./dashboard/PhoneHome.jsx";
+import { SwipeTabs } from "../components/SwipeTabs.jsx";
 import { computeFinanceStats, orderDebt } from "../lib/finance.js";
 import { dateLabel, fmt, localDateStr, money, monthKey, monthLabel, todayStr, usd } from "../lib/format.js";
 import { THEME, CHART_COLORS } from "../theme.js";
@@ -634,27 +635,33 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
     return report;
   }
 
+  const PERIOD_BTNS = (
+        <div role="group" aria-label="Davr" style={{ display: "flex", gap: 2, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 9, padding: 3 }}>
+            {[{ v: "today", l: "Bugun" }, { v: "week", l: "Hafta" }, { v: "mtd", l: "Oy boshidan" }, { v: "range", l: "Oraliq" }].map((opt) => (
+              <button
+                key={opt.v}
+                type="button"
+                data-period={opt.v}
+                aria-pressed={periodMode === opt.v}
+                onClick={() => pickPeriod(opt.v)}
+                style={{
+                  padding: "0 12px", height: 28, borderRadius: 6, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600,
+                  background: periodMode === opt.v ? THEME.chip : "transparent",
+                  color: periodMode === opt.v ? THEME.text : THEME.muted,
+                }}
+              >
+                {opt.l}
+              </button>
+            ))}
+          </div>
+    );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div className="uvix-dash-toolbar" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <div role="group" aria-label="Davr" style={{ display: "flex", gap: 2, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 9, padding: 3 }}>
-          {[{ v: "today", l: "Bugun" }, { v: "week", l: "Hafta" }, { v: "mtd", l: "Oy boshidan" }, { v: "range", l: "Oraliq" }].map((opt) => (
-            <button
-              key={opt.v}
-              type="button"
-              data-period={opt.v}
-              aria-pressed={periodMode === opt.v}
-              onClick={() => pickPeriod(opt.v)}
-              style={{
-                padding: "0 12px", height: 28, borderRadius: 6, border: "none", cursor: "pointer", fontSize: 13, fontWeight: 600,
-                background: periodMode === opt.v ? THEME.chip : "transparent",
-                color: periodMode === opt.v ? THEME.text : THEME.muted,
-              }}
-            >
-              {opt.l}
-            </button>
-          ))}
-        </div>
+        {THEME.mode === "glass" ? (
+          <SwipeTabs label="Davr" testId="dash-period-lg" value={periodMode} onChange={pickPeriod} tabWidth={104}
+            tabs={[{ value: "today", label: "Bugun" }, { value: "week", label: "Hafta" }, { value: "mtd", label: "Oy boshidan" }, { value: "range", label: "Oraliq" }]} />
+        ) : PERIOD_BTNS}
         {periodMode === "month" && (
           <input
             type="month"

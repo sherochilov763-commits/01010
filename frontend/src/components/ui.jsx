@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { GlassLayer } from "./LiquidGlass.jsx";
 import { CountUp } from "./Ambient.jsx";
 import { AlertTriangle, FolderTree, Plus, X } from "lucide-react";
 import { PAGE_SIZE, PAYMENT_TYPES } from "../constants.js";
@@ -28,8 +29,11 @@ export function initials(name) {
 }
 
 export function Card({ children, style, className, onClick, ...rest }) {
+  // 156: shisha rejimida Dashboard kartochkalari — glisse «suyuq shisha» qatlami bilan
+  const lg = THEME.mode === "glass" && /\buvix-(dash-card|lg)\b/.test(className || "");
   return (
-    <div className={`uvix-card ${className || ""}`} onClick={onClick} style={{ background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: THEME.radius, padding: 18, ...style }} {...rest}>
+    <div className={`uvix-card ${className || ""}${lg ? " uvix-lg" : ""}`} onClick={onClick} style={{ background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: THEME.radius, padding: 18, ...style }} {...rest}>
+      {lg && <GlassLayer />}
       {children}
     </div>
   );

@@ -1,4 +1,7 @@
 import { ArrowLeft, ChevronLeft, LogOut, Menu } from "lucide-react";
+import { GlassLayer } from "./LiquidGlass.jsx";
+import { useRef } from "react";
+import { useSlidingPill } from "../lib/spring.js";
 import { NAV, NAV_GROUP, roleLabel } from "../constants.js";
 import { EditNavButton, NavEditor } from "./Nav.jsx";
 import { longDateUz } from "../lib/format.js";
@@ -12,10 +15,15 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
   const style = sidebarStyle || "modern";
   const isClassic = style === "classic";
   const isMinimal = style === "minimal";
+  // 157: shisha rejimida tanlangan bo'lim belgisi bo'limlar orasida prujinadek suriladi
+  const listRef = useRef(null), pillRef = useRef(null);
+  const pillOn = THEME.mode === "glass" && !navCfg?.editing;
+  useSlidingPill(listRef, pillRef, ".uvix-nav-active", view, pillOn);
   return (
     <>
       {isOpen && <div className="uvix-sidebar-backdrop no-print" onClick={onClose} />}
-      <div className={`uvix-sidebar uvix-glass-side no-print${isOpen ? " uvix-sidebar-open" : ""}`} style={{ width: navCfg?.editing ? 300 : isMinimal ? 212 : 232, transition: "width .2s ease", background: THEME.navBg, borderRight: `1px solid ${THEME.navBorder}`, flexShrink: 0, display: "flex", flexDirection: "column", padding: "18px 12px 12px", position: "sticky", top: 0, height: "100vh" }}>
+      <div className={`uvix-sidebar uvix-glass-side no-print${isOpen ? " uvix-sidebar-open" : ""}${THEME.mode === "glass" ? " uvix-lg" : ""}`} style={{ width: navCfg?.editing ? 300 : isMinimal ? 212 : 232, transition: "width .2s ease", background: THEME.navBg, borderRight: `1px solid ${THEME.navBorder}`, flexShrink: 0, display: "flex", flexDirection: "column", padding: "18px 12px 12px", position: "sticky", top: 0, height: "100vh" }}>
+        <GlassLayer />
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 8px 18px" }}>
         <BrandMark />
         <div>
@@ -27,7 +35,8 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
       {navCfg?.editing ? (
         <div style={{ overflowY: "auto", flex: 1, margin: "0 -4px", padding: "0 4px" }}><NavEditor nav={navCfg} /></div>
       ) : (
-      <div className="uvix-scroll" style={{ display: "flex", flexDirection: "column", gap: isMinimal ? 0 : 2, overflowY: "auto", minHeight: 0 }}>
+      <div ref={listRef} className={`uvix-scroll${pillOn ? " uvix-has-pill" : ""}`} style={{ display: "flex", flexDirection: "column", gap: isMinimal ? 0 : 2, overflowY: "auto", minHeight: 0, position: "relative" }}>
+        {pillOn && <span ref={pillRef} className="uvix-nav-pill" data-testid="nav-pill" aria-hidden="true" />}
         {nav.map((n, idx) => {
           const Icon = n.icon;
           const active = view === n.key;

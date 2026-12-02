@@ -3,12 +3,15 @@ import { useRef, useState } from "react";
 import { Check, ImagePlus, Monitor } from "lucide-react";
 import { Card } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
+import { SPRINGS, getSpringKind, setSpringKind, springTo } from "../../lib/spring.js";
 import { BG_PRESETS, DAY_PHASES, SEASONS, dayPhase, seasonOf, shrinkImage, useBgSuppressed } from "../../lib/background.js";
 
 export function BackgroundSection({ bgState }) {
   const { bg, save } = bgState;
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [spring, setSpring] = useState(getSpringKind);
+  const demoRef = useRef(null), demoPos = useRef(0);
   const [dim, setDim] = useState(null); // surgich harakatlanayotganda — qo'yib yuborilganda saqlanadi
   const fileRef = useRef(null);
   const now = dayPhase();
@@ -87,7 +90,33 @@ export function BackgroundSection({ bgState }) {
           </div>
         )}
         {bg.kind === "season" && toggle(bg.anim !== false, (v) => apply({ anim: v }), "Fasl animatsiyasi", "Qor, gul barglari, quyosh nuri yoki to'kilayotgan barglar. Kompyuter sekinlashsa o'chiring", "season-anim")}
-        {toggle(!!bg.glass, (v) => apply({ glass: v }), "Shisha rejimi", "Panellar shaffof bo'ladi, fon ko'rinib turadi, yozuvlar oq (Bitrix24 uslubi)", "glass-toggle")}
+ "Panellar shaffof bo'ladi, fon ko'rinib turadi, yozuvlar oq (Bitrix24 uslubi)", "glass-toggle")}
+        {bg.glass && (
+          <div data-testid="spring-picker">
+            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8 }}>Harakat tezligi (prujina)</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              {Object.entries(SPRINGS).map(([k, x]) => {
+                const on = spring === k;
+                return (
+                  <button key={k} type="button" data-spring={k} aria-pressed={on}
+                    onClick={() => {
+                      setSpringKind(k); setSpring(k);
+                      const el = demoRef.current; if (!el) return;
+                      const to = demoPos.current ? 0 : 1;
+                      springTo(demoPos.current, to, 0, (p) => { demoPos.current = p; el.style.transform = `translateX(${p * 100}%)`; });
+                    }}
+                    style={{ padding: "6px 14px", borderRadius: 999, border: `1px solid ${on ? THEME.violet : THEME.border2}`, background: on ? THEME.violetSoft : THEME.card, color: THEME.text, fontSize: 12.5, fontWeight: on ? 600 : 500, cursor: "pointer", fontFamily: "inherit" }}>
+                    {x.label}
+                  </button>
+                );
+              })}
+              <span aria-hidden="true" style={{ position: "relative", width: 120, height: 26, borderRadius: 13, background: THEME.chip, marginLeft: 6, overflow: "hidden" }}>
+                <span ref={demoRef} style={{ position: "absolute", top: 3, left: 3, width: "calc(50% - 3px)", height: 20, borderRadius: 10, background: THEME.violet }} />
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: THEME.dim, marginTop: 6 }}>Bo'limlar orasida sudrab o'tish, menyu belgisi va tanlagichlar shu tezlikda suriladi. Shu qurilmada saqlanadi.</div>
+          </div>
+        )}
         {bg.kind === "dynamic" && !bg.glass && toggle(!!bg.nightDark, (v) => apply({ nightDark: v }), "Oqshom va tunda qorong'i rejim", "17:00 dan 05:00 gacha ko'z charchamasligi uchun Grafit ranglar")}
         <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
           Fonni xiralashtirish

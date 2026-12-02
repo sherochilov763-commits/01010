@@ -31,6 +31,12 @@ async def main():
         await d.locator("[data-testid=season-anim] input").click(); await d.wait_for_timeout(700)
         ok("animatsiya o'chirildi — qatlam yo'q", await d.locator("[data-testid=season-fx]").count() == 0 and api("/api/me/background", token=adm)["bg"]["anim"] is False)
         await d.locator("[data-testid=season-anim] input").click(); await d.wait_for_timeout(500)
+        # 157: harakat tezligi — Yumshoq / iOS / Tez (shu qurilmada saqlanadi)
+        ok("157: prujina tezligi tanlagichi bor (3 ta)", await d.locator("[data-testid=spring-picker] [data-spring]").count() == 3)
+        ok("157: standart — iOS", await d.locator("[data-spring=ios][aria-pressed=true]").count() == 1)
+        await d.locator("[data-spring=snappy]").click(); await d.wait_for_timeout(300)
+        ok("157: «Tez» tanlandi va saqlandi", await d.evaluate("localStorage.getItem('uvix:spring')") == "snappy")
+        await d.locator("[data-spring=ios]").click(); await d.wait_for_timeout(200)
         # ---------- Bosh sahifa shisha ustida ----------
         await d.evaluate("[...document.querySelectorAll('.uvix-nav-item')][0].click()"); await d.wait_for_timeout(1500)
         await d.mouse.move(400, 300); await d.wait_for_timeout(200)

@@ -1,6 +1,8 @@
 // BottomNav.jsx — telefon uchun pastki menyu (iOS tab bar uslubi, eskiz 61): 4 ta tanlangan bo'lim + «Yana», hammasi teng.
 // «+» (yangi qo'shish) endi sarlavhaning o'ng tomonida — HeaderPlus / QuickAddSheet.
-import { useEffect, useState } from "react";
+import { GlassLayer } from "./LiquidGlass.jsx";
+import { useEffect, useRef, useState } from "react";
+import { useSlidingPill } from "../lib/spring.js";
 import { Banknote, Lightbulb, Package, Plus, ScanLine, TrendingDown, UserPlus, Menu, X } from "lucide-react";
 import { NAV } from "../constants.js";
 import { NAV_SHORT } from "./Nav.jsx";
@@ -37,9 +39,16 @@ export function BottomNav({ view: rawView, navView, tabs: tabKeys, onNavigate, o
     return () => window.removeEventListener(OPEN_MORE_EVT, on);
   }, [more, onMore]);
 
+  // 157: shisha rejimida tanlangan bo'lim ostidagi belgi prujinadek suriladi
+  const navRef = useRef(null), pillRef = useRef(null);
+  const pillOn = THEME.mode === "glass";
+  useSlidingPill(navRef, pillRef, ".uvix-tab[aria-current=page]", view, pillOn);
+
   return (
     <>
-      <nav className="uvix-bottomnav no-print" aria-label="Asosiy menyu">
+      <nav ref={navRef} className={`uvix-bottomnav no-print${pillOn ? " uvix-lg uvix-has-pill" : ""}`} aria-label="Asosiy menyu">
+        <GlassLayer />
+        {pillOn && <span ref={pillRef} className="uvix-tab-pill" data-testid="tab-pill" aria-hidden="true" />}
         {TABS.map((t) => {
           const active = t.key === "__more" ? moreActive : view === t.key;
           const Icon = t.icon;
