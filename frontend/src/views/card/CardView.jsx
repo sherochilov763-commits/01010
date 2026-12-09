@@ -144,7 +144,12 @@ export function CardView({ currentUser, settings, orders, categories, employees,
   const latest = items.find((t) => (card === "all" || t.card === card) && t.balance != null);
   const openCount = inPeriod.filter(isOpen).length;
   const queue = useMemo(() => items.filter((t) => isOpen(t) && (card === "all" || t.card === card)), [items, card]);
-  const qItem = queue.length ? queue[qIdx % queue.length] : null;
+  // «Belgilash kerak» blokini ✕ bilan yopish: shu qurilmada eslab qolinadi, keyin yangi pul tushsa yana chiqadi
+  const [qHiddenAt, setQHiddenAt] = useState(() => { try { return localStorage.getItem("uvix:cardQueueHidden") || ""; } catch { return ""; } });
+  const queueNewest = queue.reduce((m, t) => (String(t.at) > m ? String(t.at) : m), "");
+  const queueHidden = !!qHiddenAt && queueNewest <= qHiddenAt;
+  const hideQueue = () => { try { localStorage.setItem("uvix:cardQueueHidden", queueNewest); } catch { /* */ } setQHiddenAt(queueNewest); };
+  const qItem = queue.length && !queueHidden ? queue[qIdx % queue.length] : null;
   // Shu joyga (merchant) oxirgi marta qaysi kategoriya yozilgan — rasxod oynasida o'sha tanlangan turadi
   const lastCatOf = (t) => {
     const prev = items.find((x) => x.id !== t.id && x.txId && x.label && x.merchant && x.merchant === t.merchant);
@@ -205,7 +210,10 @@ export function CardView({ currentUser, settings, orders, categories, employees,
             <div data-testid="card-queue" style={{ background: THEME.card, border: `2px solid ${THEME.blue}`, borderRadius: 14, padding: isMobile ? 14 : 16 }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
                 <b style={{ fontSize: 14 }}>Belgilash kerak · {(qIdx % queue.length) + 1} / {queue.length}</b>
-                {queue.length > 1 && <button type="button" onClick={() => setQIdx((i) => i + 1)} data-testid="card-queue-next" style={{ border: 0, background: "none", color: THEME.muted, fontFamily: "inherit", fontSize: 12.5, cursor: "pointer" }}>Keyingisi ›</button>}
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  {queue.length > 1 && <button type="button" onClick={() => setQIdx((i) => i + 1)} data-testid="card-queue-next" style={{ border: 0, background: "none", color: THEME.muted, fontFamily: "inherit", fontSize: 12.5, cursor: "pointer" }}>Keyingisi ›</button>}
+                  <button type="button" onClick={hideQueue} data-testid="card-queue-close" aria-label="Yopish" title="Yopish — yangi pul tushganda yana chiqadi" style={{ border: 0, background: "none", color: THEME.muted, cursor: "pointer", width: 30, height: 30, borderRadius: 8, display: "grid", placeItems: "center", padding: 0 }}><X size={17} /></button>
+                </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <span style={{ width: 40, height: 40, borderRadius: 11, flexShrink: 0, display: "grid", placeItems: "center", background: qItem.dir === "in" ? THEME.greenBg : THEME.roseBg, color: qItem.dir === "in" ? THEME.greenText : THEME.roseText }}>

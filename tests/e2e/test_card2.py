@@ -33,6 +33,13 @@ async def main():
         q = d.locator("[data-testid=card-queue]")
         ok("navbat ko'rinadi (2 ta belgilanmagan)", await q.count() == 1 and await q.locator("text=900 000").count() >= 1, await q.inner_text() if await q.count() else "")
         await d.screenshot(path=OUT + "card2_queue.png")
+        # «Belgilash kerak» blokini ✕ bilan yopish — qayta ochilganda ham yopiq, yangi yozuvsiz chiqmaydi
+        await q.locator("[data-testid=card-queue-close]").click(); await d.wait_for_timeout(300)
+        ok("✕ — blok yopildi", await d.locator("[data-testid=card-queue]").count() == 0)
+        await d.reload(); await d.wait_for_timeout(1500); await nav(d, "Karta"); await d.wait_for_timeout(1000)
+        ok("qayta ochilganda ham yopiq", await d.locator("[data-testid=card-queue]").count() == 0)
+        await d.evaluate("localStorage.removeItem('uvix:cardQueueHidden')"); await d.reload(); await d.wait_for_timeout(1500); await nav(d, "Karta"); await d.wait_for_timeout(1000)
+        q = d.locator("[data-testid=card-queue]")
         # Kirim → yangi buyurtma (shu to'lov avans)
         await q.locator("[data-testid=q-new]").click(); await d.wait_for_timeout(900)
         qs = d.locator("[data-testid=quote-sheet2]")
