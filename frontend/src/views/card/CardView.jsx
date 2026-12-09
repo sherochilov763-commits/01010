@@ -1,8 +1,8 @@
 // CardView.jsx — «Karta»: shaxsiy karta (Uzcard) kirim-chiqimi CardXabar Telegram xabarlaridan.
 // Chiqimni rasxodga yozish, kirimni buyurtma to'loviga bog'lash yoki «shaxsiy» deb belgilash mumkin.
 // Faqat rahbar ko'radi (server ham tekshiradi).
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Check, CreditCard, Download, Link2, Package, RefreshCw, Search, Send, User, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronDown, CreditCard, Download, LogOut, Link2, Package, RefreshCw, Search, Send, User, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
 import { cardAccountLogin, disconnectCardAccount, fetchCardAccount, fetchCardTx, markCardTx, syncCardTx } from "../../storage.js";
@@ -175,38 +175,12 @@ export function CardView({ currentUser, settings, orders, categories, employees,
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 760 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <CreditCard size={20} color={THEME.text} />
-        <span style={{ fontSize: 13, color: THEME.muted, flex: 1, minWidth: 160 }}>
-          {found ? <>Uzcard{cards.length === 1 ? ` ••${cards[0]}` : ""} · oxirgi xabar {ago(lastAt) || "—"}</> : "Shaxsiy karta kirim-chiqimi"}
-        </span>
-        {data && (found
-          ? <span style={{ fontSize: 12, fontWeight: 600, color: THEME.greenText, background: THEME.greenBg, padding: "3px 10px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 4 }}><Check size={13} /> CardXabar ulangan</span>
-          : <span style={{ fontSize: 12, fontWeight: 600, color: THEME.amberText, background: THEME.amberBg, padding: "3px 10px", borderRadius: 8 }}>{anyConnected ? "CardXabar topilmadi" : "Telegram ulanmagan"}</span>)}
-        <Button variant="ghost" onClick={sync} disabled={syncing} style={{ display: "inline-flex", alignItems: "center", gap: 6 }} title="CardXabar chatini qayta o'qish">
-          <RefreshCw size={15} className={syncing ? "uvix-spin" : ""} /> {syncing ? "O'qilmoqda…" : "Yangilash"}
-        </Button>
-      </div>
-
+      {/* 164: karta qaysi Telegram akkauntdan o'qilayotgani — sahifa tepasida doim; shu yerdan ulash / almashtirish / uzish */}
       {err && <Card><div style={{ color: THEME.rose, fontSize: 13 }}>{err}</div></Card>}
       {!data && !err && <Card><div style={{ color: THEME.muted, fontSize: 13 }}>Yuklanmoqda…</div></Card>}
-      {data && !found && account?.status !== "connected" && (
-        <Card data-testid="card-connect">
-          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>CardXabar qaysi Telegram'da?</div>
-          <div style={{ fontSize: 13, color: THEME.muted, lineHeight: 1.6, marginBottom: 12 }}>
-            Kartangiz ulangan shaxsiy Telegram akkauntni ulang. Faqat CardXabar chati o'qiladi — boshqa chatlar CRM'ga tushmaydi, xodimlar ko'rmaydi.
-          </div>
-          {account?.status === "expired" && <div style={{ fontSize: 12.5, color: THEME.roseText, marginBottom: 10 }}>Oldingi ulanish uzilgan: {account.message || "sessiya tugagan"}. Qayta ulang.</div>}
-          <Button onClick={() => setLinking(true)} data-testid="card-connect-btn" style={{ width: "100%", justifyContent: "center", display: "inline-flex", alignItems: "center", gap: 6 }}><Send size={15} /> Telegram akkauntni ulash</Button>
-          <div style={{ fontSize: 12, color: THEME.muted, marginTop: 8, textAlign: "center" }}>QR kod (kompyuterda) yoki telefon raqam + kod</div>
-        </Card>
-      )}
-      {data && !found && account?.status === "connected" && (
-        <Card>
-          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>Bu akkauntda CardXabar chati topilmadi</div>
-          <div style={{ fontSize: 13, color: THEME.muted, lineHeight: 1.6 }}>Ulangan akkauntda @CardXabar boti bilan suhbat bo'lishi kerak. Botga kartani qo'shib, «Yangilash»ni bosing yoki pastdan boshqa akkauntni ulang.</div>
-        </Card>
-      )}
+      {data && <AccountBar account={account} found={found} cards={cards} lastAt={lastAt} syncing={syncing} onSync={sync}
+        onLink={(kind) => setLinking(kind || true)}
+        onUnlink={async () => { if (!window.confirm("Karta uchun Telegram akkaunt uzilsinmi? Yozilgan karta yozuvlari qoladi.")) return; setAccount(await disconnectCardAccount().catch(() => account)); load(); }} />}
 
       {data && (found || items.length > 0) && (
         <>
@@ -289,19 +263,8 @@ export function CardView({ currentUser, settings, orders, categories, employees,
         </>
       )}
 
-      {data && account?.status === "connected" && (
-        <div data-testid="card-account" style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", border: `1px solid ${THEME.border}`, borderRadius: 12, background: THEME.card }}>
-          <Send size={18} color={THEME.text} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{account.user?.name || "Telegram"}{account.user?.phone ? ` · +${String(account.user.phone).replace(/^\+/, "").replace(/^(\d{3})\d+(\d{2})$/, "$1 •• ••• $2")}` : ""}</div>
-            <div style={{ fontSize: 12, color: THEME.muted }}>Karta uchun akkaunt · {status.find((x) => x.line === "CARD")?.found ? "CardXabar topildi" : "CardXabar topilmadi"}</div>
-          </div>
-          <span style={{ fontSize: 12, fontWeight: 600, color: THEME.greenText, background: THEME.greenBg, padding: "3px 8px", borderRadius: 8 }}>Ulangan</span>
-          <Button variant="ghost" onClick={async () => { if (!window.confirm("Karta uchun Telegram akkaunt uzilsinmi? Yozilgan karta yozuvlari qoladi.")) return; setAccount(await disconnectCardAccount().catch(() => account)); load(); }} style={{ padding: "6px 10px", fontSize: 12.5 }}>Uzish</Button>
-        </div>
-      )}
       {linking && (
-        <TelegramLoginModal settings={{ ...(settings || {}), telegramUserPhone: "" }} loginFn={cardAccountLogin} title="Karta uchun Telegram akkaunt"
+        <TelegramLoginModal settings={{ ...(settings || {}), telegramUserPhone: "" }} loginFn={cardAccountLogin} title={linking === "swap" ? "Akkauntni almashtirish — karta uchun Telegram" : linking === "re" ? "Qayta ulash — karta uchun Telegram" : "Karta uchun Telegram akkaunt"}
           onClose={() => { setLinking(false); load(); }}
           onDone={() => { load(); setTimeout(() => { sync(); }, 2500); }} />
       )}
@@ -413,3 +376,76 @@ function OrderPicker({ t, orders, onClose, onPick }) {
   );
 }
 
+// ---------- 164: Karta akkaunti qatori ----------
+function maskPhone(p) { return p ? ` · +${String(p).replace(/^\+/, "").replace(/^(\d{3})\d+(\d{2})$/, "$1 •• ••• $2")}` : ""; }
+function AccountBar({ account, found, cards, lastAt, syncing, onSync, onLink, onUnlink }) {
+  const [menu, setMenu] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const off = (e) => { if (!ref.current?.contains(e.target)) setMenu(false); };
+    document.addEventListener("pointerdown", off);
+    return () => document.removeEventListener("pointerdown", off);
+  }, [menu]);
+  const connected = account?.status === "connected";
+  const expired = account?.status === "expired";
+  const pill = (txt, c, bg) => <span style={{ fontSize: 12, fontWeight: 600, color: c, background: bg, padding: "4px 10px", borderRadius: 8, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>{txt}</span>;
+  const btn = (label, onClick, opts = {}) => <Button variant={opts.primary ? undefined : "ghost"} onClick={onClick} disabled={opts.disabled} data-testid={opts.testId} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 12px", fontSize: 13 }}>{opts.icon}{label}</Button>;
+  // Ulanmagan: ulash taklifi
+  if (!found && !connected && !expired) {
+    return (
+      <Card data-testid="card-connect" style={{ textAlign: "center", padding: 20, border: `1px dashed ${THEME.blue}66` }}>
+        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>Kartani ulang</div>
+        <div style={{ fontSize: 13, color: THEME.muted, lineHeight: 1.6, margin: "0 auto 14px", maxWidth: 480 }}>
+          Karta xabarlari Telegram'dagi @CardXabar botidan o'qiladi. Kartangiz ulangan shaxsiy Telegram akkauntni shu yerda ulang — faqat CardXabar chati o'qiladi, boshqa chatlar CRM'ga tushmaydi, xodimlar ko'rmaydi.
+        </div>
+        <Button onClick={() => onLink("new")} data-testid="card-connect-btn" style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#2AABEE", borderColor: "#2AABEE", color: "#fff" }}><Send size={15} /> Telegram akkauntni ulash</Button>
+        <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 14, fontSize: 12, color: THEME.muted }}>
+          {["1 · @CardXabar'ga kartani qo'shing", "2 · Akkauntni ulang (QR yoki kod)", "3 · Xabarlar o'zi tushadi"].map((t) => <span key={t} style={{ background: THEME.chip, borderRadius: 8, padding: "5px 9px" }}>{t}</span>)}
+        </div>
+      </Card>
+    );
+  }
+  const name = connected ? `${account.user?.name || "Telegram"}${maskPhone(account.user?.phone)}` : found ? (found.line === "CARD" ? "Karta akkaunti" : `${LINE_META?.[found.line]?.name || "Asosiy"} Telegram akkaunti`) : "Telegram";
+  let tone, sub, actions;
+  if (found) {
+    tone = pill(<><Check size={13} /> CardXabar ulangan</>, THEME.greenText, THEME.greenBg);
+    sub = `Uzcard${cards.length === 1 ? ` ••${cards[0]}` : cards.length > 1 ? ` · ${cards.length} ta karta` : ""} · oxirgi xabar ${ago(lastAt) || "—"}`;
+    actions = (
+      <span ref={ref} style={{ position: "relative", display: "inline-flex" }}>
+        {btn("Akkaunt", () => setMenu((v) => !v), { icon: null, testId: "card-acc-menu" })}
+        {menu && (
+          <div role="menu" data-testid="card-acc-menu-list" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 30, minWidth: 240, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 6, boxShadow: "0 16px 40px rgba(0,0,0,.35)" }}>
+            {[[<ArrowLeftRight size={15} key="i" />, "Almashtirish", "boshqa Telegram akkaunt", () => { setMenu(false); onLink("swap"); }, "card-acc-swap"],
+              [<RefreshCw size={15} key="i" />, "Yangilash", "CardXabar'ni qayta o'qish", () => { setMenu(false); onSync(); }, "card-acc-sync"],
+              ...(connected ? [[<LogOut size={15} key="i" />, "Uzish", "yozilgan yozuvlar qoladi", () => { setMenu(false); onUnlink(); }, "card-acc-unlink", true]] : [])].map(([ic, l, d, fn, tid, danger]) => (
+              <button key={l} type="button" role="menuitem" onClick={fn} data-testid={tid}
+                style={{ display: "flex", width: "100%", gap: 10, alignItems: "center", border: 0, background: "none", color: danger ? THEME.rose : THEME.text, fontFamily: "inherit", fontSize: 13.5, fontWeight: 500, padding: "9px 10px", borderRadius: 8, cursor: "pointer", textAlign: "left" }}>
+                {ic}<span>{l}<small style={{ display: "block", color: THEME.muted, fontSize: 11.5, fontWeight: 400 }}>{d}</small></span>
+              </button>
+            ))}
+          </div>
+        )}
+      </span>
+    );
+  } else if (connected) {
+    tone = pill("CardXabar topilmadi", THEME.amberText, THEME.amberBg);
+    sub = "Bu akkauntda @CardXabar boti bilan chat yo'q — botga kartani qo'shing yoki boshqa akkauntni ulang";
+    actions = <>{btn(syncing ? "O'qilmoqda…" : "Yangilash", onSync, { icon: <RefreshCw size={15} className={syncing ? "uvix-spin" : ""} />, disabled: syncing })}{btn("Boshqa akkaunt", () => onLink("swap"), { primary: true, testId: "card-acc-swap" })}{btn("Uzish", onUnlink, { testId: "card-acc-unlink" })}</>;
+  } else {
+    tone = pill("Sessiya uzilgan", THEME.roseText || THEME.rose, THEME.roseBg);
+    sub = `Telegram sessiyasi tugagan${account?.message ? ` (${account.message})` : ""} — qayta ulang`;
+    actions = btn("Qayta ulash", () => onLink("re"), { primary: true, testId: "card-acc-relink" });
+  }
+  return (
+    <div data-testid="card-account" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 14px", border: `1px solid ${THEME.border}`, borderRadius: 16, background: THEME.card }}>
+      <span style={{ width: 40, height: 40, borderRadius: "50%", background: "#2AABEE", color: "#fff", display: "grid", placeItems: "center", flexShrink: 0 }}><Send size={18} /></span>
+      <div style={{ flex: 1, minWidth: 180 }}>
+        <div style={{ fontSize: 14.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</div>
+        <div style={{ fontSize: 12.5, color: THEME.muted, marginTop: 2 }}>{sub}</div>
+      </div>
+      {tone}
+      <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>{actions}</span>
+    </div>
+  );
+}

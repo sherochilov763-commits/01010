@@ -31,6 +31,13 @@ async def main():
         await d.locator("button", has_text="Hammasi").first.click(); await d.wait_for_timeout(300)
         ok("ro'yxat: 4 qator", await d.locator("[data-testid=card-row]").count() == 4)
         ok("ulangan belgisi va qoldiq", await d.locator("text=CardXabar ulangan").count() == 1 and await d.locator("text=3 772 539.19 so'm").count() >= 1)
+        ok("164: akkaunt qatori sahifa tepasida", await d.locator("[data-testid=card-account]").count() == 1)
+        await d.locator("[data-testid=card-acc-menu]").click(); await d.wait_for_timeout(300)
+        ok("164: «Akkaunt» menyusi — Almashtirish, Yangilash", await d.locator("[data-testid=card-acc-swap]").count() == 1 and await d.locator("[data-testid=card-acc-sync]").count() == 1)
+        await d.locator("[data-testid=card-acc-swap]").click(); await d.wait_for_timeout(600)
+        ok("164: «Almashtirish» — kirish oynasi", await d.locator(".uvix-modal-panel", has_text="Akkauntni almashtirish").count() == 1)
+        await d.keyboard.press("Escape"); await d.wait_for_timeout(400)
+        if await d.locator(".uvix-modal-panel").count(): await close_modal(d)
         await d.screenshot(path=OUT + "card_desktop.png")
         # Chiqim → rasxod
         await d.locator("[data-testid=card-row]", has_text="KORZINKA").click(); await d.wait_for_timeout(400)
