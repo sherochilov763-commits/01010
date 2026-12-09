@@ -489,6 +489,66 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     res.json({ order, lead });
   }));
 
-  return { salesConfig };
+  // ---------- Kassa boti (166): smetasiz buyurtma va naqd to'lov ----------
+  // Bot orqali: mijoz + lid + buyurtma bitta amalda. Pozitsiyalar yo'q — «Smeta to'ldirilmagan» (smetaPending),
+  // xizmatlar keyin ilovada smetada kiritiladi; ungacha narx hisobotda «Taqsimlanmagan».
+  function createBareOrder({ customer, telegramUsername = "", price, paid = 0, stage = "design", manager, line, user, comment }) {
+    customer = str(customer, 120);
+    if (!customer) throw new Bad("Mijoz nomini kiriting");
+    price = Math.round(Number(price) || 0); paid = Math.round(Number(paid) || 0);
+    if (!(price > 0)) throw new Bad("Narxni kiriting");
+    if (paid < 0 || paid > price) throw new Bad(`To'lov (${money(paid)}) narxdan (${money(price)}) ko'p`);
+    const subcategory = line === "UVONYX" ? "UVONYX" : "UVIXPRINT";
+    const at = now().toISOString();
+    const date = localDate(now());
+    const tg = str(telegramUsername, 40).replace(/^@/, "");
+    const leads = readJson("uvix:leads", []);
+    const leadList = Array.isArray(leads) ? leads : [];
+    const mgr = str(manager, 80) || user.name;
+    const lead = { id: rid(), customer, phone: "", source: "Kassa boti", estimatedValue: price, manager: mgr, notes: "", stage: "negotiation", orderId: null, createdBy: user.name, createdAt: at, stageAt: at, line: subcategory, ...(tg ? { telegramUsername: tg } : {}) };
+    leadList.unshift(lead);
+    const ordersRaw = raw("uvix:orders");
+    const orders = (() => { try { const v = ordersRaw ? JSON.parse(ordersRaw) : []; return Array.isArray(v) ? v : []; } catch { return []; } })();
+    const prefix = `${linePrefix(subcategory)}-${date.replace(/-/g, "").slice(2)}-`;
+    const seq = orders.reduce((m, o) => { const s = String(o?.orderNumber || ""); return s.startsWith(prefix) ? Math.max(m, parseInt(s.slice(prefix.length), 10) || 0) : m; }, 0) + 1;
+    const order = {
+      id: rid(), orderNumber: prefix + String(seq).padStart(3, "0"), date, customer, subcategory, title: "",
+      materialType: "", manager: mgr, exchangeRate: 0, agreementUsd: 0, agreementUzs: price,
+      materialLines: [], kraskaLines: [], kraskaSum: 0, materialSum: 0, payments: [],
+      note: "", createdBy: user.name, createdAt: at, photos: [], leadId: lead.id, prodStage: "new", prodAt: at,
+      smetaPending: true, source: "bot", ...(tg ? { customerTelegram: tg } : {}),
+    };
+    if (PROD_STAGES.includes(stage) && stage !== "new") setStage(order, stage, at);
+    if (paid > 0) order.payments.push({ id: rid(), amount: paid, date, paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid() });
+    lead.orderId = order.id; lead.orderIds = [order.id];
+    syncLeadStage(lead, [order], at);
+    const nextOrders = write("uvix:orders", [order, ...orders]);
+    write("uvix:leads", leadList);
+    audit(user.name, `Kassa boti: yangi buyurtma ${order.orderNumber} — ${customer}, ${money(price)}${paid ? `, naqd ${money(paid)}` : ""} (smeta to'ldirilmagan)`, at);
+    try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("Buyurtma xabarnomasi:", e.message); }
+    return { order, lead };
+  }
+  // Mavjud buyurtmaga naqd to'lov (qarzdan ko'p bo'lmasin)
+  function payOrderCash(orderId, amount, user, comment) {
+    amount = Math.round(Number(amount) || 0);
+    if (!(amount > 0)) throw new Bad("Summani kiriting");
+    const ordersRaw = raw("uvix:orders");
+    const orders = JSON.parse(ordersRaw || "[]");
+    const o = findOrderAny(orders, orderId);
+    if (!o) throw new Bad("Buyurtma topilmadi", 404);
+    const due = dueOf(o);
+    if (amount > due) throw new Bad(`${o.orderNumber}: summa qarzdan (${money(due)}) ko'p`);
+    const at = now().toISOString();
+    o.payments = [...(o.payments || []), { id: rid(), amount, date: localDate(now()), paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid() }];
+    const nextOrders = write("uvix:orders", orders);
+    audit(user.name, `Kassa boti: to'lov ${money(amount)} naqd — ${o.customer} (${o.orderNumber})`, at);
+    try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("To'lov xabarnomasi:", e.message); }
+    syncLeadOf(o, orders, at);
+    return { order: o, due: due - amount };
+  }
+
+  return { salesConfig, createBareOrder, payOrderCash };
 };
+module.exports.Bad = Bad;
+module.exports.dueOf = dueOf;
 module.exports.spreadPayments = spreadPayments;

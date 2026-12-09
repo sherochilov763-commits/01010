@@ -187,7 +187,7 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, order 
     if (totalDecrease && totalReason.trim().length < 3) { setErr("Narxni kamaytirish sababini yozing — admin tasdiqlaydi"); return; }
     const c = calc;
     const next = {
-      ...order, items: c.items, quoteV: 2, itemsTotal: c.total, ustama: c.ustama,
+      ...order, items: c.items, quoteV: 2, itemsTotal: c.total, ustama: c.ustama, smetaPending: undefined,
       agreementUzs: c.price, agreementUsd: c.agreed ? (c.agreed.cur === "usd" ? c.agreed.amount : 0) : c.totalUsd, exchangeRate: c.usd ? c.rate : 0,
       area: c.area.pechat || (init.legacy ? Number(order.area) || 0 : 0), materialArea: c.area.material,
       subcategory: line, date, manager, place: place.trim(), materialType: matType.trim(), note: note.trim(), photos, title: oTitle.trim() || order.title || "",

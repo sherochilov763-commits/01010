@@ -67,6 +67,7 @@ export function OrderPanel({ order, transactions, phone, canDelete, onClose, onP
         {sheet && <div aria-hidden="true" data-testid="sheet-handle" style={{ width: 40, height: 5, borderRadius: 3, background: THEME.border2, margin: "0 auto 10px" }} />}
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 12.5, color: THEME.dim, fontVariantNumeric: "tabular-nums" }}>{order.orderNumber} · {shortDateUz(order.date)}</span>
+          {order.smetaPending && order.quoteV !== 2 && <span data-testid="smeta-pending" title="Bot orqali ochilgan — xizmatlarni smetada kiriting (Tahrirlash)" style={{ fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 6, background: THEME.amberBg, color: THEME.amber, whiteSpace: "nowrap" }}>⚠ Smeta to'ldirilmagan</span>}
           <div style={{ flex: 1 }} />
           {!sheet && onLabel && (
             <button type="button" onClick={onLabel} title="QR yorliq chop etish" aria-label="QR yorliq" data-testid="order-label" className="uvix-iconbtn"

@@ -837,3 +837,19 @@ export async function sendTeamFile(thread, file, text = "") {
   if (!res.ok) throw new Error(d.message || "Faylni yuborib bo'lmadi");
   return d;
 }
+
+// ---- Kassalar (166): naqd sanash ----
+export async function fetchCashDay(line) {
+  const res = await fetch(`${API_BASE}/kassa/cash-day?line=${encodeURIComponent(line)}`, { headers: authHeaders() });
+  if (res.status === 401) { clearToken(); throw new Error("unauthorized"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Kassa hisobini olib bo'lmadi");
+  return data;
+}
+export async function saveCashCount(line, counted, note) {
+  const res = await fetch(`${API_BASE}/kassa/count`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ line, counted, note }) });
+  if (res.status === 401) { clearToken(); throw new Error("unauthorized"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Sanashni saqlab bo'lmadi");
+  return data;
+}

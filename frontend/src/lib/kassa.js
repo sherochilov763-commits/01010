@@ -3,6 +3,9 @@
 //   Chiqim — rasxodlar: yo'nalish rasxodi — o'z kassasidan; umumiy rasxod — tx.paidFrom kassasidan
 //   (belgilanmagan eski umumiy rasxod — UVIXPRINT). Foyda hisobida umumiy rasxod baribir ulush bo'yicha bo'linadi.
 //   O'tkazma — uvix:transfers: [{ id, date, from: { line, type }, to: { line, type }, amount, note, createdBy, createdAt }]
+//   Shu ro'yxatda (166): kind "income" — buyurtmasiz kirim (to: { line, type }, amount, note) — kassa boti;
+//                        kind "count" — naqd sanash ({ line, type, expected, counted, diff, note, via }): farq — «Hisobsiz farq»
+//   Server nusxasi: backend/cash-calc.js (bir xil natija — tests/unit/cash-bot.test.mjs)
 import { COMMON, LINES, lineOfOrder, txLine } from "./lines.js";
 
 export const PAY_TYPES = ["naqd", "karta", "bank"];
@@ -28,6 +31,13 @@ export function computeKassa(orders, txs, transfers, { to } = {}) {
   }
   for (const r of transfers || []) {
     if (!r || r.deletedAt || !ok(r.date)) continue;
+    if (r.kind === "income") { if (LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].in += Number(r.amount) || 0; continue; }
+    if (r.kind === "count") {
+      const d = Number(r.diff) || 0;
+      if (d && LINES.includes(r.line)) k[r.line][payType(r.type)][d > 0 ? "in" : "out"] += Math.abs(d);
+      continue;
+    }
+    if (r.kind) continue;
     const a = Number(r.amount) || 0;
     if (LINES.includes(r.from?.line)) k[r.from.line][payType(r.from.type)].tout += a;
     if (LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].tin += a;
@@ -75,7 +85,18 @@ export function kassaMoves(orders, txs, transfers, { from, to } = {}) {
   }
   for (const r of transfers || []) {
     if (!r || r.deletedAt || !inP(r.date)) continue;
+    if (r.kind === "income") { if (LINES.includes(r.to?.line)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.to.line, type: payType(r.to.type), amount: Number(r.amount) || 0, title: `Boshqa kirim${r.note && r.note !== "Boshqa kirim" ? ` · ${r.note}` : ""}${r.via === "bot" ? " · bot" : ""}`, who: r.createdBy || "" }); continue; }
+    if (r.kind === "count") { const d = Number(r.diff) || 0; if (d && LINES.includes(r.line)) out.push({ date: r.date, at: r.createdAt || "", kind: d > 0 ? "in" : "out", line: r.line, type: payType(r.type), amount: Math.abs(d), title: `Hisobsiz farq (sanash${r.via === "bot" ? " · bot" : ""})${r.note ? ` · ${r.note}` : ""}`, who: r.createdBy || "" }); continue; }
+    if (r.kind) continue;
     out.push({ date: r.date, at: r.createdAt || "", kind: "transfer", line: r.from?.line, type: payType(r.from?.type), toLine: r.to?.line, toType: payType(r.to?.type), amount: Number(r.amount) || 0, title: r.note || "Ichki o'tkazma", who: r.createdBy || "" });
   }
   return out.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.at).localeCompare(String(a.at)));
+}
+
+// Ichki o'tkazmalarmi (kind yo'q) — «Ichki o'tkazmalar» ro'yxati va o'tkazma formasi uchun
+export const isTransfer = (r) => !!r && !r.kind;
+// Bugungi oxirgi naqd sanash (yo'nalish bo'yicha)
+export function lastCount(transfers, line, date, type = "naqd") {
+  return (transfers || []).filter((r) => r && !r.deletedAt && r.kind === "count" && r.line === line && r.date === date && (r.type || "naqd") === type)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).pop() || null;
 }

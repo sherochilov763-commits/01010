@@ -382,6 +382,23 @@ function useSettingsBody({ onOpenView, categories, notif, bgState, currentUser, 
     </>,
     integratsiya: isAdmin && <>
         {isAdmin && (
+          <Card data-testid="cash-count-settings">
+            <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>Kechki naqd sanash (UVIX boti)</div>
+            <div style={{ fontSize: 12.5, color: THEME.muted, marginBottom: 10, lineHeight: 1.5 }}>
+              Har kuni shu vaqtda bot rahbar va katta menejerga naqd kassa hisobini yuboradi: «✓ Mos» yoki haqiqiy summa — farq «Hisobsiz farq» bo'lib yoziladi.
+              Kun davomida botga <b style={{ color: THEME.text }}>+summa</b> (kirim: buyurtma raqami, mijoz ismi yoki @telegram) va <b style={{ color: THEME.text }}>−summa izoh</b> (rasxod) yozsa bo'ladi; <b style={{ color: THEME.text }}>/kassa</b> — bugungi hisob.
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13.5, cursor: "pointer" }}>
+                <input type="checkbox" checked={settings?.cashCountOn !== false} onChange={(e) => patchSettings({ cashCountOn: e.target.checked })} data-testid="cash-count-on" /> Yoqilgan
+              </label>
+              <input type="time" value={/^\d{2}:\d{2}$/.test(settings?.cashCountTime || "") ? settings.cashCountTime : "20:00"} onChange={(e) => e.target.value && patchSettings({ cashCountTime: e.target.value })}
+                disabled={settings?.cashCountOn === false} style={{ ...getInputStyle(), width: "auto" }} aria-label="Sanash vaqti" data-testid="cash-count-time" />
+              <span style={{ fontSize: 12, color: THEME.muted }}>Toshkent vaqti</span>
+            </div>
+          </Card>
+        )}
+        {isAdmin && (
           <Card>
             <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
               <Lock size={14} color={THEME.muted} /> Telegram bot va xabarnomalar

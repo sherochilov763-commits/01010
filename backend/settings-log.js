@@ -11,6 +11,8 @@ const SETTINGS_LABELS = {
   usdRate: ["Savdo", "Dollar kursi (qo'lda)", (v) => `${money(v)} so'm`],
   usdRateAuto: ["Savdo", "Dollar kursi manbai", (v) => (v === false ? "qo'lda" : "Markaziy bank")],
   backupTime: ["Ma'lumotlar", "Kunlik zaxira vaqti"],
+  cashCountOn: ["Kassa", "Kechki naqd sanash (bot)"],
+  cashCountTime: ["Kassa", "Kechki naqd sanash vaqti"],
   telegramBotToken: ["Integratsiya", "Telegram bot tokeni", null, true],
   telegramChatId: ["Integratsiya", "Xodimlar guruhi Chat ID"],
   tgRoutes: ["Integratsiya", "Telegram xabar yo'nalishlari", null, true],

@@ -459,7 +459,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
         <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={openO} onKeyDown={(e) => e.key === "Enter" && openO()}
           className="uvix-row" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "center", padding: "9px 14px 9px 30px", borderTop: `1px dashed ${THEME.border}`, cursor: "pointer" }}>
           <span style={{ minWidth: 0 }}>
-            <b style={{ fontWeight: 600 }}>{orderTitle(o)}</b><span style={{ color: THEME.muted, fontVariantNumeric: "tabular-nums" }}> · {o.orderNumber}</span>{o.place && <> <PlaceTag place={o.place} small /></>}
+            <b style={{ fontWeight: 600 }}>{orderTitle(o)}</b><span style={{ color: THEME.muted, fontVariantNumeric: "tabular-nums" }}> · {o.orderNumber}</span>{o.smetaPending && o.quoteV !== 2 && <span data-smeta-pending="1" title="Smeta to'ldirilmagan" style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, background: THEME.amberBg, color: THEME.amber }}>smeta yo'q</span>}{o.place && <> <PlaceTag place={o.place} small /></>}
             {ov.stages && <span style={{ display: "block", marginTop: 4 }}><StageChip stage={st} /></span>}
           </span>
           <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: debt > 0 ? THEME.rose : THEME.dim }}>{debt > 0 ? fmt(debt) : "—"}</span>
@@ -706,6 +706,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                         <b data-otitle style={{ fontWeight: 650, fontSize: 14.5, color: THEME.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flexShrink: 1 }}>{orderTitle(o)}</b>
                         {o.place && <PlaceTag place={o.place} small />}
+                        {o.smetaPending && o.quoteV !== 2 && <span data-smeta-pending="1" title="Bot orqali ochilgan — xizmatlarni smetada kiriting" style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, background: THEME.amberBg, color: THEME.amber, whiteSpace: "nowrap", flexShrink: 0 }}>smeta yo'q</span>}
                         <PinButton on={marks.pinSet.has(o.id)} onClick={() => marks.togglePin(o.id)} />
                       </div>
                       <div style={{ fontSize: 12, color: THEME.dim, display: "flex", gap: 6, alignItems: "center", whiteSpace: "nowrap", minWidth: 0 }}>

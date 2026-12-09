@@ -34,6 +34,7 @@ export const SETTINGS_INDEX = [
   { label: "Dollar kursi", section: "savdo", keys: "kurs dollar usd markaziy bank cbu valyuta", anchor: "rate-card", admin: true },
   { label: "Tezkor javoblar (chat)", section: "savdo", keys: "tezkor javob shablon chat", anchor: "quick-replies-anchor", admin: true },
   { label: "Telegram bot va xabarlar yo'nalishi", section: "integratsiya", keys: "telegram bot token xabar yo'nalish kimga", admin: true },
+  { label: "Kechki naqd sanash (kassa boti)", section: "integratsiya", keys: "kassa naqd sanash bot kechki kirim chiqim", admin: true },
   { label: "Telegram akkaunt (chatlar)", section: "integratsiya", keys: "telegram akkaunt shaxsiy chatlar", admin: true },
   { label: "Zaxira nusxa va kunlik hisobot", section: "malumotlar", keys: "zaxira backup hisobot excel tiklash", admin: true },
   { label: "Savat (o'chirilganlar)", section: "malumotlar", keys: "savat o'chirilgan tiklash korzina", admin: true },

@@ -16,6 +16,11 @@ export async function saveTransfers(next) {
   window.dispatchEvent(new Event(EVT));
   await storageSet(KEY, true, next);
 }
+// Server yozgan ro'yxat (masalan naqd sanash) — keshni yangilaymiz, qayta saqlamaymiz
+export function setTransfersLocal(next) {
+  cache = Array.isArray(next) ? next : cache;
+  window.dispatchEvent(new Event(EVT));
+}
 export function useTransfers() {
   const [list, setList] = useState(cache);
   useEffect(() => {
