@@ -2,7 +2,7 @@
 // Chiqimni rasxodga yozish, kirimni buyurtma to'loviga bog'lash yoki «shaxsiy» deb belgilash mumkin.
 // Faqat rahbar ko'radi (server ham tekshiradi).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronDown, CreditCard, Download, LogOut, Link2, Package, RefreshCw, Search, Send, User, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, Check, ChevronDown, CreditCard, Download, List, LogOut, Link2, Package, RefreshCw, Search, Send, User, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
 import { cardAccountLogin, disconnectCardAccount, fetchCardAccount, fetchCardTx, markCardTx, syncCardTx } from "../../storage.js";
@@ -34,6 +34,7 @@ function ago(iso) {
   if (s < 86400) return `${Math.round(s / 3600)} soat oldin`;
   return `${Math.round(s / 86400)} kun oldin`;
 }
+const MONTHS_FULL = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
 const PERIODS = [["today", "Bugun"], ["week", "Hafta"], ["month", "Oy"], ["all", "Hammasi"]];
 function periodStart(p) {
   const d = new Date();
@@ -82,6 +83,15 @@ export function CardView({ currentUser, settings, orders, categories, employees,
   const [period, setPeriod] = useState("month");
   const [filter, setFilter] = useState("all");
   const [card, setCard] = useState("all");
+  // 165: «Kalendar | Ro'yxat» (shu qurilmada eslab qolinadi), kalendar oyi va tanlangan kun
+  const [view, setViewRaw] = useState(() => { try { return localStorage.getItem("uvix:cardView") === "cal" ? "cal" : "list"; } catch { return "list"; } });
+  const setView = (v) => { setViewRaw(v); try { localStorage.setItem("uvix:cardView", v); } catch { /* */ } };
+  const [calYm, setCalYm] = useState(() => { const d = new Date(); return [d.getFullYear(), d.getMonth()]; });
+  const [selDay, setSelDay] = useState(() => localDateStr(new Date()));
+  useEffect(() => {
+    const pre = `${calYm[0]}-${pad(calYm[1] + 1)}`;
+    if (!selDay.startsWith(pre)) { const t = localDateStr(new Date()); setSelDay(t.startsWith(pre) ? t : `${pre}-01`); }
+  }, [calYm[0], calYm[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState(null); // tanlangan yozuv (amallar oynasi)
   const [mode, setMode] = useState(null); // "expense" | "order" | "new"
   const [qIdx, setQIdx] = useState(0); // 137-eskiz, B: tepadagi navbat — nechanchi belgilanmagan yozuv
@@ -134,10 +144,13 @@ export function CardView({ currentUser, settings, orders, categories, employees,
     setSel(null); setMode(null); setSheet(false);
   }, [sel, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const cards = useMemo(() => [...new Set(items.map((t) => t.card).filter(Boolean))], [items]);
+  const calFrom = new Date(calYm[0], calYm[1], 1), calTo = new Date(calYm[0], calYm[1] + 1, 1);
   const inPeriod = useMemo(() => {
+    if (view === "cal") return items.filter((t) => (card === "all" || t.card === card) && new Date(t.at) >= calFrom && new Date(t.at) < calTo);
     const from = periodStart(period);
     return items.filter((t) => (card === "all" || t.card === card) && (!from || new Date(t.at) >= from));
-  }, [items, period, card]);
+  }, [items, period, card, view, calYm[0], calYm[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const monthBal = useMemo(() => (view === "cal" ? monthBalance(items, calFrom, calTo, card === "all" ? null : card) : null), [items, view, card, calYm[0], calYm[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = inPeriod.filter((t) => filter === "all" || (filter === "open" ? isOpen(t) : t.dir === filter));
   const totIn = inPeriod.filter((t) => t.dir === "in").reduce((s, t) => s + t.amount, 0);
   const totOut = inPeriod.filter((t) => t.dir === "out").reduce((s, t) => s + t.amount, 0);
@@ -165,9 +178,9 @@ export function CardView({ currentUser, settings, orders, categories, employees,
 
   const groups = useMemo(() => {
     const m = new Map();
-    shown.forEach((t) => { const k = dayKey(t.at); if (!m.has(k)) m.set(k, []); m.get(k).push(t); });
+    shown.forEach((t) => { const k = dayKey(t.at); if (view === "cal" && k !== selDay) return; if (!m.has(k)) m.set(k, []); m.get(k).push(t); });
     return [...m.entries()];
-  }, [shown]);
+  }, [shown, view, selDay]);
 
   function exportExcel() {
     const rows = shown.map((t) => ({
@@ -189,17 +202,33 @@ export function CardView({ currentUser, settings, orders, categories, employees,
 
       {data && (found || items.length > 0) && (
         <>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {PERIODS.map(([k, l]) => <Chip key={k} active={period === k} onClick={() => setPeriod(k)}>{l}</Chip>)}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            {view === "cal" ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }} data-testid="cal-month">
+                <Button variant="ghost" onClick={() => setCalYm(([y, m]) => (m ? [y, m - 1] : [y - 1, 11]))} aria-label="Oldingi oy" data-testid="cal-prev" style={{ padding: "6px 11px" }}>‹</Button>
+                <b style={{ fontSize: 15, minWidth: 118, textAlign: "center" }}>{MONTHS_FULL[calYm[1]]} {calYm[0]}</b>
+                <Button variant="ghost" onClick={() => setCalYm(([y, m]) => (m === 11 ? [y + 1, 0] : [y, m + 1]))} aria-label="Keyingi oy" data-testid="cal-next" style={{ padding: "6px 11px" }}>›</Button>
+              </span>
+            ) : PERIODS.map(([k, l]) => <Chip key={k} active={period === k} onClick={() => setPeriod(k)}>{l}</Chip>)}
             {cards.length > 1 && <span style={{ width: 8 }} />}
             {cards.length > 1 && [["all", "Barcha kartalar"], ...cards.map((c) => [c, `••${c}`])].map(([k, l]) => <Chip key={k} active={card === k} onClick={() => setCard(k)}>{l}</Chip>)}
+            <span data-testid="card-view" role="tablist" aria-label="Ko'rinish" style={{ marginLeft: "auto", display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3 }}>
+              {[["cal", "Kalendar", CalendarDays], ["list", "Ro'yxat", List]].map(([k, l, Ic]) => (
+                <button key={k} type="button" role="tab" aria-selected={view === k} data-v={k} onClick={() => setView(k)}
+                  style={{ border: 0, borderRadius: 8, padding: "6px 11px", display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", background: view === k ? THEME.card : "transparent", color: view === k ? THEME.text : THEME.muted, boxShadow: view === k ? "0 1px 2px rgba(0,0,0,.12)" : "none" }}>
+                  <Ic size={14} />{l}
+                </button>
+              ))}
+            </span>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0,1fr))" : "repeat(3, minmax(0,1fr))", gap: 10 }}>
+          {view === "cal" && monthBal && <MonthBalance b={monthBal} isMobile={isMobile} />}
+          {view === "cal" && <CalendarGrid ym={calYm} items={inPeriod} selDay={selDay} onPick={setSelDay} isMobile={isMobile} />}
+          {view !== "cal" && <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0,1fr))" : "repeat(3, minmax(0,1fr))", gap: 10 }}>
             <Metric label="Kirim" value={`+${sum(totIn)}`} color={THEME.greenText} />
             <Metric label="Chiqim" value={`−${sum(totOut)}`} color={THEME.roseText} />
             {!isMobile && <Metric label="Kartadagi qoldiq" value={latest ? `${sum(latest.balance)} so'm` : "—"} />}
-          </div>
-          {isMobile && (
+          </div>}
+          {isMobile && view !== "cal" && (
             <div style={{ background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: "12px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 13, color: THEME.muted }}>Kartadagi qoldiq</span>
               <span style={{ fontSize: 17, fontWeight: 700, fontFamily: THEME.fontNum }}>{latest ? `${sum(latest.balance)} so'm` : "—"}</span>
@@ -241,7 +270,7 @@ export function CardView({ currentUser, settings, orders, categories, employees,
           </div>
 
           <div style={{ border: `1px solid ${THEME.border}`, borderRadius: 14, overflow: "hidden", background: THEME.card }}>
-            {groups.length === 0 && <div style={{ padding: "28px 16px", textAlign: "center", color: THEME.muted, fontSize: 13 }}>Bu davrda yozuv yo'q</div>}
+            {groups.length === 0 && <div style={{ padding: "28px 16px", textAlign: "center", color: THEME.muted, fontSize: 13 }}>{view === "cal" ? `${dayTitle(selDay)} — yozuv yo'q` : "Bu davrda yozuv yo'q"}</div>}
             {groups.map(([k, list]) => (
               <div key={k}>
                 <div style={{ padding: "8px 14px", fontSize: 12, fontWeight: 700, color: THEME.muted, background: THEME.surface, borderBottom: `1px solid ${THEME.border}` }}>{dayTitle(k)}</div>
@@ -454,6 +483,95 @@ function AccountBar({ account, found, cards, lastAt, syncing, onSync, onLink, on
       </div>
       {tone}
       <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>{actions}</span>
+    </div>
+  );
+}
+
+// ---------- 165: oy hisobi va kalendar ----------
+// O'tgan oydan (oy boshidagi kartadagi qoldiq) + Kirim − Chiqim = Hozirgi (oy oxiridagi) qoldiq. Har karta alohida, keyin qo'shiladi.
+export function monthBalance(items, from, to, onlyCard) {
+  const signed = (t) => (t.dir === "in" ? 1 : -1) * (Number(t.amount) || 0);
+  const byCard = new Map();
+  for (const t of items || []) {
+    if (!t || (onlyCard && t.card !== onlyCard)) continue;
+    const k = t.card || "";
+    if (!byCard.has(k)) byCard.set(k, []);
+    byCard.get(k).push(t);
+  }
+  let open = 0, close = 0, tin = 0, tout = 0, nIn = 0, nOut = 0, known = false;
+  for (const list of byCard.values()) {
+    const asc = [...list].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const inM = asc.filter((t) => new Date(t.at) >= from && new Date(t.at) < to);
+    const before = asc.filter((t) => new Date(t.at) < from && t.balance != null);
+    inM.forEach((t) => { if (t.dir === "in") { tin += Number(t.amount) || 0; nIn++; } else { tout += Number(t.amount) || 0; nOut++; } });
+    const withBal = inM.filter((t) => t.balance != null);
+    let o = null;
+    if (before.length) o = Number(before[before.length - 1].balance);
+    else if (withBal.length) o = Number(withBal[0].balance) - signed(withBal[0]); // birinchi xabardan orqaga hisob
+    if (o == null) continue;
+    known = true;
+    const c = withBal.length ? Number(withBal[withBal.length - 1].balance) : o;
+    open += o; close += c;
+  }
+  const calc = open + tin - tout;
+  const diff = Math.round((close - calc) * 100) / 100;
+  return { known, open, close, tin, tout, nIn, nOut, calc, diff: Math.abs(diff) < 1 ? 0 : diff };
+}
+function MonthBalance({ b, isMobile }) {
+  const cell = (label, value, sub, color) => (
+    <div style={{ padding: "12px 14px", minWidth: 0, borderRight: `1px solid ${THEME.border}` }}>
+      <div style={{ fontSize: 12, color: THEME.muted }}>{label}</div>
+      <div style={{ fontSize: 18, fontWeight: 700, fontFamily: THEME.fontNum, color: color || THEME.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>{value}</div>
+      <div style={{ fontSize: 11, color: THEME.dim, marginTop: 1 }}>{sub}</div>
+    </div>
+  );
+  return (
+    <>
+      <div data-testid="card-month" style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0,1fr))" : "repeat(4, minmax(0,1fr))", background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 14, overflow: "hidden" }}>
+        {cell("O'tgan oydan", b.known ? sum(b.open) : "—", "oy boshidagi qoldiq")}
+        {cell("+ Kirim", `+${sum(b.tin)}`, `${b.nIn} ta`, THEME.greenText)}
+        {cell("− Chiqim", `−${sum(b.tout)}`, `${b.nOut} ta`, THEME.roseText)}
+        {cell("= Qoldiq", b.known ? `${sum(b.close)} so'm` : "—", "kartadagi (CardXabar)")}
+      </div>
+      {b.known && (b.diff === 0
+        ? <div data-testid="card-month-check" data-ok="1" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, lineHeight: 1.45, borderRadius: 12, padding: "9px 12px", background: THEME.greenBg, color: THEME.greenText }}><Check size={15} style={{ flexShrink: 0, marginTop: 2 }} /><span><b>Mos:</b> {sum(b.open)} + {sum(b.tin)} − {sum(b.tout)} = {sum(b.calc)} — kartadagi qoldiq bilan bir xil.</span></div>
+        : <div data-testid="card-month-check" data-ok="0" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, lineHeight: 1.45, borderRadius: 12, padding: "9px 12px", background: THEME.amberBg, color: THEME.amberText }}><b style={{ flexShrink: 0 }}>!</b><span><b>Farq {b.diff > 0 ? "+" : "−"}{sum(Math.abs(b.diff))} so'm:</b> hisob {sum(b.calc)}, kartada {sum(b.close)}. Qaysidir xabar CardXabar'dan kelmagan bo'lishi mumkin — «Akkaunt → Yangilash»ni bosing yoki bank ko'chirmasi bilan solishtiring.</span></div>)}
+    </>
+  );
+}
+const WD = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
+const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? `${String(Math.round(a / 1e5) / 10).replace(".", ",")} mln` : a >= 1e3 ? `${Math.round(a / 1e3)} ming` : sum(a); };
+function CalendarGrid({ ym, items, selDay, onPick, isMobile }) {
+  const [y, m] = ym;
+  const days = new Date(y, m + 1, 0).getDate(), lead = (new Date(y, m, 1).getDay() + 6) % 7;
+  const today = localDateStr(new Date());
+  const byDay = new Map();
+  for (const t of items) { const k = dayKey(t.at); const d = byDay.get(k) || { i: 0, o: 0, open: 0 }; if (t.dir === "in") d.i += t.amount; else d.o += t.amount; if (isOpen(t)) d.open++; byDay.set(k, d); }
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let d = 1; d <= days; d++) cells.push(`${y}-${pad(m + 1)}-${pad(d)}`);
+  while (cells.length % 7) cells.push(null);
+  return (
+    <div data-testid="card-calendar" style={{ background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 14, overflow: "hidden" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", borderBottom: `1px solid ${THEME.border}` }}>
+        {WD.map((w) => <span key={w} style={{ textAlign: "center", fontSize: 11.5, color: THEME.muted, padding: "7px 0" }}>{w}</span>)}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))" }}>
+        {cells.map((k, i) => {
+          const d = k && byDay.get(k);
+          const sel = k === selDay;
+          return (
+            <button key={k || `e${i}`} type="button" disabled={!k} onClick={() => k && onPick(k)} data-day={k || undefined}
+              style={{ position: "relative", minHeight: isMobile ? 58 : 78, border: 0, borderRight: (i + 1) % 7 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, padding: isMobile ? "4px 3px" : "6px 7px",
+                background: sel ? THEME.blueBg : "transparent", outline: sel ? `2px solid ${THEME.blue}` : "none", outlineOffset: -2, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, cursor: k ? "pointer" : "default", fontFamily: "inherit", color: THEME.text, minWidth: 0, textAlign: "left", opacity: k ? 1 : 0.3 }}>
+              {k && <span style={{ fontSize: 12, fontWeight: 600, padding: k === today ? "0 6px" : 0, borderRadius: 7, background: k === today ? THEME.blue : "transparent", color: k === today ? "#fff" : THEME.text }}>{Number(k.slice(8))}</span>}
+              {d?.open > 0 && <span data-open={d.open} style={{ position: "absolute", top: isMobile ? 3 : 6, right: isMobile ? 3 : 6, minWidth: 17, height: 17, borderRadius: 9, background: THEME.amber, color: "#2a1d00", fontSize: 10.5, fontWeight: 700, display: "grid", placeItems: "center", padding: "0 4px" }}>{d.open}</span>}
+              {d?.i > 0 && <span style={{ fontSize: isMobile ? 10 : 11.5, fontWeight: 600, color: THEME.greenText, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>+{isMobile ? short(d.i) : sum(d.i)}</span>}
+              {d?.o > 0 && <span style={{ fontSize: isMobile ? 10 : 11.5, fontWeight: 600, color: THEME.roseText, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>−{isMobile ? short(d.o) : sum(d.o)}</span>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
