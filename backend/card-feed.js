@@ -95,6 +95,10 @@ function parseCardXabar(text) {
   return { kind, dir, amount, currency, card: cardM ? cardM[1] : "", merchant: merchant.slice(0, 120), at, balance };
 }
 
+// Joy nomini solishtirish uchun: «KORZINKA, UZ» = «korzinka»
+function normMerchant(m) { return String(m || "").toLowerCase().replace(/,?\s*(uz|uzb|uzbekistan)\s*$/i, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 80); }
+const rid = () => require("crypto").randomBytes(6).toString("hex") + Date.now().toString(36).slice(-4);
+
 // ---------------- Saqlash va API ----------------
 module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey, requireAuth, requireAdmin, bots: crmBots, cardBot, cardLogin, readCreds }) {
   // crmBots: [{ line, bot }] — CRM chatlari uchun ulangan Telegram akkauntlar (ular orqali ham CardXabar o'qiladi)
@@ -103,8 +107,8 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
   function read() {
     try {
       const v = JSON.parse(getStmt.get(KEY)?.value || "{}");
-      return { items: Array.isArray(v.items) ? v.items : [], meta: v.meta && typeof v.meta === "object" ? v.meta : {} };
-    } catch { return { items: [], meta: {} }; }
+      return { items: Array.isArray(v.items) ? v.items : [], meta: v.meta && typeof v.meta === "object" ? v.meta : {}, rules: Array.isArray(v.rules) ? v.rules : [] };
+    } catch { return { items: [], meta: {}, rules: [] }; }
   }
   function write(state) {
     state.items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -112,6 +116,31 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
     upsertStmt.run(KEY, JSON.stringify(state));
   }
   const sigOf = (p) => [p.card, p.at, p.dir, p.amount, p.balance].join("|");
+
+  // ---------------- 169: avto-qoidalar ----------------
+  // state.rules: [{ id, match, title, act: "personal"|"expense", category, subcategory, line, paidFrom, n, createdAt, createdBy }]
+  // Faqat chiqimlar: shu joydagi (merchant) yangi to'lov navbatga tushmay o'zi belgilanadi (shaxsiy yoki rasxod).
+  const rules = (state) => (Array.isArray(state.rules) ? state.rules : (state.rules = []));
+  const tashDate = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  function applyRule(state, it) {
+    if (it.dir !== "out" || it.personal || it.txId || it.orderId) return null;
+    const key = normMerchant(it.merchant);
+    if (!key) return null;
+    const r = rules(state).find((x) => x.match === key);
+    if (!r) return null;
+    if (r.act === "personal") it.personal = true;
+    else if (r.act === "expense") {
+      const tx = { id: rid(), type: "chiqim", date: tashDate(it.at || Date.now()), amount: Math.round(it.amount), paymentType: "karta",
+        category: r.category || "Boshqa", subcategory: r.subcategory || "", line: r.line || "common", ...(r.line === "common" && r.paidFrom ? { paidFrom: r.paidFrom } : {}),
+        note: `${it.merchant || "Karta"}${it.card ? ` · karta ••${it.card}` : ""}`, createdBy: "Avto-qoida", createdAt: new Date().toISOString(), source: "card-rule" };
+      let txs = []; try { txs = JSON.parse(getStmt.get("uvix:transactions")?.value || "[]"); } catch { txs = []; }
+      upsertStmt.run("uvix:transactions", JSON.stringify([tx, ...(Array.isArray(txs) ? txs : [])]));
+      it.txId = tx.id; it.txIds = [tx.id]; it.label = [tx.category, tx.subcategory].filter(Boolean).join(" / ");
+    } else return null;
+    it.auto = r.id; it.updatedAt = new Date().toISOString(); it.updatedBy = "Avto-qoida";
+    r.n = (r.n || 0) + 1; r.lastAt = it.updatedAt;
+    return r;
+  }
 
   // Bir nechta xabarni qo'shadi (takrorlarini o'tkazib yuboradi). Qaytaradi: nechta yangi qo'shildi.
   function ingest(state, line, chatId, msgs) {
@@ -125,7 +154,9 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
       const sig = sigOf({ ...p, at: p.at || m.date });
       if (ids.has(id) || sigs.has(sig)) continue;
       ids.add(id); sigs.add(sig);
-      state.items.push({ id, line, tgId: m.tgId, ...p, at: p.at || m.date, msgAt: m.date, sig, receivedAt: new Date().toISOString() });
+      const item = { id, line, tgId: m.tgId, ...p, at: p.at || m.date, msgAt: m.date, sig, receivedAt: new Date().toISOString() };
+      state.items.push(item);
+      try { applyRule(state, item); } catch (e) { console.error("Karta avto-qoidasi:", e.message); }
       added++;
     }
     return added;
@@ -239,23 +270,20 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
 
   app.get("/api/card-tx", requireAuth, requireAdmin, (req, res) => {
     const state = read();
-    res.json({ items: state.items.map(({ sig, ...x }) => x), status: statusOf(state) }); // eslint-disable-line no-unused-vars
+    res.json({ items: state.items.map(({ sig, ...x }) => x), status: statusOf(state), rules: rules(state) }); // eslint-disable-line no-unused-vars
   });
 
   app.post("/api/card-tx/sync", requireAuth, requireAdmin, async (req, res) => {
     const results = await syncAll();
     const state = read();
-    res.json({ results, items: state.items.map(({ sig, ...x }) => x), status: statusOf(state) }); // eslint-disable-line no-unused-vars
+    res.json({ results, items: state.items.map(({ sig, ...x }) => x), status: statusOf(state), rules: rules(state) }); // eslint-disable-line no-unused-vars
   });
 
-  // Belgilash: shaxsiy / rasxodga yozilgan / buyurtma to'loviga bog'langan / izoh
-  app.patch("/api/card-tx/:id", requireAuth, requireAdmin, (req, res) => {
-    const state = read();
-    const it = state.items.find((x) => x.id === req.params.id);
-    if (!it) return res.status(404).json({ error: "not_found", message: "Yozuv topilmadi" });
-    const b = req.body || {};
+  // Belgilash: shaxsiy / rasxodga yozilgan / buyurtma to'loviga bog'langan / ko'rildi / izoh
+  function applyPatch(it, b, user) {
     const str = (v, n = 80) => (v == null || v === "" ? null : String(v).slice(0, n));
     if ("personal" in b) it.personal = !!b.personal;
+    if ("seen" in b) it.seen = !!b.seen;
     if ("txId" in b) it.txId = str(b.txId);
     // Material bir nechta buyurtmaga bo'lib yozilganda — barcha rasxod id'lari
     if ("txIds" in b) it.txIds = Array.isArray(b.txIds) ? b.txIds.slice(0, 20).map((x) => String(x).slice(0, 80)) : null;
@@ -263,16 +291,56 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
     if ("paymentId" in b) it.paymentId = str(b.paymentId);
     if ("label" in b) it.label = str(b.label, 120);
     if ("note" in b) it.note = str(b.note, 300);
+    if ("auto" in b) it.auto = str(b.auto);
     it.updatedAt = new Date().toISOString();
-    it.updatedBy = req.user?.name || "";
+    it.updatedBy = user?.name || "";
+  }
+  const clean = ({ sig, ...x }) => x; // eslint-disable-line no-unused-vars
+  app.patch("/api/card-tx/:id", requireAuth, requireAdmin, (req, res) => {
+    const state = read();
+    const it = state.items.find((x) => x.id === req.params.id);
+    if (!it) return res.status(404).json({ error: "not_found", message: "Yozuv topilmadi" });
+    applyPatch(it, req.body || {}, req.user);
     write(state);
-    const { sig, ...out } = it; // eslint-disable-line no-unused-vars
-    res.json({ item: out });
+    res.json({ item: clean(it) });
+  });
+  // 169: ommaviy belgilash — { items: [{ id, patch }] } (bitta yozishda)
+  app.post("/api/card-tx/bulk", requireAuth, requireAdmin, (req, res) => {
+    const list = Array.isArray(req.body?.items) ? req.body.items.slice(0, 500) : [];
+    const state = read();
+    const byId = new Map(state.items.map((x) => [x.id, x]));
+    const out = [];
+    for (const r of list) { const it = byId.get(String(r?.id || "")); if (it && r.patch && typeof r.patch === "object") { applyPatch(it, r.patch, req.user); out.push(clean(it)); } }
+    write(state);
+    res.json({ items: out });
+  });
+  // 169: avto-qoidalar
+  app.post("/api/card-tx/rules", requireAuth, requireAdmin, (req, res) => {
+    const b = req.body || {};
+    const match = normMerchant(b.merchant);
+    if (!match) return res.status(400).json({ error: "bad_request", message: "Joy nomi yo'q" });
+    if (!["personal", "expense"].includes(b.act)) return res.status(400).json({ error: "bad_request", message: "Amal noto'g'ri" });
+    if (b.act === "expense" && !b.category) return res.status(400).json({ error: "bad_request", message: "Turkum yo'q" });
+    const state = read();
+    const list = rules(state).filter((r) => r.match !== match);
+    const s2 = (v, n = 60) => (v == null ? "" : String(v).slice(0, n));
+    const rule = { id: rid(), match, title: s2(b.merchant, 120), act: b.act, category: b.act === "expense" ? s2(b.category) : "", subcategory: b.act === "expense" ? s2(b.subcategory) : "",
+      line: ["UVIXPRINT", "UVONYX", "common"].includes(b.line) ? b.line : "common", paidFrom: ["UVIXPRINT", "UVONYX"].includes(b.paidFrom) ? b.paidFrom : "", n: 0, createdAt: new Date().toISOString(), createdBy: req.user?.name || "" };
+    state.rules = [rule, ...list].slice(0, 200);
+    write(state);
+    res.json({ rule, rules: state.rules });
+  });
+  app.delete("/api/card-tx/rules/:id", requireAuth, requireAdmin, (req, res) => {
+    const state = read();
+    state.rules = rules(state).filter((r) => r.id !== req.params.id);
+    write(state);
+    res.json({ rules: state.rules });
   });
 
   return { onBotMessage, sync, syncAll, connectCard };
 };
 
 module.exports.parseCardXabar = parseCardXabar;
+module.exports.normMerchant = normMerchant;
 module.exports.KEY = KEY;
 module.exports.SESSION_KEY = SESSION_KEY;

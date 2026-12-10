@@ -11,7 +11,7 @@ async def main():
     adm = admin_token()
     lst = orders(adm)
     lst.append({"id": "bot1", "orderNumber": "UV-261031-077", "date": TODAY, "customer": "Jasur Bot", "subcategory": "UVIXPRINT", "title": "", "agreementUzs": 3000000, "smetaPending": True, "source": "bot",
-                "payments": [{"id": "pb1", "amount": 1000000, "date": TODAY, "paymentType": "naqd", "createdBy": "Administrator", "batchId": "b1"}], "createdBy": "Administrator", "createdAt": TODAY + "T10:00:00Z", "prodStage": "design"})
+                "payments": [{"id": "pb1", "amount": 1000000, "date": TODAY, "paymentType": "naqd", "createdBy": "Administrator", "batchId": "b1", "comment": "Kassa boti", "createdAt": TODAY + "T06:20:00Z"}], "createdBy": "Administrator", "createdAt": TODAY + "T10:00:00Z", "prodStage": "design"})
     dbset("uvix:orders", lst)
     dbset("uvix:transactions", [])
     exp = api("/api/kassa/cash-day?line=UVIXPRINT", token=adm)
@@ -24,6 +24,11 @@ async def main():
         await nav(d, "Kassalar"); await d.wait_for_timeout(1200)
         strip = d.locator("[data-testid=cash-count]")
         ok("166: hamyonlar — Naqd · Karta · Bank, UVIX/ONYX tanlovi", await strip.locator("[data-wallet]").count() == 3 and await d.locator("[data-testid=wallet-line] [data-l]").count() == 2)
+        tc = d.locator("[data-testid=today-cash]")
+        ok("170: «Bugungi naqd» paneli o'ngda", await tc.count() == 1 and (await tc.bounding_box())["x"] > (await strip.bounding_box())["x"] + (await strip.bounding_box())["width"] - 5)
+        ok("170: kassada bo'lishi kerak = server hisobi", (await d.locator("[data-testid=today-expected]").inner_text()).replace("\u00a0", " ") == f(exp["expected"]), await d.locator("[data-testid=today-expected]").inner_text())
+        ok("170: bugungi yozuv — bot belgisi, Jasur Bot", await tc.locator("[data-via=bot]").count() >= 1 and "Jasur Bot" in await tc.inner_text())
+        ok("170: holat — bugun sanalmagan", "sanalmagan" in await d.locator("[data-testid=today-status]").inner_text())
         ok("Naqd: bugun sanalmagan", await strip.locator("[data-cash-line=UVIXPRINT] [data-counted='0']").count() == 1)
         ok("oy hisobi + tekshiruv qatori (o'tgan oydan + kirim − chiqim = qoldiq)", await d.locator("[data-testid=w-balance] [data-w]").count() >= 4 and await d.locator("[data-testid=w-check]").get_attribute("data-ok") == "1")
         ok("ro'yxat: bugungi to'lov (Jasur Bot)", "Jasur Bot" in await d.locator("[data-testid=w-list]").inner_text())
@@ -50,6 +55,7 @@ async def main():
         tr = kv("uvix:transfers", adm)
         ok("yozuv: kind=count, farq −20 000, sabab, ilovadan", len(tr) == 1 and tr[0]["kind"] == "count" and tr[0]["diff"] == -20000 and tr[0]["note"] == "taksiga berildi" and tr[0]["via"] == "app" and tr[0]["createdBy"] == "Administrator", tr)
         ok("blok: UVIXPRINT bugun sanalgan, farq bilan", await strip.locator("[data-cash-line=UVIXPRINT] [data-counted='1']").count() == 1 and "−20 000" in await strip.locator("[data-cash-line=UVIXPRINT]").inner_text())
+        ok("170: panelda «Sanaldi … farq −20 000»", "−20 000" in await d.locator("[data-testid=today-status]").inner_text())
         ok("tekshiruv qatori: bugun sanab tasdiqlangan", "sanab tasdiqlangan" in await d.locator("[data-testid=w-check]").inner_text())
         # + Kirim / chiqim → buyurtmasiz kirim
         await d.locator("[data-testid=wallet-add]").click(); await d.wait_for_timeout(300)

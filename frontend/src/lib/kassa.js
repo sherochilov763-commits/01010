@@ -75,20 +75,20 @@ export function kassaMoves(orders, txs, transfers, { from, to } = {}) {
   const out = [];
   for (const o of orders || []) {
     if (!o || o.deletedAt) continue;
-    for (const p of o.payments || []) if (p && !p.deletedAt && inP(p.date)) out.push({ date: p.date, at: p.createdAt || "", kind: "in", line: lineOfOrder(o), type: payType(p.paymentType), amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), who: p.createdBy || "" });
+    for (const p of o.payments || []) if (p && !p.deletedAt && inP(p.date)) out.push({ date: p.date, at: p.createdAt || "", kind: "in", line: lineOfOrder(o), type: payType(p.paymentType), amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), who: p.createdBy || "", via: /Kassa boti/.test(p.comment || "") ? "bot" : "ilova" });
   }
   for (const t of txs || []) {
     if (!t || t.deletedAt || !inP(t.date)) continue;
     let l = txLine(t, lineById);
     if (l === COMMON) l = LINES.includes(t.paidFrom) ? t.paidFrom : "UVIXPRINT";
-    out.push({ date: t.date, at: t.createdAt || "", kind: "out", line: l, type: payType(t.paymentType), amount: Number(t.amount) || 0, title: [t.category, t.subcategory, t.note].filter(Boolean).join(" · "), who: t.createdBy || "" });
+    out.push({ date: t.date, at: t.createdAt || "", kind: "out", line: l, type: payType(t.paymentType), amount: Number(t.amount) || 0, title: [t.category, t.subcategory, t.note].filter(Boolean).join(" · "), who: t.createdBy || "", via: t.source === "bot" ? "bot" : t.source === "card-rule" ? "avto" : "ilova" });
   }
   for (const r of transfers || []) {
     if (!r || r.deletedAt || !inP(r.date)) continue;
-    if (r.kind === "income") { if (LINES.includes(r.to?.line)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.to.line, type: payType(r.to.type), amount: Number(r.amount) || 0, title: `Boshqa kirim${r.note && r.note !== "Boshqa kirim" ? ` · ${r.note}` : ""}${r.via === "bot" ? " · bot" : ""}`, who: r.createdBy || "" }); continue; }
-    if (r.kind === "count") { const d = Number(r.diff) || 0; if (d && LINES.includes(r.line)) out.push({ date: r.date, at: r.createdAt || "", kind: d > 0 ? "in" : "out", line: r.line, type: payType(r.type), amount: Math.abs(d), title: `Hisobsiz farq (sanash${r.via === "bot" ? " · bot" : ""})${r.note ? ` · ${r.note}` : ""}`, who: r.createdBy || "" }); continue; }
+    if (r.kind === "income") { if (LINES.includes(r.to?.line)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.to.line, type: payType(r.to.type), amount: Number(r.amount) || 0, title: `Boshqa kirim${r.note && r.note !== "Boshqa kirim" ? ` · ${r.note}` : ""}`, who: r.createdBy || "", via: r.via === "bot" ? "bot" : "ilova" }); continue; }
+    if (r.kind === "count") { const d = Number(r.diff) || 0; if (d && LINES.includes(r.line)) out.push({ date: r.date, at: r.createdAt || "", kind: d > 0 ? "in" : "out", line: r.line, type: payType(r.type), amount: Math.abs(d), title: `Hisobsiz farq (sanash)${r.note ? ` · ${r.note}` : ""}`, who: r.createdBy || "", via: r.via === "bot" ? "bot" : "ilova" }); continue; }
     if (r.kind) continue;
-    out.push({ date: r.date, at: r.createdAt || "", kind: "transfer", line: r.from?.line, type: payType(r.from?.type), toLine: r.to?.line, toType: payType(r.to?.type), amount: Number(r.amount) || 0, title: r.note || "Ichki o'tkazma", who: r.createdBy || "" });
+    out.push({ date: r.date, at: r.createdAt || "", kind: "transfer", line: r.from?.line, type: payType(r.from?.type), toLine: r.to?.line, toType: payType(r.to?.type), amount: Number(r.amount) || 0, title: r.note || "Ichki o'tkazma", who: r.createdBy || "", via: "ilova" });
   }
   return out.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.at).localeCompare(String(a.at)));
 }

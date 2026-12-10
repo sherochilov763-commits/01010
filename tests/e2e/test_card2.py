@@ -93,7 +93,7 @@ async def main():
         ok("3 ta rasxod: o4 200 000, o5 150 000, umumiy 150 000", len(mine) == 3 and by.get("o4") == 200000 and by.get("o5") == 150000 and by.get(None) == 150000, mine)
         ok("hammasi Material / MDF, karta", all(t["category"] == "Material" and t["subcategory"] == "MDF" and t["paymentType"] == "karta" for t in mine))
         ok("karta yozuvi belgisi: «· 2 buyurtma»", k.get("txId") in [t["id"] for t in mine] and "2 buyurtma" in (k.get("label") or ""), k)
-        ok("navbat bo'shadi", await d.locator("[data-testid=card-queue]").count() == 0)
+        ok("navbat bo'shadi", await d.locator("[data-testid=card-queue]:not([data-empty])").count() == 0)
         # Yangi yozuv keldi → boshqa sahifada so'rov oynasi
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(500)
         dbset("uvix:cardTx", CARD([it(7, "in", 333000, "PAYME P2P, UZ", "Popolnenie", when=at(minutes=1), _m=0), *[card(adm, i) for i in (4, 3, 1)]]))

@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, Check, ChevronDown, CreditCard, Download, List, LogOut, Link2, Package, RefreshCw, Search, Send, User, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
-import { cardAccountLogin, disconnectCardAccount, fetchCardAccount, fetchCardTx, markCardTx, syncCardTx } from "../../storage.js";
+import { bulkMarkCardTx, cardAccountLogin, deleteCardRule, disconnectCardAccount, fetchCardAccount, fetchCardTx, markCardTx, saveCardRule, syncCardTx } from "../../storage.js";
+import { CardInbox, normMerchant } from "./CardInbox.jsx";
 import { LINE_META } from "../../lib/lines.js";
 import { TelegramLoginModal } from "../settings/TelegramAccountSection.jsx";
 import { fmt, localDateStr, money, uid } from "../../lib/format.js";
@@ -75,8 +76,9 @@ function StatusTag({ t }) {
   return t.dir === "in" ? tag("Buyurtmaga bog'lash", THEME.blueText, THEME.blueBg) : tag("Rasxodga yozish", THEME.amberText, THEME.amberBg);
 }
 
-export function CardView({ currentUser, settings, orders, categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onNewOrder, action = null }) {
+export function CardView({ currentUser, settings, orders, transactions = [], categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onDeleteTxIds, onDeletePayment, onNewOrder, action = null }) {
   const isMobile = useIsMobile();
+  const narrow = useIsMobile(1099); // 169: keng ekranda ikki ustun
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -94,7 +96,6 @@ export function CardView({ currentUser, settings, orders, categories, employees,
   }, [calYm[0], calYm[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState(null); // tanlangan yozuv (amallar oynasi)
   const [mode, setMode] = useState(null); // "expense" | "order" | "new"
-  const [qIdx, setQIdx] = useState(0); // 137-eskiz, B: tepadagi navbat — nechanchi belgilanmagan yozuv
   const [sheet, setSheet] = useState(false); // amallar oynasi ochiqmi
   // Amallar oynasidan rasxod/buyurtma oynasiga o'tish: avval birinchisi yopilib, «orqaga» yozuvi olib tashlanadi,
   // keyingisi shundan keyin ochiladi — aks holda kechikib kelgan «orqaga» hodisasi yangi oynani ham yopib yuboradi
@@ -156,13 +157,75 @@ export function CardView({ currentUser, settings, orders, categories, employees,
   const totOut = inPeriod.filter((t) => t.dir === "out").reduce((s, t) => s + t.amount, 0);
   const latest = items.find((t) => (card === "all" || t.card === card) && t.balance != null);
   const openCount = inPeriod.filter(isOpen).length;
-  const queue = useMemo(() => items.filter((t) => isOpen(t) && (card === "all" || t.card === card)), [items, card]);
+  const queue = useMemo(() => items.filter((t) => isOpen(t) && !t.seen && (card === "all" || t.card === card)), [items, card]);
   // «Belgilash kerak» blokini ✕ bilan yopish: shu qurilmada eslab qolinadi, keyin yangi pul tushsa yana chiqadi
   const [qHiddenAt, setQHiddenAt] = useState(() => { try { return localStorage.getItem("uvix:cardQueueHidden") || ""; } catch { return ""; } });
   const queueNewest = queue.reduce((m, t) => (String(t.at) > m ? String(t.at) : m), "");
   const queueHidden = !!qHiddenAt && queueNewest <= qHiddenAt;
   const hideQueue = () => { try { localStorage.setItem("uvix:cardQueueHidden", queueNewest); } catch { /* */ } setQHiddenAt(queueNewest); };
-  const qItem = queue.length && !queueHidden ? queue[qIdx % queue.length] : null;
+  const showQueue = queue.length > 0 && !queueHidden;
+
+  // ---- 169: tez belgilash amallari va «Bekor qilish» ----
+  const [undo, setUndo] = useState(null);
+  useEffect(() => { if (!undo) return undefined; const t = setTimeout(() => setUndo(null), 6000); return () => clearTimeout(t); }, [undo?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  const say = (label, run) => setUndo({ label, run, n: Date.now() });
+  const runUndo = async () => { const u = undo; setUndo(null); if (u?.run) { try { await u.run(); } catch (e) { setErr(e.message); } } };
+  const undoRef = useRef(null); undoRef.current = runUndo;
+  useEffect(() => {
+    const h = (e) => { if (e.key.toLowerCase() === "z" && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) && !document.querySelector("[role=dialog]")) undoRef.current?.(); };
+    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
+  }, []);
+  async function bulk(list, patchOf) {
+    const out = await bulkMarkCardTx(list.map((t) => ({ id: t.id, patch: patchOf(t) })));
+    const m = new Map(out.map((x) => [x.id, x]));
+    setData((d) => ({ ...d, items: d.items.map((x) => m.get(x.id) || x) }));
+  }
+  async function addRules(list, rule) {
+    const seen = new Set(), ids = [];
+    for (const t of list) {
+      const k = normMerchant(t.merchant);
+      if (t.dir !== "out" || !k || seen.has(k)) continue;
+      seen.add(k);
+      const r = await saveCardRule({ merchant: t.merchant, ...rule });
+      ids.push(r.rule.id); setData((d) => ({ ...d, rules: r.rules }));
+    }
+    return ids;
+  }
+  async function delRules(ids) { for (const id of ids) { const r = await deleteCardRule(id); setData((d) => ({ ...d, rules: r.rules })); } }
+  async function quickExpense(list, s, rule) {
+    const line = s.line || "common";
+    const txs = list.map((t) => ({ id: uid(), type: "chiqim", date: dayKey(t.at), amount: Math.round(t.amount), paymentType: "karta", category: s.category, subcategory: s.subcategory || "", line,
+      ...(line === "common" ? { paidFrom: s.paidFrom || "UVIXPRINT" } : {}), note: `${titleOf(t)}${t.card ? ` · karta ••${t.card}` : ""}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }));
+    onSaveTx(txs, false);
+    const label = [s.category, s.subcategory].filter(Boolean).join(" / ");
+    await bulk(list, (t) => { const tx = txs[list.indexOf(t)]; return { txId: tx.id, txIds: [tx.id], label, personal: false }; });
+    const rids = rule ? await addRules(list, { act: "expense", category: s.category, subcategory: s.subcategory || "", line, paidFrom: s.paidFrom || "" }) : [];
+    say(`${list.length} ta — Rasxod · ${label}${rids.length ? " · avto-qoida" : ""}`, async () => { onDeleteTxIds?.(txs.map((x) => x.id)); await bulk(list, () => ({ txId: null, txIds: null, label: null })); await delRules(rids); });
+  }
+  async function linkDirect(t, o) {
+    const p = { id: uid(), amount: Math.round(t.amount), date: dayKey(t.at), paymentType: "karta", comment: `Karta${t.card ? ` ••${t.card}` : ""} · ${titleOf(t)}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString() };
+    onAddPayment(o.id, [p]);
+    await bulk([t], () => ({ orderId: o.id, paymentId: p.id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false }));
+    say(`Bog'landi — ${o.orderNumber || o.customer}`, async () => { onDeletePayment?.(o.id, p.id); await bulk([t], () => ({ orderId: null, paymentId: null, label: null })); });
+  }
+  const guard = (fn) => (...a) => Promise.resolve(fn(...a)).catch((e) => setErr(e.message));
+  const act = {
+    personal: guard(async (list, { rule } = {}) => {
+      await bulk(list, () => ({ personal: true }));
+      const rids = rule ? await addRules(list, { act: "personal" }) : [];
+      say(`${list.length} ta — Shaxsiy${rids.length ? " · avto-qoida" : ""}`, async () => { await bulk(list, () => ({ personal: false })); await delRules(rids); });
+    }),
+    seen: guard(async (list) => { await bulk(list, () => ({ seen: true })); say(`${list.length} ta — Ko'rildi`, () => bulk(list, () => ({ seen: false }))); }),
+    suggestion: guard(async (list, s, { rule } = {}) => {
+      const t = list[0];
+      if (s.kind === "personal") return act.personal(list, { rule });
+      if (s.kind === "expense") return quickExpense(list, s, rule);
+      if (s.kind === "link") return linkDirect(t, s.order);
+      setSel(t); setSheet(false); setMode(s.kind === "linkPick" ? "order" : s.kind === "new" ? "new" : "expense");
+    }),
+    expenseForm: (t) => { setSel(t); setSheet(false); setMode("expense"); },
+    bulkExpense: guard((list, o) => quickExpense(list, { category: o.category, subcategory: o.subcategory, line: o.line, paidFrom: o.line === "common" ? "UVIXPRINT" : "" }, o.rule)),
+  };
   // Shu joyga (merchant) oxirgi marta qaysi kategoriya yozilgan — rasxod oynasida o'sha tanlangan turadi
   const lastCatOf = (t) => {
     const prev = items.find((x) => x.id !== t.id && x.txId && x.label && x.merchant && x.merchant === t.merchant);
@@ -182,6 +245,11 @@ export function CardView({ currentUser, settings, orders, categories, employees,
     return [...m.entries()];
   }, [shown, view, selDay]);
 
+  const inbox = showQueue || (queue.length === 0 && items.length > 0 && !narrow)
+    ? <CardInbox queue={showQueue ? queue : []} items={items} transactions={transactions} orders={orders} rules={data?.rules || []} categories={categories} isMobile={isMobile}
+        act={act} onHide={hideQueue} onDeleteRule={guard(async (r) => { await delRules([r.id]); say("Qoida o'chirildi", async () => { const x = await saveCardRule({ merchant: r.title || r.match, act: r.act, category: r.category, subcategory: r.subcategory, line: r.line, paidFrom: r.paidFrom }); setData((d) => ({ ...d, rules: x.rules })); }); })} />
+    : null;
+
   function exportExcel() {
     const rows = shown.map((t) => ({
       Sana: dayKey(t.at), Vaqt: hm(t.at), Turi: t.dir === "in" ? "Kirim" : "Chiqim", Amal: t.kind, Joy: t.merchant,
@@ -192,7 +260,7 @@ export function CardView({ currentUser, settings, orders, categories, employees,
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 760 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="card-view-root">
       {/* 164: karta qaysi Telegram akkauntdan o'qilayotgani — sahifa tepasida doim; shu yerdan ulash / almashtirish / uzish */}
       {err && <Card><div style={{ color: THEME.rose, fontSize: 13 }}>{err}</div></Card>}
       {!data && !err && <Card><div style={{ color: THEME.muted, fontSize: 13 }}>Yuklanmoqda…</div></Card>}
@@ -201,7 +269,8 @@ export function CardView({ currentUser, settings, orders, categories, employees,
         onUnlink={async () => { if (!window.confirm("Karta uchun Telegram akkaunt uzilsinmi? Yozilgan karta yozuvlari qoladi.")) return; setAccount(await disconnectCardAccount().catch(() => account)); load(); }} />}
 
       {data && (found || items.length > 0) && (
-        <>
+        <div style={narrow ? { display: "contents" } : { display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(360px, 1fr)", gap: 16, alignItems: "start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {view === "cal" ? (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }} data-testid="cal-month">
@@ -235,36 +304,7 @@ export function CardView({ currentUser, settings, orders, categories, employees,
             </div>
           )}
 
-          {qItem && (
-            <div data-testid="card-queue" style={{ background: THEME.card, border: `2px solid ${THEME.blue}`, borderRadius: 14, padding: isMobile ? 14 : 16 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-                <b style={{ fontSize: 14 }}>Belgilash kerak · {(qIdx % queue.length) + 1} / {queue.length}</b>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  {queue.length > 1 && <button type="button" onClick={() => setQIdx((i) => i + 1)} data-testid="card-queue-next" style={{ border: 0, background: "none", color: THEME.muted, fontFamily: "inherit", fontSize: 12.5, cursor: "pointer" }}>Keyingisi ›</button>}
-                  <button type="button" onClick={hideQueue} data-testid="card-queue-close" aria-label="Yopish" title="Yopish — yangi pul tushganda yana chiqadi" style={{ border: 0, background: "none", color: THEME.muted, cursor: "pointer", width: 30, height: 30, borderRadius: 8, display: "grid", placeItems: "center", padding: 0 }}><X size={17} /></button>
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <span style={{ width: 40, height: 40, borderRadius: 11, flexShrink: 0, display: "grid", placeItems: "center", background: qItem.dir === "in" ? THEME.greenBg : THEME.roseBg, color: qItem.dir === "in" ? THEME.greenText : THEME.roseText }}>
-                  {qItem.dir === "in" ? <ArrowDownLeft size={20} /> : <ArrowUpRight size={20} />}
-                </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 22, fontWeight: 700, fontFamily: THEME.fontNum, color: qItem.dir === "in" ? THEME.greenText : THEME.roseText }}>{qItem.dir === "in" ? "+" : "−"}{sum(qItem.amount)} so'm</div>
-                  <div style={{ fontSize: 13, color: THEME.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{titleOf(qItem)} · {dayTitle(dayKey(qItem.at)).toLowerCase()} {hm(qItem.at)}{qItem.card ? ` · ••${qItem.card}` : ""}</div>
-                </div>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0,1fr))", gap: 8, marginTop: 14 }}>
-                {qItem.dir === "in"
-                  ? <>
-                      <Button onClick={() => { setSel(qItem); setMode("order"); }} data-testid="q-link" style={{ justifyContent: "center", display: "inline-flex", alignItems: "center", gap: 6 }}><Link2 size={15} />Buyurtmaga bog'lash</Button>
-                      <Button variant="ghost" onClick={() => { setSel(qItem); setMode("new"); }} data-testid="q-new" style={{ justifyContent: "center", display: "inline-flex", alignItems: "center", gap: 6 }}><Package size={15} />Yangi buyurtma</Button>
-                    </>
-                  : <Button onClick={() => { setSel(qItem); setMode("expense"); }} data-testid="q-expense" style={{ justifyContent: "center", gridColumn: isMobile ? undefined : "span 2" }}>Rasxodga yozish</Button>}
-                <Button variant="ghost" onClick={() => mark(qItem, { personal: true }).catch((e) => setErr(e.message))} data-testid="q-personal" style={{ justifyContent: "center", display: "inline-flex", alignItems: "center", gap: 6 }}><User size={15} />Shaxsiy</Button>
-              </div>
-            </div>
-          )}
-
+          {narrow && inbox}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {FILTERS.map(([k, l]) => <Chip key={k} active={filter === k} onClick={() => setFilter(k)}>{l}{k === "open" && openCount ? ` · ${openCount}` : ""}</Chip>)}
           </div>
@@ -297,7 +337,15 @@ export function CardView({ currentUser, settings, orders, categories, employees,
           <div style={{ display: "flex", gap: 8 }}>
             <Button variant="ghost" onClick={exportExcel} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Download size={15} /> Excel</Button>
           </div>
-        </>
+        </div>
+        {!narrow && <div style={{ position: "sticky", top: 12, display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>{inbox}</div>}
+        </div>
+      )}
+      {undo && (
+        <div data-testid="undo-toast" role="status" style={{ position: "fixed", left: "50%", bottom: isMobile ? 86 : 24, transform: "translateX(-50%)", zIndex: 60, background: THEME.text, color: THEME.card, borderRadius: 12, padding: "10px 14px", display: "flex", alignItems: "center", gap: 14, fontSize: 13.5, fontWeight: 600, boxShadow: "0 10px 30px rgba(0,0,0,.3)", maxWidth: "calc(100vw - 32px)" }}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{undo.label}</span>
+          <button type="button" onClick={runUndo} data-testid="undo-btn" style={{ border: 0, background: "none", color: THEME.blue, fontFamily: "inherit", fontWeight: 700, fontSize: 13.5, cursor: "pointer", textDecoration: "underline", whiteSpace: "nowrap" }}>Bekor qilish</button>
+        </div>
       )}
 
       {linking && (

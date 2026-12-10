@@ -530,6 +530,11 @@ function AppInner() {
     persistTx(next);
     showToast(isEdit ? "O‘zgartirildi" : "Qo‘shildi");
   }
+  // 169: Karta — «Bekor qilish» bir nechta rasxodni bitta yozishda chiqindiga o'tkazadi
+  function deleteTransactionIds(ids) {
+    const set = new Set(ids);
+    persistTx(transactions.map((t) => (set.has(t.id) ? { ...t, deletedAt: new Date().toISOString(), deletedBy: currentUser.name } : t)));
+  }
   function deleteTransaction(tx) {
     const next = transactions.map((t) => (t.id === tx.id ? { ...t, deletedAt: new Date().toISOString(), deletedBy: currentUser.name } : t));
     persistTx(next);
@@ -1398,7 +1403,8 @@ function AppInner() {
             {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} />}
             {view === "card" && isAdmin && (
               <CardView currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
-                onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment} />
+                onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}
+                transactions={activeTransactions} onDeleteTxIds={deleteTransactionIds} onDeletePayment={deletePayment} />
             )}
             {view === "categories" && (
               <CategoriesView

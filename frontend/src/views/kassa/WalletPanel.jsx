@@ -22,9 +22,9 @@ const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(Math.rou
 const addMonth = (m, d) => { const [y, mo] = m.split("-").map(Number); const x = new Date(y, mo - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; };
 const prevDay = (d) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); };
 const dayLabel = (d) => { const t = todayStr(); if (d === t) return "Bugun"; if (d === prevDay(t)) return "Kecha"; const [, m, dd] = d.split("-").map(Number); return `${dd}-${MONTHS[m - 1].toLowerCase()}`; };
-const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap" });
+const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" });
 
-export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome }) {
+export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, children }) {
   const [wLine, setWLine] = useState(lines[0]);
   useEffect(() => { if (!lines.includes(wLine)) setWLine(lines[0]); }, [lines.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const [w, setW] = useState("naqd");
@@ -79,8 +79,55 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
   const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
   while (cells.length % 7) cells.push(null);
 
+  // 170: «Bugungi naqd» — ertalabki qoldiq, bugungi yozuvlar (bot / ilova, kim), kutilgan summa va sanash
+  const todayEl = tday ? (() => {
+    const open = tday.rep.rows[wLine].naqd.open;
+    const tl = tday.moves.filter((m) => (m.line === wLine && m.type === "naqd") || (m.kind === "transfer" && m.toLine === wLine && m.toType === "naqd"))
+      .map((m) => ({ ...m, delta: m.kind === "in" ? m.amount : m.kind === "out" ? -m.amount : m.line === wLine && m.type === "naqd" ? -m.amount : m.amount }));
+    const exp = open + tl.reduce((s2, m) => s2 + m.delta, 0);
+    const tm = (iso) => { if (!iso) return ""; const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    return (
+      <Card data-testid="today-cash" style={{ padding: 0, overflow: "hidden", border: `1.5px solid ${THEME.blue}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: `1px solid ${THEME.border}` }}>
+          <Wallet size={15} /><b style={{ fontSize: 14 }}>Bugungi naqd · {SHORT[wLine] || LINE_META[wLine].name}</b>
+          <span style={{ marginLeft: "auto", fontSize: 12, color: THEME.muted }}>{dayLabel(today)}</span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, padding: "12px 14px" }}>
+          <div><div style={{ fontSize: 12, color: THEME.muted }}>Ertalab</div><b style={{ fontVariantNumeric: "tabular-nums" }}>{sgn(open)}</b></div>
+          <div><div style={{ fontSize: 12, color: THEME.muted }}>Kassada bo'lishi kerak</div><b data-testid="today-expected" style={{ fontSize: 18, fontVariantNumeric: "tabular-nums" }}>{sgn(exp)}</b></div>
+        </div>
+        {tl.length === 0 && <div style={{ padding: "10px 14px", borderTop: `1px solid ${THEME.border}`, fontSize: 13, color: THEME.muted }}>Bugun naqd harakat yo'q</div>}
+        <div style={{ maxHeight: wide ? 360 : "none", overflowY: "auto" }} className="uvix-scroll">
+          {tl.map((m, i) => (
+            <div key={i} data-today-move style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}` }}>
+              <span style={{ fontSize: 12, color: THEME.muted, width: 38, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{tm(m.at)}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.title || "O'tkazma"}</div>
+                <div style={{ fontSize: 11.5, color: THEME.muted, display: "flex", gap: 6, alignItems: "center" }}>
+                  <span data-via={m.via} style={{ fontSize: 10.5, fontWeight: 700, padding: "0 6px", borderRadius: 5, background: m.via === "bot" ? THEME.blueBg : THEME.chip, color: m.via === "bot" ? THEME.blueText : THEME.muted }}>{m.via || "ilova"}</span>{m.who}
+                </div>
+              </span>
+              <b style={{ color: m.delta > 0 ? THEME.greenText : THEME.rose, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{signed(m.delta)}</b>
+            </div>
+          ))}
+        </div>
+        <div style={{ padding: "12px 14px", borderTop: `1px solid ${THEME.border}`, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div data-testid="today-status" style={{ fontSize: 12.5, color: cnt ? (cnt.diff ? THEME.amber : THEME.greenText) : THEME.amber }}>
+            {cnt ? `✓ Sanaldi: ${fmt(cnt.counted)}${cnt.diff ? ` · farq ${signed(cnt.diff)}` : " · mos"} · ${cnt.createdBy || ""}${cnt.via === "bot" ? " (bot)" : ""}` : "🌙 Bugun hali sanalmagan — kechqurun bot ham so'raydi"}
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            {canCount && <Button onClick={() => onCount(wLine)} data-testid="today-count" style={{ flex: 1, justifyContent: "center" }}><Calculator size={14} /> Sanash</Button>}
+            <Button variant="ghost" onClick={() => { setW("naqd"); setAddOpen(true); }} data-testid="today-add"><Plus size={14} /> Kirim / chiqim</Button>
+          </div>
+          <div style={{ fontSize: 11.5, color: THEME.muted, lineHeight: 1.5 }}>Botga ham yozsa bo'ladi: <b style={{ color: THEME.text }}>+1 200 000 Aziz</b> yoki <b style={{ color: THEME.text }}>−45 000 taksi</b></div>
+        </div>
+      </Card>
+    );
+  })() : null;
+
   return (
-    <div data-testid="wallet-panel" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div data-testid="wallet-panel" style={wide ? { display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(310px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
       {lines.length > 1 && (
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 12.5, color: THEME.muted }}>Naqd · Karta · Bank — kompaniya puli bitta joyda</span>
@@ -90,14 +137,14 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         </div>
       )}
 
-      <div data-testid="cash-count" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
+      <div data-testid="cash-count" style={{ display: "grid", gridTemplateColumns: wide ? "repeat(3, minmax(0, 1fr))" : "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
         {WALLETS.map(([t, label, I]) => {
           const on = w === t;
           return (
             <button key={t} type="button" onClick={() => setW(t)} data-wallet={t} data-cash-line={t === "naqd" ? wLine : undefined} aria-pressed={on}
               style={{ textAlign: "left", fontFamily: "inherit", color: THEME.text, cursor: "pointer", background: THEME.card, border: `1px solid ${on ? THEME.blue : THEME.border}`, boxShadow: on ? `0 0 0 1px ${THEME.blue}` : THEME.shadowSm, borderRadius: 16, padding: "12px 14px", minWidth: 0 }}>
               <div style={{ fontSize: 12.5, color: THEME.muted, display: "flex", alignItems: "center", gap: 6 }}><I size={13} /> {label}{t === "karta" && wLine === CARD_LINE && cardItems?.length ? ` ••${cardItems.find((x) => x.card)?.card || ""}` : ""}</div>
-              <div data-wallet-bal style={{ fontSize: 20, fontWeight: 700, fontVariantNumeric: "tabular-nums", margin: "3px 0 6px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: kassa[wLine][t].bal < 0 ? THEME.rose : THEME.text }}>{money(kassa[wLine][t].bal)}</div>
+              <div data-wallet-bal style={{ fontSize: wide ? 18 : 20, fontWeight: 700, fontVariantNumeric: "tabular-nums", margin: "3px 0 6px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: kassa[wLine][t].bal < 0 ? THEME.rose : THEME.text }}>{wide ? sgn(kassa[wLine][t].bal) : money(kassa[wLine][t].bal)}</div>
               {status(wLine, t)}
             </button>
           );
@@ -109,6 +156,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         {canTransfer && <Button variant="ghost" onClick={onTransfer} data-testid="wallet-transfer"><ArrowRightLeft size={14} /> O'tkazma</Button>}
         <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> Kirim / chiqim</Button>
       </div>
+      {!wide && todayEl}
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <button type="button" onClick={() => setMonth(addMonth(month, -1))} aria-label="Oldingi oy" data-testid="w-prev" style={navBtn()}><ChevronLeft size={16} /></button>
@@ -121,11 +169,11 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
       </div>
 
       <Card data-testid="w-balance" style={{ padding: 0, overflow: "hidden" }}>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(140px, 1fr))` }}>
-          {[["O'tgan oydan", sgn(r.open), THEME.text, "open"], ["+ Kirim", r.in ? "+" + fmt(r.in) : "0", r.in ? THEME.greenText : THEME.text, "in"], ["− Chiqim", r.out ? "−" + fmt(r.out) : "0", r.out ? THEME.rose : THEME.text, "out"], ...(tr ? [["± O'tkazma", signed(tr), tr > 0 ? THEME.greenText : THEME.rose, "tr"]] : []), ["= Qoldiq", money(r.close), r.close < 0 ? THEME.rose : THEME.text, "close"]].map(([l, v, c, k], i) => (
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(${wide ? 105 : 140}px, 1fr))` }}>
+          {[["O'tgan oydan", sgn(r.open), THEME.text, "open"], ["+ Kirim", r.in ? "+" + fmt(r.in) : "0", r.in ? THEME.greenText : THEME.text, "in"], ["− Chiqim", r.out ? "−" + fmt(r.out) : "0", r.out ? THEME.rose : THEME.text, "out"], ...(tr ? [["± O'tkazma", signed(tr), tr > 0 ? THEME.greenText : THEME.rose, "tr"]] : []), ["= Qoldiq", wide ? sgn(r.close) : money(r.close), r.close < 0 ? THEME.rose : THEME.text, "close"]].map(([l, v, c, k], i) => (
             <div key={k} data-w={k} style={{ padding: "11px 14px", borderLeft: i ? `1px solid ${THEME.border}` : 0, minWidth: 0 }}>
               <div style={{ fontSize: 11.5, color: THEME.muted }}>{l}</div>
-              <div style={{ fontSize: 17, fontWeight: 700, color: c, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div>
+              <div style={{ fontSize: wide ? 15.5 : 17, fontWeight: 700, color: c, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div>
             </div>
           ))}
         </div>
@@ -177,6 +225,9 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         ))}
       </Card>
 
+      {children}
+    </div>
+      {wide && <div style={{ position: "sticky", top: 12, minWidth: 0 }}>{todayEl}</div>}
       {addOpen && <AddModal line={wLine} wallet={w} canIncome={canTransfer} onClose={() => setAddOpen(false)}
         onExpense={() => { setAddOpen(false); onExpense({ paymentType: w, line: wLine }); }}
         onIncome={async (rec) => { await onIncome(rec); setAddOpen(false); }} />}

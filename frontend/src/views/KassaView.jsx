@@ -2,7 +2,7 @@
 // Rahbar hammasini ko'radi va o'tkazma qiladi; katta menejer (kassa huquqi bilan) — faqat o'z yo'nalishi kassasini.
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ArrowRightLeft, FileSpreadsheet, FileText, List, Send, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle } from "../components/ui.jsx";
+import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
 import { fetchCashDay, saveCashCount } from "../storage.js";
@@ -75,6 +75,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const wRange = useMemo(() => ({ from: `${wMonth}-01`, to: monthEnd(wMonth) }), [wMonth]);
   const wRep = useMemo(() => kassaReport(orders, transactions, active, wRange), [orders, transactions, active, wRange]);
   const wMoves = useMemo(() => kassaMoves(orders, transactions, active, wRange), [orders, transactions, active, wRange]);
+  const tDay = todayStr();
+  const todayData = useMemo(() => ({ rep: kassaReport(orders, transactions, active, { from: tDay, to: tDay }), moves: kassaMoves(orders, transactions, active, { from: tDay, to: tDay }) }), [orders, transactions, active, tDay]);
+  const narrowK = useIsMobile(1099);
   const pnlMonths = useMemo(() => {
     if (per.mode === "month") return [per.month];
     const all = [...orders.flatMap((o) => (o.payments || []).map((p) => p.date)), ...transactions.map((t) => t.date)].filter(Boolean).sort();
@@ -184,7 +187,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           isAdmin={isAdmin} canCount={isAdmin || currentUser?.role === "manager"} canTransfer={canTransfer}
           onCount={setCounting} onTransfer={() => setForm(true)}
           onExpense={(prefill) => onQuickExpense?.(prefill)}
-          onIncome={async (rec) => { await save([{ ...rec, createdBy: currentUser?.name || "" }, ...(transfers || [])]); showToast?.(`Kirim yozildi: ${money(rec.amount)}`); }} />
+          onIncome={async (rec) => { await save([{ ...rec, createdBy: currentUser?.name || "" }, ...(transfers || [])]); showToast?.(`Kirim yozildi: ${money(rec.amount)}`); }}
+          today={todayData} wide={!narrowK}>
         <div style={{ fontWeight: 700, fontSize: 14, marginTop: 8 }}>Barcha kassalar</div>
         <div data-testid="kassa-total" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
           {[[`${periodLabel} boshida`, sgn(tot.open), THEME.text], ["Kirim", "+" + fmt(tot.in), THEME.greenText], ["Chiqim", "−" + fmt(tot.out), THEME.rose], [per.mode === "all" ? "Hozir" : `${periodLabel} oxirida`, sgn(tot.close), tot.close < 0 ? THEME.rose : THEME.text]].map(([l, v, c], i) => (
@@ -207,6 +211,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
             </div>
           ))}
         </Card>
+        </WalletPanel>
       </>}
 
       {cur === "pnl" && canPnl && (

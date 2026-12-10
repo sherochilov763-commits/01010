@@ -819,6 +819,10 @@ async function cardReq(path, opts = {}) {
 export const fetchCardTx = () => cardReq("");
 export const syncCardTx = () => cardReq("/sync", { method: "POST" });
 export const markCardTx = (id, patch) => cardReq(`/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }).then((d) => d.item);
+// 169: ommaviy belgilash va avto-qoidalar
+export const bulkMarkCardTx = (items) => cardReq("/bulk", { method: "POST", body: JSON.stringify({ items }) }).then((d) => d.items || []);
+export const saveCardRule = (rule) => cardReq("/rules", { method: "POST", body: JSON.stringify(rule) });
+export const deleteCardRule = (id) => cardReq(`/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
 // Karta uchun alohida shaxsiy Telegram akkaunt (faqat CardXabar o'qiladi)
 export const fetchCardAccount = () => cardReq("/account");
 export const disconnectCardAccount = () => cardReq("/account/disconnect", { method: "POST" });
