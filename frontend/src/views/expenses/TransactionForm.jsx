@@ -23,7 +23,7 @@ export function TransactionForm({ initial, preset, currentUser, categories, orde
   // Umumiy rasxod qaysi yo'nalish kassasidan to'langan (kassa qoldig'i uchun; foyda — ulush bo'yicha)
   const [paidFrom, setPaidFrom] = useState(initial?.paidFrom === "UVONYX" ? "UVONYX" : "UVIXPRINT");
   // Xodim — har doim o'z yo'nalishi (umumiy rasxodni faqat rahbar kiritadi); rahbar — tanlaydi
-  const [txLineSel, setTxLineSel] = useState(curLine.line !== "all" ? curLine.line : initial?.line || (!initial && ["UVIXPRINT", "UVONYX", "common"].includes(rules.categoryLines[category]) ? rules.categoryLines[category] : "common"));
+  const [txLineSel, setTxLineSel] = useState(curLine.line !== "all" ? curLine.line : initial?.line || preset?.line || (!initial && ["UVIXPRINT", "UVONYX", "common"].includes(rules.categoryLines[category]) ? rules.categoryLines[category] : "common"));
   const lineOptions = [...new Set([...(curLine.line === "all" ? ["UVIXPRINT", "UVONYX"] : [curLine.line]), ...(initial?.line && initial.line !== "common" ? [initial.line] : []), "common"])];
   const [error, setError] = useState("");
   const [newCatOpen, setNewCatOpen] = useState(false);

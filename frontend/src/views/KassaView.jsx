@@ -1,16 +1,17 @@
 // KassaView.jsx — yo'nalishlar bo'yicha alohida kassalar (UVIXPRINT / UVONYX × naqd / karta / bank) va ichki o'tkazma.
 // Rahbar hammasini ko'radi va o'tkazma qiladi; katta menejer (kassa huquqi bilan) — faqat o'z yo'nalishi kassasini.
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, ArrowRightLeft, Calculator, CheckCircle2, FileSpreadsheet, FileText, List, Send, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, FileSpreadsheet, FileText, List, Send, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
 import { fetchCashDay, saveCashCount } from "../storage.js";
+import { WalletPanel } from "./kassa/WalletPanel.jsx";
 import { LineHeader } from "../components/LineSelector.jsx";
 import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
 import { monthsBetween } from "../lib/pnl.js";
 import { LINE_META, LINES, lineColor, useLine } from "../lib/lines.js";
-import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport, lastCount } from "../lib/kassa.js";
+import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport } from "../lib/kassa.js";
 import { fmt, money, shortDateUz, todayStr, uid } from "../lib/format.js";
 import { THEME } from "../theme.js";
 import { usePerms } from "../lib/perms.jsx";
@@ -55,7 +56,7 @@ export function ExportButtons({ onExcel, onPdf, busy }) {
 
 // Menyu A varianti (eskiz 121): Operatsiyalar — «Harakatlar» ichida «Barcha operatsiyalar», Rasxod — «Chiqimlar» tabi.
 // section: "kassa" | "operations" | "expense" (App'dagi view); opsView/expenseView — tayyor bo'lim (huquq bo'lsa)
-export function KassaView({ orders, transactions, isAdmin, canCash, currentUser, showToast, section = "kassa", onSection, opsView = null, expenseView = null }) {
+export function KassaView({ orders, transactions, isAdmin, canCash, currentUser, showToast, section = "kassa", onSection, opsView = null, expenseView = null, onQuickExpense }) {
   const { line, split } = useLine();
   const transfers = useTransfers();
   const [form, setForm] = useState(false);
@@ -64,12 +65,16 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const [busy, setBusy] = useState("");
   const [moveKassa, setMoveKassa] = useState("");
   const [counting, setCounting] = useState("");
+  const [wMonth, setWMonth] = useState(firstOfMonth);
   const per = usePeriod("month");
   const active = useMemo(() => (transfers || []).filter((t) => !t.deletedAt), [transfers]);
   const k = useMemo(() => computeKassa(orders, transactions, active), [orders, transactions, active]);
   const rep = useMemo(() => kassaReport(orders, transactions, active, per.range), [orders, transactions, active, per.range.from, per.range.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const moves = useMemo(() => kassaMoves(orders, transactions, active, per.range), [orders, transactions, active, per.range.from, per.range.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const lines = line === "all" ? LINES : [line];
+  const wRange = useMemo(() => ({ from: `${wMonth}-01`, to: monthEnd(wMonth) }), [wMonth]);
+  const wRep = useMemo(() => kassaReport(orders, transactions, active, wRange), [orders, transactions, active, wRange]);
+  const wMoves = useMemo(() => kassaMoves(orders, transactions, active, wRange), [orders, transactions, active, wRange]);
   const pnlMonths = useMemo(() => {
     if (per.mode === "month") return [per.month];
     const all = [...orders.flatMap((o) => (o.payments || []).map((p) => p.date)), ...transactions.map((t) => t.date)].filter(Boolean).sort();
@@ -175,7 +180,12 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       {cur === "exp" && expenseView}
 
       {cur === "bal" && <>
-        <CashCountStrip lines={lines} kassa={k} transfers={active} canCount={isAdmin || currentUser?.role === "manager"} onCount={setCounting} />
+        <WalletPanel lines={lines} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
+          isAdmin={isAdmin} canCount={isAdmin || currentUser?.role === "manager"} canTransfer={canTransfer}
+          onCount={setCounting} onTransfer={() => setForm(true)}
+          onExpense={(prefill) => onQuickExpense?.(prefill)}
+          onIncome={async (rec) => { await save([{ ...rec, createdBy: currentUser?.name || "" }, ...(transfers || [])]); showToast?.(`Kirim yozildi: ${money(rec.amount)}`); }} />
+        <div style={{ fontWeight: 700, fontSize: 14, marginTop: 8 }}>Barcha kassalar</div>
         <div data-testid="kassa-total" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
           {[[`${periodLabel} boshida`, sgn(tot.open), THEME.text], ["Kirim", "+" + fmt(tot.in), THEME.greenText], ["Chiqim", "−" + fmt(tot.out), THEME.rose], [per.mode === "all" ? "Hozir" : `${periodLabel} oxirida`, sgn(tot.close), tot.close < 0 ? THEME.rose : THEME.text]].map(([l, v, c], i) => (
             <Card key={l} style={{ padding: "12px 14px", border: i === 3 ? `1.5px solid ${THEME.text}` : undefined }}><div style={{ fontSize: 12, color: THEME.muted }}>{l}</div><div data-kpi={i} style={{ fontSize: 20, fontWeight: 700, color: c, fontVariantNumeric: "tabular-nums" }}>{v}</div></Card>
@@ -242,29 +252,6 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   );
 }
 
-// Naqd sanash (166): har yo'nalish naqd kassasi — bugun sanalganmi, «Sanash» (bot ham har kuni so'raydi)
-function CashCountStrip({ lines, kassa, transfers, canCount, onCount }) {
-  const date = todayStr();
-  return (
-    <div data-testid="cash-count" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
-      {lines.map((l) => {
-        const c = lastCount(transfers, l, date);
-        return (
-          <Card key={l} data-cash-line={l} style={{ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 12, color: THEME.muted, display: "flex", alignItems: "center", gap: 6 }}><Wallet size={13} /> {LINE_META[l].name} · Naqd</div>
-              <div style={{ fontSize: 19, fontWeight: 700, fontVariantNumeric: "tabular-nums", margin: "2px 0 4px" }}>{money(kassa[l].naqd.bal)}</div>
-              <span data-counted={c ? "1" : "0"} style={{ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: c ? THEME.greenBg : THEME.amberBg || THEME.chip, color: c ? THEME.greenText : THEME.amber || THEME.muted }}>
-                {c ? <><CheckCircle2 size={12} /> bugun sanalgan{c.diff ? ` · farq ${signed(c.diff)}` : ""}</> : "bugun sanalmagan"}
-              </span>
-            </div>
-            {canCount && <Button variant={c ? "ghost" : undefined} onClick={() => onCount(l)} data-testid={`cash-count-${l}`}><Calculator size={14} /> Sanash</Button>}
-          </Card>
-        );
-      })}
-    </div>
-  );
-}
 function CountModal({ line, onClose, onSaved }) {
   const [d, setD] = useState(null);
   const [val, setVal] = useState("");

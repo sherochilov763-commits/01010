@@ -1323,6 +1323,7 @@ function AppInner() {
             {navView === "kassa" && (isAdmin || C("kassa.view")) ? (
               <KassaView orders={activeOrders} transactions={activeTransactions} isAdmin={isAdmin} canCash={C("kassa.view")} currentUser={currentUser} showToast={showToast}
                 section={view} onSection={goView}
+                onQuickExpense={(prefill) => { goView("expense"); setQuickAdd({ kind: "expense", n: Date.now(), prefill }); }}
                 opsView={navCfg.can("operations") ? (
                   <OperationsView
                     orders={lOrders}
