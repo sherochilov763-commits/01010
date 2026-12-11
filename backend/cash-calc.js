@@ -7,6 +7,17 @@ const PAY_TYPES = ["naqd", "karta", "bank"];
 const COMMON = "common";
 const payType = (v) => (v === "perechisleniye" ? "bank" : PAY_TYPES.includes(v) ? v : "naqd");
 const blank = () => ({ in: 0, out: 0, tin: 0, tout: 0, bal: 0 });
+
+// 174: Pul — haqiqat manbai. To'lov kassaga faqat fakt bilan (p.fact: karta xabari / sanalgan naqd / bank / rahbar tasdig'i) kiradi;
+// CRM'ga yozilgan, fakti yo'q to'lov — «kutilmoqda» (buyurtmada ko'rinadi, kassada yo'q).
+// Boshlang'ich qoldiq — uvix:transfers ichida kind "opening" ({ date, to: { line, type }, amount }); eng oxirgi sanadagilari amal qiladi,
+// undan oldingi barcha yozuvlar kassaga ta'sir qilmaydi (qoldiq ichida).
+const isFactPay = (p) => !!p && !p.deletedAt && !!p.fact;
+function pulStart(transfers) {
+  let s = "";
+  for (const r of transfers || []) if (r && !r.deletedAt && r.kind === "opening" && String(r.date || "") > s) s = String(r.date);
+  return s;
+}
 const lineOfOrder = (o) => (o?.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
 function txLine(t, byId) {
   if (t?.line === COMMON || LINES.includes(t?.line)) return t.line;
@@ -19,14 +30,16 @@ function computeKassa(orders, txs, transfers, { from, to } = {}) {
   const k = {};
   for (const l of LINES) { k[l] = {}; for (const t of PAY_TYPES) k[l][t] = blank(); }
   const ok = (d) => (!to || String(d || "") <= to) && (!from || String(d || "") >= from);
+  const start = pulStart(transfers);
+  const okS = (d) => !start || String(d || "") >= start;
   const byId = new Map((orders || []).filter(Boolean).map((o) => [o.id, lineOfOrder(o)]));
   for (const o of orders || []) {
     if (!o || o.deletedAt) continue;
     const l = lineOfOrder(o);
-    for (const p of o.payments || []) if (p && !p.deletedAt && ok(p.date)) k[l][payType(p.paymentType)].in += Number(p.amount) || 0;
+    for (const p of o.payments || []) if (isFactPay(p) && ok(p.date) && okS(p.date)) k[l][payType(p.paymentType)].in += Number(p.amount) || 0;
   }
   for (const t of txs || []) {
-    if (!t || t.deletedAt || !ok(t.date)) continue;
+    if (!t || t.deletedAt || !ok(t.date) || !okS(t.date)) continue;
     // 171: pul qaysi kassadan chiqqani (paidFrom) — har doim ustun; bo'lmasa yo'nalish kassasi, umumiy — UVIX
     let l = LINES.includes(t.paidFrom) ? t.paidFrom : txLine(t, byId);
     if (l === COMMON) l = "UVIXPRINT";
@@ -34,6 +47,8 @@ function computeKassa(orders, txs, transfers, { from, to } = {}) {
   }
   for (const r of transfers || []) {
     if (!r || r.deletedAt || !ok(r.date)) continue;
+    if (r.kind === "opening") { if (r.date === start && LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].in += Number(r.amount) || 0; continue; }
+    if (!okS(r.date)) continue;
     if (r.kind === "income") { if (LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].in += Number(r.amount) || 0; continue; }
     if (r.kind === "count") {
       const d = Number(r.diff) || 0;
@@ -59,7 +74,33 @@ function cashDay(orders, txs, transfers, line, date, type = "naqd") {
   const day = computeKassa(orders, txs, noCountToday, { from: date, to: date })[line][type];
   const counts = (transfers || []).filter(isCount).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const diffs = counts.reduce((s, r) => s + (Number(r.diff) || 0), 0);
-  return { open, in: day.in, out: day.out, tr: day.tin - day.tout, diffs, expected: open + day.in - day.out + day.tin - day.tout + diffs, count: counts[counts.length - 1] || null };
+  return { open, in: day.in, out: day.out, tr: day.tin - day.tout, diffs, expected: open + day.in - day.out + day.tin - day.tout + diffs, count: counts[counts.length - 1] || null,
+    pending: pendingPays(orders, transfers, { line, type, to: date }) };
+}
+// 174: fakti yo'q (CRM'ga yozilgan) to'lovlar — shu kassa turi, boshlang'ich sanadan shu kungacha. Naqd sanashda «kassada bormi?» deb so'raladi.
+function pendingPays(orders, transfers, { line, type, to } = {}) {
+  const start = pulStart(transfers);
+  const out = [];
+  for (const o of orders || []) {
+    if (!o || o.deletedAt || (line && lineOfOrder(o) !== line)) continue;
+    for (const p of o.payments || []) {
+      if (!p || p.deletedAt || p.fact || (type && payType(p.paymentType) !== type)) continue;
+      const d = String(p.date || "");
+      if ((to && d > to) || (start && d < start)) continue;
+      out.push({ orderId: o.id, paymentId: p.id, orderNumber: o.orderNumber || "", customer: o.customer || "", amount: Number(p.amount) || 0, date: d, who: p.createdBy || "", type: payType(p.paymentType) });
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+// Buyurtmalar ro'yxatida to'lovlarga fakt belgisini qo'yish (o'zgarmaydigan nusxa qaytaradi)
+function confirmPays(orders, ids, fact) {
+  const set = new Set(ids || []);
+  let n = 0;
+  const next = (orders || []).map((o) => {
+    if (!o || !(o.payments || []).some((p) => p && set.has(p.id) && !p.fact)) return o;
+    return { ...o, payments: o.payments.map((p) => (p && set.has(p.id) && !p.fact ? (n++, { ...p, fact: { ...fact } }) : p)) };
+  });
+  return { orders: next, n };
 }
 
-module.exports = { LINES, PAY_TYPES, computeKassa, cashDay, prevDay, lineOfOrder };
+module.exports = { LINES, PAY_TYPES, computeKassa, cashDay, prevDay, lineOfOrder, pulStart, isFactPay, pendingPays, confirmPays, payType };

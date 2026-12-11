@@ -24,7 +24,7 @@ const prevDay = (d) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDat
 const dayLabel = (d) => { const t = todayStr(); if (d === t) return "Bugun"; if (d === prevDay(t)) return "Kecha"; const [, m, dd] = d.split("-").map(Number); return `${dd}-${MONTHS[m - 1].toLowerCase()}`; };
 const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" });
 
-export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, children }) {
+export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, children }) {
   // 171: «Pul» → Hamyonlar: hamyon tepadagi qatordan tanlanadi (fixed = { line, type }), bu yerda tanlov yo'q
   const [wLineSel, setWLine] = useState(lines[0]);
   const wLine = fixed?.line || wLineSel;
@@ -232,7 +232,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
       {children}
     </div>
       {wide && <div style={{ position: "sticky", top: 12, minWidth: 0 }}>{(!fixed || w === "naqd") ? todayEl : null}</div>}
-      {addOpen && <AddModal line={wLine} wallet={w} canIncome={canTransfer} onClose={() => setAddOpen(false)}
+      {addOpen && <AddModal line={wLine} wallet={w} canIncome={canTransfer} orders={orders} onPayOrder={onPayOrder ? async (x) => { await onPayOrder({ ...x, line: wLine, type: w }); setAddOpen(false); } : null} onClose={() => setAddOpen(false)}
         onExpense={() => { setAddOpen(false); onExpense({ paymentType: w, line: wLine }); }}
         onIncome={async (rec) => { await onIncome(rec); setAddOpen(false); }} />}
     </div>
@@ -241,8 +241,10 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
 const navBtn = () => ({ width: 32, height: 32, borderRadius: 9, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, display: "grid", placeItems: "center", cursor: "pointer" });
 
 // «+ Kirim / chiqim»: chiqim — rasxod formasi (shu hamyon bilan); kirim — buyurtmasiz kirim («Boshqa kirim»)
-function AddModal({ line, wallet, canIncome, onClose, onExpense, onIncome }) {
+function AddModal({ line, wallet, canIncome, orders = [], onPayOrder, onClose, onExpense, onIncome }) {
   const [mode, setMode] = useState("out");
+  const [orderId, setOrderId] = useState(""); // 174: buyurtma to'lovi — Pul'dan (fakt)
+  const lineOrders = (orders || []).filter((o) => !o.deletedAt && (o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT") === line).slice(0, 300);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -260,13 +262,16 @@ function AddModal({ line, wallet, canIncome, onClose, onExpense, onIncome }) {
           <div style={{ fontSize: 13, color: THEME.muted, lineHeight: 1.5 }}>Rasxod formasi ochiladi — to'lov turi va yo'nalish ({label}) tayyor turadi.</div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}><Button variant="ghost" onClick={onClose}>Bekor qilish</Button><Button onClick={onExpense} data-testid="wallet-add-expense">Rasxod formasini ochish</Button></div>
         </> : <>
-          <div style={{ fontSize: 12.5, color: THEME.muted, lineHeight: 1.5 }}>Buyurtma to'lovini buyurtmaning o'zidan kiriting. Bu yerda — buyurtmasiz kirim («Boshqa kirim»).</div>
+          <div style={{ fontSize: 12.5, color: THEME.muted, lineHeight: 1.5 }}>{onPayOrder ? "Buyurtma to'lovi — buyurtmani tanlang (fakt bo'lib yoziladi). Buyurtmasiz bo'lsa — «Boshqa kirim»." : "Buyurtma to'lovini buyurtmaning o'zidan kiriting. Bu yerda — buyurtmasiz kirim («Boshqa kirim»)."}</div>
+          {canIncome && onPayOrder && <Field label="Buyurtma"><select value={orderId} onChange={(e) => setOrderId(e.target.value)} style={getInputStyle()} data-testid="wallet-income-order">
+            <option value="">— Boshqa kirim (buyurtmasiz)</option>{lineOrders.map((o) => <option key={o.id} value={o.id}>{o.orderNumber} · {o.customer}</option>)}
+          </select></Field>}
           {canIncome ? <>
             <Field label="Summa"><input autoFocus value={amount} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setAmount(x ? fmt(Number(x)) : ""); }} inputMode="numeric" style={{ ...getInputStyle(), fontSize: 17, fontWeight: 700, textAlign: "right" }} data-testid="wallet-income-amount" /></Field>
             <Field label="Izoh"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="masalan: qaytarilgan avans" style={getInputStyle()} data-testid="wallet-income-note" /></Field>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button variant="ghost" onClick={onClose}>Bekor qilish</Button>
-              <Button disabled={!n || busy} data-testid="wallet-income-save" onClick={async () => { setBusy(true); try { await onIncome({ id: uid(), kind: "income", date: todayStr(), to: { line, type: wallet }, amount: n, note: note.trim() || "Boshqa kirim", via: "app", createdAt: new Date().toISOString() }); } finally { setBusy(false); } }}>Saqlash</Button>
+              <Button disabled={!n || busy} data-testid="wallet-income-save" onClick={async () => { setBusy(true); try { const o = orderId && lineOrders.find((x) => x.id === orderId); if (o) { await onPayOrder({ order: o, amount: n, note: note.trim() }); return; } await onIncome({ id: uid(), kind: "income", date: todayStr(), to: { line, type: wallet }, amount: n, note: note.trim() || "Boshqa kirim", via: "app", createdAt: new Date().toISOString() }); } finally { setBusy(false); } }}>Saqlash</Button>
             </div>
           </> : <div style={{ fontSize: 13, color: THEME.amber }}>Buyurtmasiz kirimni rahbar yoki «O'tkazma» huquqi borlar kiritadi.</div>}
         </>}

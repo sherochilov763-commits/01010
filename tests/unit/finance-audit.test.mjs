@@ -47,7 +47,7 @@ test("material: bog'langan Material rasxodidan (eskirgan materialSum emas)", () 
 });
 
 test("kassa hisoboti: boshlang'ich + kirim − chiqim ± o'tkazma = yakuniy", () => {
-  const orders = [order("D", "2026-09-01", 1e6, [{ date: "2026-09-02", amount: 400, paymentType: "naqd" }, { date: "2026-10-03", amount: 300, paymentType: "karta" }])];
+  const orders = [order("D", "2026-09-01", 1e6, [{ date: "2026-09-02", amount: 400, paymentType: "naqd", fact: { by: "cash" } }, { date: "2026-10-03", amount: 300, paymentType: "karta", fact: { by: "card" } }])];
   const txs = [{ date: "2026-10-04", amount: 100, paymentType: "naqd", line: "UVIXPRINT" }, { date: "2026-09-20", amount: 50, paymentType: "karta", line: "common" }];
   const transfers = [{ date: "2026-10-05", amount: 70, from: { line: "UVIXPRINT", type: "karta" }, to: { line: "UVONYX", type: "naqd" } }];
   const r = F.kassaReport(orders, txs, transfers, { from: "2026-10-01", to: "2026-10-31" });

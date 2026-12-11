@@ -11,7 +11,7 @@ async def main():
     adm = admin_token()
     lst = orders(adm)
     lst.append({"id": "bot1", "orderNumber": "UV-261031-077", "date": TODAY, "customer": "Jasur Bot", "subcategory": "UVIXPRINT", "title": "", "agreementUzs": 3000000, "smetaPending": True, "source": "bot",
-                "payments": [{"id": "pb1", "amount": 1000000, "date": TODAY, "paymentType": "naqd", "createdBy": "Administrator", "batchId": "b1", "comment": "Kassa boti", "createdAt": TODAY + "T06:20:00Z"}], "createdBy": "Administrator", "createdAt": TODAY + "T10:00:00Z", "prodStage": "design"})
+                "payments": [{"id": "pb1", "amount": 1000000, "date": TODAY, "paymentType": "naqd", "createdBy": "Administrator", "batchId": "b1", "comment": "Kassa boti", "createdAt": TODAY + "T06:20:00Z", "fact": {"by": "cash", "via": "bot"}}], "createdBy": "Administrator", "createdAt": TODAY + "T10:00:00Z", "prodStage": "design"})
     dbset("uvix:orders", lst)
     dbset("uvix:transactions", [])
     exp = api("/api/kassa/cash-day?line=UVIXPRINT", token=adm)

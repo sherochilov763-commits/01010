@@ -854,8 +854,8 @@ export async function fetchCashDay(line) {
   if (!res.ok) throw new Error(data.message || "Kassa hisobini olib bo'lmadi");
   return data;
 }
-export async function saveCashCount(line, counted, note) {
-  const res = await fetch(`${API_BASE}/kassa/count`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ line, counted, note }) });
+export async function saveCashCount(line, counted, note, confirm = []) {
+  const res = await fetch(`${API_BASE}/kassa/count`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ line, counted, note, confirm }) });
   if (res.status === 401) { clearToken(); throw new Error("unauthorized"); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Sanashni saqlab bo'lmadi");

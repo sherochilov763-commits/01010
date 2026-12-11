@@ -49,7 +49,7 @@ function setup({ orders = [], settings = {} } = {}) {
   });
   return { kv, read, msgs, last, btns, say, tap, call, cash, dm };
 }
-const ORDER = { id: "o1", orderNumber: "UV-261205-003", customer: "Aziz (Mebel Pro)", subcategory: "UVIXPRINT", date: "2026-12-05", agreementUzs: 2000000, payments: [{ id: "p", amount: 1200000, date: "2026-12-05", paymentType: "naqd" }], customerTelegram: "aziz_mebel" };
+const ORDER = { id: "o1", orderNumber: "UV-261205-003", customer: "Aziz (Mebel Pro)", subcategory: "UVIXPRINT", date: "2026-12-05", agreementUzs: 2000000, payments: [{ id: "p", amount: 1200000, date: "2026-12-05", paymentType: "naqd", fact: { by: "cash" } }], customerTelegram: "aziz_mebel" };
 
 test("matn tahlili: +/− summa, izoh, ming/mln", () => {
   assert.deepEqual(parseEntry("+1 200 000 UV-261209-002"), { in: true, amount: 1200000, note: "UV-261209-002" });
@@ -181,7 +181,7 @@ test("ilovadagi «Sanash»: /api/kassa/count — server kutilganni o'zi hisoblay
 
 test("server va brauzer kassa hisobi bir xil (o'tkazma, boshqa kirim, sanash farqi)", async () => {
   const { computeKassa } = await import(pathToFileURL(path.resolve(here, "../../frontend/src/lib/kassa.js")).href);
-  const orders = [ORDER, { id: "o2", subcategory: "UVONYX", payments: [{ amount: 700, date: "2026-12-08", paymentType: "karta" }] }];
+  const orders = [ORDER, { id: "o2", subcategory: "UVONYX", payments: [{ amount: 700, date: "2026-12-08", paymentType: "karta", fact: { by: "card" } }] }];
   const txs = [{ type: "chiqim", amount: 100, date: "2026-12-08", paymentType: "naqd", line: "common", paidFrom: "UVONYX" }, { type: "chiqim", amount: 50, date: "2026-12-09", relatedOrderId: "o1" }];
   const tr = [{ date: "2026-12-08", from: { line: "UVIXPRINT", type: "naqd" }, to: { line: "UVONYX", type: "bank" }, amount: 30 },
     { kind: "income", date: "2026-12-09", to: { line: "UVONYX", type: "naqd" }, amount: 300 },

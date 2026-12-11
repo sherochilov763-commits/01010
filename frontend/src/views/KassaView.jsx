@@ -5,7 +5,8 @@ import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CreditCard, Fi
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
-import { fetchCardTx, fetchCashDay, saveCashCount } from "../storage.js";
+import { bulkMarkCardTx, fetchCardTx, fetchCashDay, markCardTx, saveCashCount } from "../storage.js";
+import { SverkaView } from "./pul/SverkaView.jsx";
 import { QuickExpense } from "./pul/QuickExpense.jsx";
 import { AnalysisView } from "./pul/AnalysisView.jsx";
 import { CardsManager } from "./pul/CardsManager.jsx";
@@ -14,7 +15,7 @@ import { LineHeader } from "../components/LineSelector.jsx";
 import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
 import { monthsBetween } from "../lib/pnl.js";
 import { LINE_META, LINES, lineColor, useLine } from "../lib/lines.js";
-import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport } from "../lib/kassa.js";
+import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport, pulStart } from "../lib/kassa.js";
 import { fmt, localDateStr, money, shortDateUz, todayStr, uid } from "../lib/format.js";
 import { THEME } from "../theme.js";
 import { usePerms } from "../lib/perms.jsx";
@@ -62,7 +63,7 @@ export function ExportButtons({ onExcel, onPdf, busy }) {
 // 171: «Pul» — Hamyonlar · Kirimlar · Rasxodlar · Kartalar (+ Foyda va zarar, Harakatlar). Karta bo'limi shu yerga ko'chdi.
 // cardView(card, onData) — App beradi: CardView'ni bitta karta uchun (embedded) chizadi.
 export function KassaView({ orders, transactions, isAdmin, canCash, currentUser, showToast, section = "kassa", onSection, opsView = null, onQuickExpense,
-  cardView = null, categories = {}, employees = [], settings = null, onSaveTx, onUpdateTxs, onLinkCard }) {
+  cardView = null, categories = {}, employees = [], settings = null, onSaveTx, onUpdateTxs, onLinkCard, onConfirmPayments, onOrdersFromServer, onAddPayment, onDeletePayment }) {
   const { line, split } = useLine();
   const transfers = useTransfers();
   const [form, setForm] = useState(false);
@@ -72,6 +73,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const tab = tabRaw === "cards" && !isAdmin ? "bal" : tabRaw;
   // Kartalar (CardXabar) — hamyonlar qatori, Kirimlar («Bog'lanmagan») va Kartalar tabi uchun
   const [cardData, setCardData] = useState(null);
+  const [inSub, setInSubRaw] = useState(() => { try { return localStorage.getItem("uvix:pulInSub") || "an"; } catch { return "an"; } }); // Kirimlar: «Tahlil» | «Sverka»
+  const setInSub = (v) => { setInSubRaw(v); try { localStorage.setItem("uvix:pulInSub", v); } catch { /* */ } };
+  const [opening, setOpening] = useState(false);
   useEffect(() => { if (isAdmin) fetchCardTx().then(setCardData).catch(() => {}); }, [isAdmin]);
   const [wsel, setWselRaw] = useState(() => { try { return localStorage.getItem("uvix:pulWallet") || ""; } catch { return ""; } });
   const setWsel = (v) => { setWselRaw(v); try { localStorage.setItem("uvix:pulWallet", v); } catch { /* */ } };
@@ -180,6 +184,16 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const curW = strip.find((x) => x.key === (section === "card" && cardNums.length && !wsel.startsWith("card:") ? `card:${cardNums[0]}` : wsel)) || strip.find((x) => x.kind === "cash");
   const curMonth = todayStr().slice(0, 7);
   const inFlag = isAdmin ? cardItems.filter((t) => t.dir === "in" && !t.personal && !t.orderId && !t.txId && localDateStr(new Date(t.at)).startsWith(curMonth)).length : 0;
+  // 174: Pul — haqiqat manbai. Boshlang'ich qoldiq sanasi; fakti yo'q to'lovlar (Sverka); karta bilan tasdiqlash
+  const start = pulStart(active);
+  const pendN = isAdmin ? orders.reduce((s, o) => s + (o.deletedAt ? 0 : (o.payments || []).filter((p) => p && !p.deletedAt && !p.fact).length), 0) : 0;
+  const mergeCard = (items) => { if (items?.length) setCardData((d) => { if (!d) return d; const m = new Map(items.filter(Boolean).map((x) => [x.id, x])); return { ...d, items: d.items.map((x) => m.get(x.id) || x) }; }); };
+  const linkCards = async (list, o) => mergeCard(await onLinkCard?.(list, o));
+  async function confirmCard(pairs) {
+    const at = new Date().toISOString();
+    onConfirmPayments?.(pairs.map((x) => ({ orderId: x.orderId, paymentId: x.paymentId, fact: { by: "card", ref: x.card.id, card: x.card.card || "", at, who: currentUser?.name || "" } })));
+    try { mergeCard(await bulkMarkCardTx(pairs.map((x) => ({ id: x.card.id, patch: { orderId: x.orderId, paymentId: x.paymentId, label: `${x.order?.orderNumber || ""} · ${x.order?.customer || ""}`.trim(), personal: false } })))); } catch (e) { showToast?.(e.message); }
+  }
   const rxFlag = transactions.filter((t) => !t.deletedAt && (t.type || "chiqim") === "chiqim" && (!t.category || t.category === "Kategoriyasiz") && String(t.date).startsWith(curMonth)).length;
   const seg = (on, l, v, go) => (
     <button key={v} type="button" onClick={go} aria-pressed={on} data-moves={v}
@@ -194,7 +208,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         <ExportButtons busy={busy} onExcel={() => doExport("xlsx")} onPdf={() => doExport("pdf")} />
       </div>}
       <div role="tablist" className="uvix-noscrollbar" style={{ display: "flex", gap: 22, borderBottom: `1px solid ${THEME.border}`, overflowX: "auto", overflowY: "hidden" }}>
-        {[["bal", "Hamyonlar", Wallet], ["in", "Kirimlar", ArrowDownLeft, inFlag], ["rx", "Rasxodlar", ArrowUpRight, rxFlag], ...(isAdmin ? [["cards", "Kartalar", Settings2]] : []), ...(canPnl ? [["pnl", "Foyda va zarar", TrendingUp]] : []), ["moves", "Harakatlar", List]].map(([v, l, I, n]) => (
+        {[["bal", "Hamyonlar", Wallet], ["in", "Kirimlar", ArrowDownLeft, inFlag + pendN], ["rx", "Rasxodlar", ArrowUpRight, rxFlag], ...(isAdmin ? [["cards", "Kartalar", Settings2]] : []), ...(canPnl ? [["pnl", "Foyda va zarar", TrendingUp]] : []), ["moves", "Harakatlar", List]].map(([v, l, I, n]) => (
           <button key={v} type="button" role="tab" aria-selected={cur === v} data-tab={v} onClick={() => pick(v)}
             style={{ border: 0, background: "none", padding: "10px 2px", marginBottom: -1, borderBottom: `2.5px solid ${cur === v ? THEME.text : "transparent"}`, color: cur === v ? THEME.text : THEME.muted, fontWeight: cur === v ? 700 : 600, whiteSpace: "nowrap", fontSize: 14.5, fontFamily: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><I size={15} />{l}
             {n ? <span data-tab-n={n} style={{ fontSize: 11, fontWeight: 700, background: THEME.amberBg, color: THEME.amber, borderRadius: 6, padding: "1px 6px" }}>{n}</span> : null}</button>
@@ -209,6 +223,12 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       )}
       {allOps && opsView}
 
+      {cur === "bal" && isAdmin && !start && (
+        <div data-testid="opening-banner" style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderRadius: 14, background: THEME.amberBg, color: THEME.amber, flexWrap: "wrap" }}>
+          <span style={{ flex: 1, minWidth: 220, fontSize: 13.5 }}><b>Boshlang'ich qoldiq kiritilmagan.</b> Kassani sanab kiriting — Pul hisobi shu sanadan boshlanadi. Undan oldingi CRM to'lovlari kassaga kirmaydi, «Sverka»da tekshiriladi.</span>
+          <Button onClick={() => setOpening(true)} data-testid="opening-open">Boshlang'ich qoldiq</Button>
+        </div>
+      )}
       {cur === "bal" && (
         <div role="tablist" aria-label="Hamyonlar" data-testid="pul-wallets" className="uvix-noscrollbar" style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 2 }}>
           {strip.map((x) => { const on = curW?.key === x.key; const I = x.icon; return (
@@ -223,16 +243,28 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           ); })}
           {isAdmin && <button type="button" onClick={() => pick("cards")} data-testid="pul-add-card"
             style={{ flex: "0 0 auto", minWidth: 130, fontFamily: "inherit", color: THEME.muted, cursor: "pointer", background: "transparent", border: `1px dashed ${THEME.border}`, borderRadius: 14, padding: "10px 13px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontWeight: 600, fontSize: 13 }}><Plus size={14} /> Karta ulash</button>}
+          {isAdmin && start && <button type="button" onClick={() => setOpening(true)} data-testid="opening-edit" title="Boshlang'ich qoldiqni tuzatish"
+            style={{ flex: "0 0 auto", fontFamily: "inherit", color: THEME.muted, cursor: "pointer", background: "transparent", border: 0, padding: "10px 6px", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>Hisob boshi: {start.slice(8)}.{start.slice(5, 7)}.{start.slice(0, 4)}</button>}
         </div>
       )}
       {cur === "bal" && curW?.kind === "card" && (cardView ? cardView(curW.card, setCardData) : null)}
-      {cur === "in" && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
-        onLinkCard={async (list, o) => { const items = await onLinkCard?.(list, o); if (items) setCardData((d) => { const m = new Map(items.map((x) => [x.id, x])); return { ...d, items: d.items.map((x) => m.get(x.id) || x) }; }); }} />}
+      {cur === "in" && isAdmin && (
+        <div role="group" aria-label="Kirimlar" data-testid="in-sub" style={{ display: "inline-flex", alignSelf: "flex-start", gap: 2, background: THEME.chip, borderRadius: 10, padding: 3 }}>
+          {seg(inSub === "an", "Tahlil", "an", () => setInSub("an"))}
+          {seg(inSub === "sv", <>Sverka{pendN ? <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, background: THEME.amberBg, color: THEME.amber, borderRadius: 6, padding: "0 6px" }}>{pendN}</span> : null}</>, "sv", () => setInSub("sv"))}
+        </div>
+      )}
+      {cur === "in" && isAdmin && inSub === "sv" && <SverkaView orders={orders} cardItems={cardData?.items || []} cardsCfg={cardsCfg} start={start} currentUser={currentUser}
+        onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={confirmCard} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
+        onLinkCard={linkCards} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
+      {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
+        onLinkCard={linkCards} />}
       {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs} />}
       {cur === "cards" && isAdmin && <CardsManager settings={settings} data={cardData} onData={setCardData} />}
 
       {cur === "bal" && curW?.kind === "cash" && <>
-        <WalletPanel fixed={{ line: curW.line, type: curW.type }} lines={lines} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
+        <WalletPanel fixed={{ line: curW.line, type: curW.type }} lines={lines} orders={orders}
+          onPayOrder={({ order, amount, line: pl, type, note }) => onAddPayment?.(order.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: note || `Pul · ${PAY_LABEL[type]}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }])} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
           isAdmin={isAdmin} canCount={isAdmin || currentUser?.role === "manager"} canTransfer={canTransfer}
           onCount={setCounting} onTransfer={() => setForm(true)}
           onExpense={(prefill) => onQuickExpense?.(prefill)}
@@ -242,7 +274,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
             onSave={(tx) => { onSaveTx(tx); showToast?.(`Rasxod yozildi: ${money(tx.amount)} · ${tx.category}`); }} /> : null}>
         <div style={{ fontWeight: 700, fontSize: 14, marginTop: 8 }}>Barcha kassalar</div>
         <div data-testid="kassa-total" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
-          {[[`${periodLabel} boshida`, sgn(tot.open), THEME.text], ["Kirim", "+" + fmt(tot.in), THEME.greenText], ["Chiqim", "−" + fmt(tot.out), THEME.rose], [per.mode === "all" ? "Hozir" : `${periodLabel} oxirida`, sgn(tot.close), tot.close < 0 ? THEME.rose : THEME.text]].map(([l, v, c], i) => (
+          {[[`${periodLabel} boshida`, sgn(tot.open), THEME.text], ["Kirim", "+" + fmt(tot.in), THEME.greenText], ["Chiqim", tot.out ? "−" + fmt(tot.out) : "0", tot.out ? THEME.rose : THEME.text], [per.mode === "all" ? "Hozir" : `${periodLabel} oxirida`, sgn(tot.close), tot.close < 0 ? THEME.rose : THEME.text]].map(([l, v, c], i) => (
             <Card key={l} style={{ padding: "12px 14px", border: i === 3 ? `1.5px solid ${THEME.text}` : undefined }}><div style={{ fontSize: 12, color: THEME.muted }}>{l}</div><div data-kpi={i} style={{ fontSize: 20, fontWeight: 700, color: c, fontVariantNumeric: "tabular-nums" }}>{v}</div></Card>
           ))}
         </div>
@@ -301,7 +333,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         </Card>
       )}
 
-      {counting && <CountModal line={counting} onClose={() => setCounting("")} onSaved={(r) => { setTransfersLocal(r.transfers); setCounting(""); showToast?.(r.record.diff ? `Saqlandi — farq ${signed(r.record.diff)} so'm «Hisobsiz farq» bo'lib yozildi` : "Saqlandi — kassa mos"); }} />}
+      {opening && <OpeningModal lines={lines} start={start} active={active} onClose={() => setOpening(false)}
+        onSave={async (date, vals) => { const at = new Date().toISOString(); const recs = Object.entries(vals).map(([key, amount]) => { const [type, line] = key.split(":"); return { id: uid(), kind: "opening", date, to: { line, type }, amount, createdBy: currentUser?.name || "", createdAt: at }; }); await save([...recs, ...(transfers || []).map((t) => (t.kind === "opening" && !t.deletedAt ? { ...t, deletedAt: at, deletedBy: currentUser?.name || "" } : t))]); setOpening(false); showToast?.("Boshlang'ich qoldiq saqlandi — Pul hisobi shu sanadan"); }} />}
+      {counting && <CountModal line={counting} onClose={() => setCounting("")} onSaved={(r) => { setTransfersLocal(r.transfers); if (r.orders) onOrdersFromServer?.(r.orders); setCounting(""); showToast?.(r.record.diff ? `Saqlandi — farq ${signed(r.record.diff)} so'm «Hisobsiz farq» bo'lib yozildi` : "Saqlandi — kassa mos"); }} />}
       {form && <TransferForm kassa={k} onClose={() => setForm(false)} onSave={async (r) => { await save([{ ...r, id: uid(), createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }, ...(transfers || [])]); setForm(false); showToast?.("O'tkazma saqlandi"); }} />}
       {del && <ConfirmDialog title="O'tkazmani o'chirish" message={`${money(del.amount)} — o'tkazma o'chiriladi, kassalar qayta hisoblanadi.`} confirmLabel="O'chirish" onConfirm={async () => { await save((transfers || []).map((t) => (t.id === del.id ? { ...t, deletedAt: new Date().toISOString(), deletedBy: currentUser?.name || "" } : t))); setDel(null); }} onCancel={() => setDel(null)} />}
     </div>
@@ -315,12 +349,16 @@ function CountModal({ line, onClose, onSaved }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { fetchCashDay(line).then(setD).catch((e) => setErr(e.message)); }, [line]);
+  const [conf, setConf] = useState(null); // 174: fakti kutilayotgan naqd to'lovlar — «kassada bor» belgisi
+  useEffect(() => { if (d && !conf) setConf(new Set((d.pending || []).map((p) => p.paymentId))); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = val === "" ? null : Number(String(val).replace(/\D/g, "")) || 0;
-  const diff = d && n != null ? n - d.expected : 0;
+  const pendIn = d && conf ? (d.pending || []).filter((p) => conf.has(p.paymentId)).reduce((s, p) => s + p.amount, 0) : 0;
+  const exp = d ? d.expected + pendIn : 0;
+  const diff = d && n != null ? n - exp : 0;
   async function submit() {
     if (n == null) return setErr("Sanab chiqqan summani kiriting");
     setBusy(true); setErr("");
-    try { onSaved(await saveCashCount(line, n, note.trim())); } catch (e) { setErr(e.message); setBusy(false); }
+    try { onSaved(await saveCashCount(line, n, note.trim(), [...(conf || [])])); } catch (e) { setErr(e.message); setBusy(false); }
   }
   const row = (l, v, c) => <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "3px 0" }}><span style={{ color: THEME.muted }}>{l}</span><b style={{ color: c, fontVariantNumeric: "tabular-nums" }}>{v}</b></div>;
   return (
@@ -330,9 +368,22 @@ function CountModal({ line, onClose, onSaved }) {
           <div style={{ background: THEME.chip, borderRadius: 12, padding: "8px 12px" }}>
             {row("Ertalab", fmt(d.open))}{row("+ Kirim", d.in ? "+" + fmt(d.in) : "0", d.in ? THEME.greenText : undefined)}{row("− Chiqim", d.out ? "−" + fmt(d.out) : "0", d.out ? THEME.rose : undefined)}
             {d.tr ? row("± O'tkazma", signed(d.tr)) : null}{d.diffs ? row("± Oldingi sanash farqi", signed(d.diffs)) : null}
-            <div style={{ borderTop: `1px solid ${THEME.border}`, marginTop: 4, paddingTop: 4 }}>{row("= Kassada bo'lishi kerak", money(d.expected))}</div>
+            {pendIn ? row("+ Fakti kutilayotgan to'lovlar", "+" + fmt(pendIn), THEME.amber) : null}
+            <div style={{ borderTop: `1px solid ${THEME.border}`, marginTop: 4, paddingTop: 4 }}>{row("= Kassada bo'lishi kerak", money(exp))}</div>
           </div>
-          <Field label="Sanab chiqqan summa"><input autoFocus value={val} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setVal(x ? fmt(Number(x)) : ""); }} inputMode="numeric" placeholder={fmt(d.expected)} style={{ ...getInputStyle(), fontSize: 18, fontWeight: 700, textAlign: "right" }} data-testid="count-amount" /></Field>
+          {(d.pending || []).length > 0 && (
+            <div data-testid="count-pending" style={{ border: `1px solid ${THEME.border}`, borderRadius: 12, padding: "8px 12px" }}>
+              <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 4 }}>CRM'ga yozilgan naqd to'lovlar — pul kassada bo'lsa belgilang (fakt deb tasdiqlanadi):</div>
+              {d.pending.map((p) => (
+                <label key={p.paymentId} data-pend={p.paymentId} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, padding: "3px 0", cursor: "pointer" }}>
+                  <input type="checkbox" checked={!!conf?.has(p.paymentId)} onChange={() => setConf((c) => { const x = new Set(c); x.has(p.paymentId) ? x.delete(p.paymentId) : x.add(p.paymentId); return x; })} />
+                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.orderNumber} · {p.customer} <span style={{ color: THEME.muted }}>· {p.date.slice(8)}.{p.date.slice(5, 7)} · {p.who}</span></span>
+                  <b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(p.amount)}</b>
+                </label>
+              ))}
+            </div>
+          )}
+          <Field label="Sanab chiqqan summa"><input autoFocus value={val} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setVal(x ? fmt(Number(x)) : ""); }} inputMode="numeric" placeholder={fmt(exp)} style={{ ...getInputStyle(), fontSize: 18, fontWeight: 700, textAlign: "right" }} data-testid="count-amount" /></Field>
           {n != null && <div data-testid="count-diff" data-ok={diff === 0 ? "1" : "0"} style={{ borderRadius: 10, padding: "8px 12px", fontSize: 13, background: diff === 0 ? THEME.greenBg : THEME.amberBg || THEME.chip, color: diff === 0 ? THEME.greenText : THEME.amber || THEME.text }}>
             {diff === 0 ? "✓ Mos — ilova bilan bir xil" : `Farq ${signed(diff)} so'm — «Hisobsiz farq» bo'lib yoziladi`}
           </div>}
@@ -343,6 +394,37 @@ function CountModal({ line, onClose, onSaved }) {
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
           <Button variant="ghost" onClick={onClose}>Bekor qilish</Button>
           <Button onClick={submit} disabled={!d || busy} data-testid="count-save">{busy ? "…" : "Saqlash"}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// 174: Boshlang'ich qoldiq — kassani sanab, har hamyonga bitta summa. Pul hisobi shu sanadan boshlanadi.
+function OpeningModal({ lines, start, active, onClose, onSave }) {
+  const SH = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
+  const keys = [...lines.map((l) => [`naqd:${l}`, `Naqd ${SH[l]}`, Wallet]), ...lines.map((l) => [`bank:${l}`, `Bank ${SH[l]}`, Landmark])];
+  const prev = Object.fromEntries((active || []).filter((r) => r.kind === "opening" && r.date === start).map((r) => [`${r.to.type}:${r.to.line}`, r.amount]));
+  const [date, setDate] = useState(start || todayStr());
+  const [vals, setVals] = useState(() => Object.fromEntries(keys.map(([k]) => [k, prev[k] != null ? fmt(prev[k]) : ""])));
+  const [busy, setBusy] = useState(false);
+  const num = (v) => Number(String(v || "").replace(/\D/g, "")) || 0;
+  return (
+    <Modal title="Boshlang'ich qoldiq" onClose={onClose} width={440}>
+      <div data-testid="opening-modal" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ fontSize: 12.5, color: THEME.muted, lineHeight: 1.55 }}>Kassani sanab, har hamyonga bitta summa. Pul hisobi shu sanadan boshlanadi; undan oldingi CRM to'lovlari kassaga ta'sir qilmaydi.</div>
+        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5 }}><span style={{ flex: 1 }}>Sana</span><input type="date" value={date} max={todayStr()} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ ...getInputStyle(), width: "auto" }} data-testid="opening-date" /></label>
+        {keys.map(([k, l, I]) => (
+          <label key={k} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5 }}>
+            <I size={15} color={THEME.muted} /><span style={{ flex: 1 }}>{l}</span>
+            <input value={vals[k]} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setVals({ ...vals, [k]: x ? fmt(Number(x)) : "" }); }} inputMode="numeric" placeholder="0" data-open={k}
+              style={{ ...getInputStyle(), width: 150, textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }} />
+          </label>
+        ))}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5 }}><CreditCard size={15} color={THEME.muted} /><span style={{ flex: 1 }}>Kartalar</span><span style={{ fontSize: 11.5, fontWeight: 700, padding: "2px 8px", borderRadius: 6, background: THEME.blueBg, color: THEME.blueText }}>CardXabar qoldig'idan o'zi</span></div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 6 }}>
+          <Button variant="ghost" onClick={onClose}>Bekor qilish</Button>
+          <Button disabled={busy} data-testid="opening-save" onClick={async () => { setBusy(true); try { await onSave(date, Object.fromEntries(keys.map(([k]) => [k, num(vals[k])]))); } finally { setBusy(false); } }}>Saqlash — hisobni boshlash</Button>
         </div>
       </div>
     </Modal>

@@ -8,6 +8,7 @@ import { generateOrderNumber, orderBrakSum, orderDebt, orderTotalPaid } from "..
 import { lineColor, lineOfOrder, useLine } from "../../lib/lines.js";
 import { fmt, money, todayStr, uid, usd, shortDateUz, moneyCompact } from "../../lib/format.js";
 import { THEME } from "../../theme.js";
+import { NoMoneyTag, isNoMoney, usePulStart } from "../../components/FactTag.jsx";
 import { OrderForm } from "./OrderForm.jsx";
 import { PaymentsModal } from "./PaymentsModal.jsx";
 import { buildCustomers, custKey, telLink, tgLink } from "../../lib/customers.js";
@@ -109,6 +110,7 @@ const LabelModal = lazy(() => import("./LabelModal.jsx"));
 import { orderCosts, useOrdersView } from "../../lib/ordersView.js";
 
 export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat }) {
+  const pulStartD = usePulStart(); // 174: Pul hisobi boshlangan sana
   // Rollar va huquqlar: o'chirish — «Ha» (so'rovsiz) / «So'rov» (rahbar tasdiqlaydi) / «Yo'q»
   const { can, scope } = usePerms();
   const directDel = isAdmin || can("orders.delete", "direct");
@@ -706,6 +708,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                         <b data-otitle style={{ fontWeight: 650, fontSize: 14.5, color: THEME.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flexShrink: 1 }}>{orderTitle(o)}</b>
                         {o.place && <PlaceTag place={o.place} small />}
+                        {isNoMoney(o, pulStartD) && <NoMoneyTag />}
                         {o.smetaPending && o.quoteV !== 2 && <span data-smeta-pending="1" title="Bot orqali ochilgan — xizmatlarni smetada kiriting" style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, background: THEME.amberBg, color: THEME.amber, whiteSpace: "nowrap", flexShrink: 0 }}>smeta yo'q</span>}
                         <PinButton on={marks.pinSet.has(o.id)} onClick={() => marks.togglePin(o.id)} />
                       </div>

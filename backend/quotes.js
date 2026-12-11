@@ -519,7 +519,8 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
       smetaPending: true, source: "bot", ...(tg ? { customerTelegram: tg } : {}),
     };
     if (PROD_STAGES.includes(stage) && stage !== "new") setStage(order, stage, at);
-    if (paid > 0) order.payments.push({ id: rid(), amount: paid, date, paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid() });
+    // 174: kassa botiga naqdni kassir (rahbar / katta menejer) yozadi — bu fakt
+    if (paid > 0) order.payments.push({ id: rid(), amount: paid, date, paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid(), fact: { by: "cash", via: "bot", at, who: user.name } });
     lead.orderId = order.id; lead.orderIds = [order.id];
     syncLeadStage(lead, [order], at);
     const nextOrders = write("uvix:orders", [order, ...orders]);
@@ -539,7 +540,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     const due = dueOf(o);
     if (amount > due) throw new Bad(`${o.orderNumber}: summa qarzdan (${money(due)}) ko'p`);
     const at = now().toISOString();
-    o.payments = [...(o.payments || []), { id: rid(), amount, date: localDate(now()), paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid() }];
+    o.payments = [...(o.payments || []), { id: rid(), amount, date: localDate(now()), paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid(), fact: { by: "cash", via: "bot", at, who: user.name } }];
     const nextOrders = write("uvix:orders", orders);
     audit(user.name, `Kassa boti: to'lov ${money(amount)} naqd — ${o.customer} (${o.orderNumber})`, at);
     try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("To'lov xabarnomasi:", e.message); }

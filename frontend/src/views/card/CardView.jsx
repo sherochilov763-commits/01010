@@ -47,6 +47,8 @@ function periodStart(p) {
 }
 const FILTERS = [["all", "Hammasi"], ["in", "Kirim"], ["out", "Chiqim"], ["open", "Belgilanmagan"]];
 const isOpen = (t) => !t.personal && !t.txId && !t.orderId;
+// 174: karta xabari — to'lovning fakti
+export const cardFact = (t, user) => ({ by: "card", ref: t.id, card: t.card || "", at: new Date().toISOString(), who: user?.name || "" });
 const titleOf = (t) => t.merchant || t.kind || "Karta";
 
 function Chip({ active, onClick, children }) {
@@ -207,7 +209,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
     say(`${list.length} ta — Rasxod · ${label}${rids.length ? " · avto-qoida" : ""}`, async () => { onDeleteTxIds?.(txs.map((x) => x.id)); await bulk(list, () => ({ txId: null, txIds: null, label: null })); await delRules(rids); });
   }
   async function linkDirect(t, o) {
-    const p = { id: uid(), amount: Math.round(t.amount), date: dayKey(t.at), paymentType: "karta", comment: `Karta${t.card ? ` ••${t.card}` : ""} · ${titleOf(t)}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString() };
+    const p = { id: uid(), amount: Math.round(t.amount), date: dayKey(t.at), paymentType: "karta", comment: `Karta${t.card ? ` ••${t.card}` : ""} · ${titleOf(t)}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: cardFact(t, currentUser) };
     onAddPayment(o.id, [p]);
     await bulk([t], () => ({ orderId: o.id, paymentId: p.id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false }));
     say(`Bog'landi — ${o.orderNumber || o.customer}`, async () => { onDeletePayment?.(o.id, p.id); await bulk([t], () => ({ orderId: null, paymentId: null, label: null })); });
@@ -377,7 +379,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
       {sel && mode === "order" && (
         <OrderPicker t={sel} orders={orders} onClose={closeAll}
           onPick={async (o) => {
-            const p = { id: uid(), amount: Math.round(sel.amount), date: dayKey(sel.at), paymentType: "karta", comment: `Karta${sel.card ? ` ••${sel.card}` : ""} · ${titleOf(sel)}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString() };
+            const p = { id: uid(), amount: Math.round(sel.amount), date: dayKey(sel.at), paymentType: "karta", comment: `Karta${sel.card ? ` ••${sel.card}` : ""} · ${titleOf(sel)}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: cardFact(sel, currentUser) };
             onAddPayment(o.id, [p]);
             const t = sel;
             closeAll();

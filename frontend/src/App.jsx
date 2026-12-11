@@ -541,12 +541,21 @@ function AppInner() {
   }
   // 171: Pul → Kirimlar — bog'lanmagan karta kirimlarini buyurtmaga to'lov qilib bog'lash
   async function linkCardToOrder(list, o) {
-    const pays = list.map((t) => ({ id: uid(), amount: Math.round(t.amount), date: localDateStr(new Date(t.at)), paymentType: "karta", comment: `Karta${t.card ? ` ••${t.card}` : ""} · ${t.merchant || t.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }));
+    const pays = list.map((t) => ({ id: uid(), amount: Math.round(t.amount), date: localDateStr(new Date(t.at)), paymentType: "karta", comment: `Karta${t.card ? ` ••${t.card}` : ""} · ${t.merchant || t.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: { by: "card", ref: t.id, card: t.card || "", at: new Date().toISOString(), who: currentUser?.name || "" } }));
     addPayment(o.id, pays);
     const out = await bulkMarkCardTx(list.map((t, i) => ({ id: t.id, patch: { orderId: o.id, paymentId: pays[i].id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false } })));
     showToast(`${list.length} ta kirim — ${o.orderNumber || o.customer} ga bog'landi`);
     return out;
   }
+  // 174: Sverka — to'lovlarga fakt qo'yish (karta xabari / naqd / bank / rahbar). items: [{ orderId, paymentId, fact }]
+  function confirmPayments(items) {
+    const m = new Map(items.map((x) => [x.paymentId, x]));
+    persistOrders(orders.map((o) => (!(o.payments || []).some((p) => m.has(p.id)) ? o : { ...o, payments: o.payments.map((p) => (m.has(p.id) ? { ...p, fact: m.get(p.id).fact } : p)) })));
+    addLog(`Sverka: ${items.length} ta to'lov fakt bilan tasdiqlandi`);
+    showToast(`${items.length} ta to'lov tasdiqlandi`);
+  }
+  // Sanash (server) to'lovlarni tasdiqlagan bo'lsa — yangi buyurtmalar ro'yxati serverdan keladi
+  const ordersFromServer = (list) => { if (Array.isArray(list)) setOrders(list); };
   // 169: Karta — «Bekor qilish» bir nechta rasxodni bitta yozishda chiqindiga o'tkazadi
   function deleteTransactionIds(ids) {
     const set = new Set(ids);
@@ -1365,6 +1374,7 @@ function AppInner() {
                 section={view} onSection={goView}
                 onQuickExpense={(prefill) => setQuickAdd({ kind: "expense", n: Date.now(), prefill })}
                 categories={categories} employees={employees} settings={settings} onSaveTx={saveTransaction} onUpdateTxs={updateTransactions} onLinkCard={linkCardToOrder}
+                onConfirmPayments={confirmPayments} onOrdersFromServer={ordersFromServer} onAddPayment={addPayment} onDeletePayment={deletePayment}
                 cardView={isAdmin ? (card, onData) => (
                   <CardView key={card} fixedCard={card} embedded onData={onData} currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
                     onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}

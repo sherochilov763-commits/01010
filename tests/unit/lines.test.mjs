@@ -105,8 +105,8 @@ test("Umumiy xodim oyligi — bajargan ishi nisbatida", async () => {
 test("Kassalar: kirim, chiqim (umumiy — to'langan kassadan), o'tkazma", async () => {
   const { computeKassa } = await import(out);
   const orders = [
-    { id: "a", subcategory: "UVIXPRINT", payments: [{ amount: 600, paymentType: "naqd", date: "2026-10-02" }, { amount: 50, paymentType: "karta", date: "2026-10-02", deletedAt: "x" }] },
-    { id: "b", subcategory: "UVONYX", payments: [{ amount: 400, paymentType: "karta", date: "2026-10-03" }] },
+    { id: "a", subcategory: "UVIXPRINT", payments: [{ amount: 600, paymentType: "naqd", date: "2026-10-02", fact: { by: "cash" } }, { amount: 50, paymentType: "karta", date: "2026-10-02", deletedAt: "x", fact: { by: "card" } }] },
+    { id: "b", subcategory: "UVONYX", payments: [{ amount: 400, paymentType: "karta", date: "2026-10-03", fact: { by: "card" } }] },
   ];
   const tx = [
     { id: "1", line: "UVONYX", amount: 50, paymentType: "karta", date: "2026-10-01" },

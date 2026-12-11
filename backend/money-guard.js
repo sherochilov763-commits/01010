@@ -36,7 +36,8 @@ function cleanNewPayment(p, user, now) {
   if (!p || typeof p !== "object" || (typeof p.id !== "string" && typeof p.id !== "number")) return null;
   const amount = Math.round(Number(p.amount));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) return null;
-  const { deletedAt, deletedBy, editedAt, editedBy, prevAmount, ...rest } = p; // eslint-disable-line no-unused-vars
+  // 174: «fakt» belgisini (pul haqiqatda kelgan) faqat rahbar yoki server (kassa boti, sanash) qo'yadi
+  const { deletedAt, deletedBy, editedAt, editedBy, prevAmount, fact, ...rest } = p; // eslint-disable-line no-unused-vars
   return { ...rest, amount, createdBy: user.name, createdAt: typeof p.createdAt === "string" ? p.createdAt : now };
 }
 
@@ -134,7 +135,8 @@ function guardExisting(o, db, user, now, violations, f = {}) {
   const pays = dbPays.map((p) => {
     const ip = incMap.get(p.id);
     if (!ip) return p; // eskirgan nusxada yo'q — saqlab qolamiz
-    if (f.payEdit && !sameMoney(ip, p) && (ip.editedAt || "") === (p.editedAt || "")) return { ...ip, editedAt: now, editedBy: user.name, ...(ip.deletedAt ? { deletedBy: user.name } : {}) };
+    const keepFact = (x) => { const y = { ...x }; if (p.fact) y.fact = p.fact; else delete y.fact; return y; };
+    if (f.payEdit && !sameMoney(ip, p) && (ip.editedAt || "") === (p.editedAt || "")) return keepFact({ ...ip, editedAt: now, editedBy: user.name, ...(ip.deletedAt ? { deletedBy: user.name } : {}) });
     if (sameMoney(ip, p)) return ip.comment !== undefined && ip.comment !== p.comment ? { ...p, comment: String(ip.comment).slice(0, 300) } : p;
     if ((ip.editedAt || "") === (p.editedAt || "")) violations.push({ kind: ip.deletedAt && !p.deletedAt ? "payment_delete" : "payment_edit", order: db, payment: p, to: ip });
     return p;

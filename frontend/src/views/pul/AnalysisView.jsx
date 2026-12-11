@@ -39,7 +39,8 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   for (const o of orders) {
     if (!o || o.deletedAt) continue;
     const l = lineOfOrder(o);
-    for (const p of activePayments(o)) out.push({ id: `p:${p.id}`, kind: "pay", date: p.date, amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), cat: "Buyurtma to'lovi", customer: o.customer || "", korxona: l, wallet: `${PAY_LABEL[PAY(p.paymentType)]} ${SHORT[l]}`, who: p.createdBy || "" });
+    // 174: kirim — faqat fakt (karta xabari / sanalgan naqd / bank / rahbar tasdig'i); fakti yo'qlari — «Sverka»da
+    for (const p of activePayments(o).filter((x) => x.fact)) out.push({ id: `p:${p.id}`, kind: "pay", date: p.date, amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), cat: "Buyurtma to'lovi", customer: o.customer || "", korxona: l, wallet: `${PAY_LABEL[PAY(p.paymentType)]} ${SHORT[l]}`, who: p.createdBy || "" });
   }
   for (const r of transfers) {
     if (!r || r.deletedAt || r.kind !== "income") continue;
@@ -302,7 +303,7 @@ function ExcelModal({ isIn, n, label, onClose, onGo }) {
   );
 }
 
-function LinkOrderModal({ orders, rows, onClose, onPick }) {
+export function LinkOrderModal({ orders, rows, onClose, onPick }) {
   const [q, setQ] = useState("");
   const tot = rows.reduce((s, r) => s + r.amount, 0);
   const ql = q.trim().toLowerCase();

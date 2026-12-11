@@ -110,6 +110,7 @@ async def main():
         ok("telefon: surish kartochkasi", await m.locator("[data-testid=inbox-swipe]").count() == 1)
         mq = await m.locator("[data-testid=card-queue]").bounding_box(); w = await m.evaluate("document.documentElement.scrollWidth")
         ok("telefon: gorizontal aylanish yo'q", w <= 392, w)
+        await m.locator("[data-testid=inbox-swipe]").scroll_into_view_if_needed(); await m.wait_for_timeout(300)
         sb = await m.locator("[data-testid=inbox-swipe]").bounding_box()
         await m.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + 30); await m.mouse.down(); await m.mouse.move(sb["x"] + 10, sb["y"] + 30, steps=8); await m.mouse.up(); await m.wait_for_timeout(1500)
         ok("chapga surish — shaxsiy", card()[20].get("personal") is True)

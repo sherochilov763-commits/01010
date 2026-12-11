@@ -11,7 +11,7 @@
 //  Kechki sanash: har kuni settings.cashCountTime (standart 20:00, Toshkent) — «✓ Mos» yoki haqiqiy summa;
 //  farq uvix:transfers'ga { kind: "count", diff } bo'lib yoziladi («Hisobsiz farq»). Ilovadagi «Sanash» ham shu yerga.
 const crypto = require("crypto");
-const { LINES, cashDay } = require("./cash-calc");
+const { LINES, cashDay, confirmPays } = require("./cash-calc");
 
 const TZ = "Asia/Tashkent";
 const NAME = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
@@ -70,13 +70,22 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
   const day = (line, date = today()) => cashDay(list("uvix:orders"), list("uvix:transactions"), list("uvix:transfers"), line, date);
 
   // ---- yozuvlar ----
-  function recordCount({ line, counted, note = "", user, via }) {
+  // 174: confirm — sanashda «kassada bor» deb belgilangan, fakti yo'q naqd to'lovlar ("all" — hammasi; bot shunday qiladi).
+  // Ular fakt bo'ladi (kassaga kiradi), shuning uchun kutilgan summaga qo'shiladi; qolganlari «kutilmoqda»da qoladi.
+  const pendSum = (ps) => ps.reduce((a, p) => a + p.amount, 0);
+  function recordCount({ line, counted, note = "", user, via, confirm = [] }) {
     if (!LINES.includes(line)) throw Object.assign(new Error("Kassa noto'g'ri"), { status: 400 });
     counted = Math.round(Number(counted));
     if (!(counted >= 0) || counted > 10_000_000_000) throw Object.assign(new Error("Summani kiriting"), { status: 400 });
     const date = today();
     const d = day(line, date);
-    const rec = { id: rid(), kind: "count", date, line, type: "naqd", expected: d.expected, counted, diff: counted - d.expected, note: String(note || "").trim().slice(0, 200), via, createdBy: user.name, createdAt: now().toISOString() };
+    const chosen = confirm === "all" ? d.pending : d.pending.filter((p) => (confirm || []).includes(p.paymentId));
+    const expected = d.expected + pendSum(chosen);
+    const rec = { id: rid(), kind: "count", date, line, type: "naqd", expected, counted, diff: counted - expected, note: String(note || "").trim().slice(0, 200), via, createdBy: user.name, createdAt: now().toISOString(), ...(chosen.length ? { confirmed: chosen.map((p) => p.paymentId) } : {}) };
+    if (chosen.length) {
+      const { orders } = confirmPays(list("uvix:orders"), rec.confirmed, { by: "cash", ref: rec.id, at: rec.createdAt, who: user.name });
+      write("uvix:orders", orders);
+    }
     write("uvix:transfers", [rec, ...list("uvix:transfers")]);
     audit(user.name, `Naqd sanash · ${NAME[line]}: ${fmt(counted)} so'm${rec.diff ? ` (farq ${sgn(rec.diff)} — hisobsiz farq)` : " — mos"}${via === "bot" ? " · bot" : ""}`);
     if (rec.diff) {
@@ -124,8 +133,8 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (req.user.ro) return res.status(403).json({ error: "readonly", message: "Ko'rish rejimida saqlab bo'lmaydi" });
     if (!lineAllowed(req, line)) return res.status(403).json({ error: "forbidden", message: "Bu kassani sanash huquqi yo'q" });
     try {
-      const rec = recordCount({ line, counted: req.body?.counted, note: req.body?.note, user: req.user, via: "app" });
-      res.json({ record: rec, transfers: list("uvix:transfers") });
+      const rec = recordCount({ line, counted: req.body?.counted, note: req.body?.note, user: req.user, via: "app", confirm: Array.isArray(req.body?.confirm) ? req.body.confirm.map(String) : [] });
+      res.json({ record: rec, transfers: list("uvix:transfers"), ...(rec.confirmed ? { orders: list("uvix:orders") } : {}) });
     } catch (e) { res.status(e.status || 500).json({ error: "bad_request", message: e.message }); }
   });
 
@@ -143,7 +152,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const parts = lines.map((l) => {
       const d = day(l, date);
       const c = d.count ? `\n✓ sanalgan: ${fmt(d.count.counted)}${d.count.diff ? ` (farq ${sgn(d.count.diff)})` : ""} · ${esc(d.count.createdBy)}` : "";
-      return `<b>${NAME[l]}</b>\nErtalab: ${fmt(d.open)}\n+ Kirim: ${fmt(d.in)}\n− Chiqim: ${fmt(d.out)}${d.tr ? `\n± O'tkazma: ${sgn(d.tr)}` : ""}${d.diffs ? `\n± Sanash farqi: ${sgn(d.diffs)}` : ""}\n= Kassada bo'lishi kerak: <b>${fmt(d.expected)}</b>${c}`;
+      return `<b>${NAME[l]}</b>\nErtalab: ${fmt(d.open)}\n+ Kirim: ${fmt(d.in)}\n− Chiqim: ${fmt(d.out)}${d.tr ? `\n± O'tkazma: ${sgn(d.tr)}` : ""}${d.diffs ? `\n± Sanash farqi: ${sgn(d.diffs)}` : ""}${d.pending.length ? `\n+ Fakti kutilayotgan naqd to'lovlar: ${fmt(pendSum(d.pending))} (${d.pending.length} ta)` : ""}\n= Kassada bo'lishi kerak: <b>${fmt(d.expected + pendSum(d.pending))}</b>${c}${d.pending.length ? "\n<i>Sanalsa — bu to'lovlar fakt deb tasdiqlanadi</i>" : ""}`;
     });
     return parts.join("\n\n");
   }
@@ -214,7 +223,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (data.startsWith("cnt:")) {
       const [, act, line] = data.split(":");
       if (!linesOf(emp).includes(line)) return;
-      if (act === "ok") { const r = recordCount({ line, counted: day(line).expected, user: emp, via: "bot" }); return say(chatId, `✅ ${NAME[line]} naqd: <b>${fmt(r.counted)}</b> — mos, tasdiqlandi.`); }
+      if (act === "ok") { const dd = day(line); const r = recordCount({ line, counted: dd.expected + pendSum(dd.pending), user: emp, via: "bot", confirm: "all" }); return say(chatId, `✅ ${NAME[line]} naqd: <b>${fmt(r.counted)}</b> — mos, tasdiqlandi.`); }
       setSess(chatId, { step: "count", draft: { line } });
       return say(chatId, `${NAME[line]}: kassada qancha naqd bor? Summani yozing 👇`, [[btn("Bekor", "cb:no")]]);
     }
@@ -320,7 +329,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (s && s.step === "count" && !entry) {
       const v = parseAmount(text);
       if (!v && !/^0+$/.test(text.replace(/\s/g, ""))) { await say(chatId, "Faqat summa yozing, masalan: 3 400 000"); return true; }
-      const r = recordCount({ line: s.draft.line, counted: v, user: emp, via: "bot" });
+      const r = recordCount({ line: s.draft.line, counted: v, user: emp, via: "bot", confirm: "all" });
       if (r.diff) { setSess(chatId, { step: "reason", draft: { id: r.id } }); await say(chatId, `Yozildi ✅ ${NAME[r.line]} naqd: <b>${fmt(r.counted)}</b>\nFarq <b>${sgn(r.diff)}</b> — «Hisobsiz farq» bo'lib yozildi.\nSabab yozasizmi? (ixtiyoriy)`, [[btn("O'tkazib yuborish", "cb:skip")]]); }
       else { sessions.delete(chatId); await say(chatId, `Yozildi ✅ ${NAME[r.line]} naqd: <b>${fmt(r.counted)}</b> — mos.`); }
       return true;

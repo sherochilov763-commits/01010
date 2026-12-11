@@ -18,6 +18,7 @@ import { MoneyCard, SplitCompare } from "./dashboard/MoneyCard.jsx";
 import { useTransfers } from "../lib/transfers.js";
 import { computeKassa } from "../lib/kassa.js";
 import { BigExpenses } from "./dashboard/BigExpenses.jsx";
+import { isNoMoney, usePulStart } from "../components/FactTag.jsx";
 import { AttentionCard, CustomersCard, DebtAgingCard, ExpenseDonut, FixedCostsCard, FixedCostsModal, ForecastCard, FunnelCard, KpiRow, LineShareCard, ManagersModal, ManagersPanel, PayTypesCard, ProductionCard, RecentPayments, RevenueChart, TopMaterialsCard } from "./dashboard/Widgets2.jsx";
 import { customerStats, dailySeries, debtAging, expenseBreakdown, fixedCosts, forecast, kpis, managerStats, paymentsIn, payTypes, periodOf, production, topMaterials } from "../lib/dash.js";
 import { attentionItems } from "./dashboard/TodayView.jsx";
@@ -231,14 +232,29 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
   const [queueOpen, setQueueOpen] = useState(false);
   const [pSheet, setPSheet] = useState(null);
   const empById = useMemo(() => new Map((employees || []).map((e) => [e.id, e])), [employees]);
+  const pulStartD = usePulStart();
   const attn = useMemo(() => {
     const items = attentionItems(orders, { empById, stageOf: stageOf || ((o) => o.prodStage) });
+    // 174: fakt pul — pulsiz buyurtmalar, fakti kutilayotgan to'lovlar, eski (sverka)
+    if (isAdmin) {
+      const live = orders.filter((o) => !o.deletedAt);
+      const noMoney = live.filter((o) => isNoMoney(o, pulStartD));
+      const pays = live.flatMap((o) => (o.payments || []).filter((p) => p && !p.deletedAt && !p.fact));
+      const old = pulStartD ? pays.filter((p) => String(p.date || "") < pulStartD) : [];
+      const wait = pays.filter((p) => !old.includes(p));
+      const sumP = (l) => l.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+      if (noMoney.length) items.push({ key: "nomoney", tone: "rose", count: noMoney.length, orders: noMoney, title: `${noMoney.length} ta buyurtma fakt to'lovsiz qabul qilingan`, sub: noMoney.slice(0, 2).map((o) => o.customer || o.orderNumber).join(", "), action: "Ko'rish" });
+      if (wait.length) items.push({ key: "factwait", tone: "amber", count: wait.length, title: `${wait.length} ta to'lov faktini kutyapti`, sub: `Jami ${money(sumP(wait))}`, action: "Sverka" });
+      if (old.length) items.push({ key: "sverka", tone: "blue", count: old.length, title: `${old.length} ta eski CRM to'lovi tekshirilmagan`, sub: `Jami ${money(sumP(old))}`, action: "Sverka" });
+    }
     if (msgQ.pending.length) items.unshift({ key: "custmsg", tone: "rose", title: `${msgQ.pending.length} ta xabar mijozga yuborilishini kutmoqda`, sub: msgQ.pending.slice(0, 2).map((x) => x.customer).join(", ") + (msgQ.pending.some((x) => x.flags?.length) ? " · tekshirish kerak" : ""), action: "Ko'rish" });
     return items;
-  }, [orders, empById, stageOf, msgQ.pending]);
+  }, [orders, empById, stageOf, msgQ.pending, isAdmin, pulStartD]);
   const onAttn = (it) => {
     if (it.key === "custmsg") return setQueueOpen(true);
     if (it.key === "debt") return go("orders", { onlyDebt: true });
+    if (it.key === "factwait" || it.key === "sverka") { try { localStorage.setItem("uvix:pulTab", "in"); localStorage.setItem("uvix:pulInSub", "sv"); } catch { /* */ } return go("kassa", {}); }
+    if (it.key === "nomoney") return it.orders?.length === 1 && onOpenOrder ? onOpenOrder(it.orders[0]) : go("orders", {});
     if (it.key === "ready") return it.orders?.length === 1 && onOpenOrder ? onOpenOrder(it.orders[0]) : go("orders", { stage: "ready" });
     if (it.key === "design") return go("orders", { stage: "design" });
     return go("orders", { stage: "new" });

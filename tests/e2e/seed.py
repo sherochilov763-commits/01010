@@ -15,7 +15,7 @@ api("/api/kv/uvix:settings", {"value": json.dumps(st)}, tok, "PUT")
 now = datetime.datetime.utcnow()
 iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 ago = lambda **kw: iso(now - datetime.timedelta(**kw))
-def pay(i, amt, date): return {"id": f"p{i}", "amount": amt, "date": date, "paymentType": "naqd", "comment": "Avans", "createdBy": "Aziza Karimova", "createdAt": ago(days=1)}
+def pay(i, amt, date): return {"id": f"p{i}", "amount": amt, "date": date, "paymentType": "naqd", "comment": "Avans", "createdBy": "Aziza Karimova", "createdAt": ago(days=1), "fact": {"by": "cash", "who": "seed"}}
 O = lambda **k: {"subcategory": "UVIXPRINT", "createdBy": "Aziza Karimova", "createdAt": ago(days=2), "manager": "Aziza Karimova", **k}
 orders = [
     O(id="o1", orderNumber="UV-261013-004", date="2026-10-13", customer="Malika Interior", title="Stiker (logotip)", materialType="Plyonka", area=1.2, agreementUzs=171000, payments=[pay(1, 89319, "2026-10-13")], prodStage="ready", readyAt=ago(hours=2), design={"assigneeId": "kamola", "status": "done"}, print={"assigneeId": "jasur", "status": "done"}),

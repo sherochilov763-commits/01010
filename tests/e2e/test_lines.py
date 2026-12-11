@@ -12,7 +12,7 @@ def extra(adm):
     for o in lst:
         if o["id"] == "o1": o["payments"] = [{"id": "p1", "amount": 600000, "date": D(1), "paymentType": "naqd", "createdBy": "Aziza Karimova"}]
     lst.append({"id": "x1", "orderNumber": "ON-261015-001", "date": D(1), "customer": "Oniks Mijoz", "subcategory": "UVONYX", "title": "Oniks stol", "materialType": "Oniks",
-                "agreementUzs": 1000000, "payments": [{"id": "px1", "amount": 400000, "date": D(1), "paymentType": "karta", "createdBy": "Aziza Karimova"}],
+                "agreementUzs": 1000000, "payments": [{"id": "px1", "amount": 400000, "date": D(1), "paymentType": "karta", "createdBy": "Aziza Karimova", "fact": {"by": "card"}}],
                 "createdBy": "Aziza Karimova", "createdAt": "2026-10-01T10:00:00.000Z", "manager": "Aziza Karimova", "prodStage": "new"})
     dbset("uvix:orders", lst)
     dbset("uvix:transactions", [

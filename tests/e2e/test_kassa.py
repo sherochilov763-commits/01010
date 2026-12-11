@@ -10,7 +10,7 @@ async def main():
     adm = admin_token()
     lst = orders(adm)
     lst.append({"id": "x1", "orderNumber": "ON-261015-001", "date": TODAY, "customer": "Oniks Mijoz", "subcategory": "UVONYX", "title": "Oniks stol", "agreementUzs": 1000000,
-                "payments": [{"id": "px1", "amount": 400000, "date": TODAY, "paymentType": "karta", "createdBy": "Administrator"}], "createdBy": "Administrator", "createdAt": "2026-10-15T10:00:00Z", "prodStage": "new"})
+                "payments": [{"id": "px1", "amount": 400000, "date": TODAY, "paymentType": "karta", "createdBy": "Administrator", "fact": {"by": "card"}}], "createdBy": "Administrator", "createdAt": "2026-10-15T10:00:00Z", "prodStage": "new"})
     dbset("uvix:orders", lst)
     dbset("uvix:transactions", [
         {"id": "e1", "type": "chiqim", "date": TODAY, "amount": 50000, "paymentType": "karta", "category": "Material", "line": "UVONYX", "createdBy": "Administrator", "createdAt": "2026-10-01T10:00:00Z"},

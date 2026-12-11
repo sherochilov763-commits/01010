@@ -13,18 +13,31 @@ export const PAY_LABEL = { naqd: "Naqd", karta: "Karta", bank: "Bank" };
 const payType = (v) => (v === "perechisleniye" ? "bank" : PAY_TYPES.includes(v) ? v : "naqd");
 const blank = () => ({ in: 0, out: 0, tin: 0, tout: 0, bal: 0 });
 
+// 174: Pul — haqiqat manbai. To'lov kassaga faqat fakt bilan (p.fact: karta xabari / sanalgan naqd / bank / rahbar tasdig'i) kiradi;
+// CRM'ga yozilgan, fakti yo'q to'lov — «kutilmoqda» (buyurtmada ko'rinadi, kassada yo'q).
+// Boshlang'ich qoldiq — uvix:transfers ichida kind "opening" ({ date, to: { line, type }, amount }); eng oxirgi sanadagilari amal qiladi,
+// undan oldingi barcha yozuvlar kassaga ta'sir qilmaydi (qoldiq ichida).
+export const isFactPay = (p) => !!p && !p.deletedAt && !!p.fact;
+export function pulStart(transfers) {
+  let s = "";
+  for (const r of transfers || []) if (r && !r.deletedAt && r.kind === "opening" && String(r.date || "") > s) s = String(r.date);
+  return s;
+}
+
 export function computeKassa(orders, txs, transfers, { to } = {}) {
   const k = {};
   for (const l of LINES) { k[l] = {}; for (const t of PAY_TYPES) k[l][t] = blank(); }
   const ok = (d) => !to || String(d || "") <= to;
+  const start = pulStart(transfers);
+  const okS = (d) => !start || String(d || "") >= start;
   const lineById = new Map((orders || []).filter(Boolean).map((o) => [o.id, lineOfOrder(o)]));
   for (const o of orders || []) {
     if (!o || o.deletedAt) continue;
     const l = lineOfOrder(o);
-    for (const p of o.payments || []) if (p && !p.deletedAt && ok(p.date)) k[l][payType(p.paymentType)].in += Number(p.amount) || 0;
+    for (const p of o.payments || []) if (isFactPay(p) && ok(p.date) && okS(p.date)) k[l][payType(p.paymentType)].in += Number(p.amount) || 0;
   }
   for (const t of txs || []) {
-    if (!t || t.deletedAt || !ok(t.date)) continue;
+    if (!t || t.deletedAt || !ok(t.date) || !okS(t.date)) continue;
     // 171: pul qaysi kassadan chiqqani (paidFrom) — har doim ustun; bo'lmasa yo'nalish kassasi, umumiy — UVIX
     let l = LINES.includes(t.paidFrom) ? t.paidFrom : txLine(t, lineById);
     if (l === COMMON) l = "UVIXPRINT";
@@ -32,6 +45,8 @@ export function computeKassa(orders, txs, transfers, { to } = {}) {
   }
   for (const r of transfers || []) {
     if (!r || r.deletedAt || !ok(r.date)) continue;
+    if (r.kind === "opening") { if (r.date === start && LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].in += Number(r.amount) || 0; continue; }
+    if (!okS(r.date)) continue;
     if (r.kind === "income") { if (LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].in += Number(r.amount) || 0; continue; }
     if (r.kind === "count") {
       const d = Number(r.diff) || 0;
@@ -71,12 +86,13 @@ function prevDay(d) { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUT
 
 // Davrdagi barcha kassa harakatlari (vaqt bo'yicha) — «Harakatlar» yorlig'i va Excel uchun
 export function kassaMoves(orders, txs, transfers, { from, to } = {}) {
-  const inP = (d) => (!from || String(d || "") >= from) && (!to || String(d || "") <= to);
+  const start = pulStart(transfers);
+  const inP = (d) => (!from || String(d || "") >= from) && (!to || String(d || "") <= to) && (!start || String(d || "") >= start);
   const lineById = new Map((orders || []).filter(Boolean).map((o) => [o.id, lineOfOrder(o)]));
   const out = [];
   for (const o of orders || []) {
     if (!o || o.deletedAt) continue;
-    for (const p of o.payments || []) if (p && !p.deletedAt && inP(p.date)) out.push({ date: p.date, at: p.createdAt || "", kind: "in", line: lineOfOrder(o), type: payType(p.paymentType), amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), who: p.createdBy || "", via: /Kassa boti/.test(p.comment || "") ? "bot" : "ilova" });
+    for (const p of o.payments || []) if (isFactPay(p) && inP(p.date)) out.push({ date: p.date, at: p.createdAt || "", kind: "in", line: lineOfOrder(o), type: payType(p.paymentType), amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), who: p.createdBy || "", via: /Kassa boti/.test(p.comment || "") ? "bot" : "ilova" });
   }
   for (const t of txs || []) {
     if (!t || t.deletedAt || !inP(t.date)) continue;
@@ -87,6 +103,7 @@ export function kassaMoves(orders, txs, transfers, { from, to } = {}) {
   }
   for (const r of transfers || []) {
     if (!r || r.deletedAt || !inP(r.date)) continue;
+    if (r.kind === "opening") { if (r.date === start && LINES.includes(r.to?.line) && Number(r.amount)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.to.line, type: payType(r.to.type), amount: Number(r.amount) || 0, title: "Boshlang'ich qoldiq (sanab kiritilgan)", who: r.createdBy || "", via: "ilova" }); continue; }
     if (r.kind === "income") { if (LINES.includes(r.to?.line)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.to.line, type: payType(r.to.type), amount: Number(r.amount) || 0, title: `Boshqa kirim${r.note && r.note !== "Boshqa kirim" ? ` · ${r.note}` : ""}`, who: r.createdBy || "", via: r.via === "bot" ? "bot" : "ilova" }); continue; }
     if (r.kind === "count") { const d = Number(r.diff) || 0; if (d && LINES.includes(r.line)) out.push({ date: r.date, at: r.createdAt || "", kind: d > 0 ? "in" : "out", line: r.line, type: payType(r.type), amount: Math.abs(d), title: `Hisobsiz farq (sanash)${r.note ? ` · ${r.note}` : ""}`, who: r.createdBy || "", via: r.via === "bot" ? "bot" : "ilova" }); continue; }
     if (r.kind) continue;

@@ -6,10 +6,12 @@ import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, MultiPaymentLine
 import { orderBrakSum, orderDebt, orderTotalPaid } from "../../lib/finance.js";
 import { fmt, money, paymentTypeLabel, todayStr, uid } from "../../lib/format.js";
 import { THEME } from "../../theme.js";
+import { FactTag, usePulStart } from "../../components/FactTag.jsx";
 import { useApprovals, PENDING_LABEL } from "../../lib/approvals.jsx";
 import { ApprovalRequestModal } from "../../components/ApprovalRequestModal.jsx";
 
 export function PaymentsModal({ order, prefill = null, transactions, currentUser, isAdmin, onClose, onAddPayment, onDeletePayment }) {
+  const pulStartD = usePulStart(); // 174: Pul hisobi boshlangan sana
   const { can } = usePerms();
   // prefill — ovozli yordamchidan: summa, to'lov turi, sana, izoh (saqlashni foydalanuvchi bosadi)
   const [date, setDate] = useState(prefill?.date || todayStr());
@@ -97,7 +99,7 @@ export function PaymentsModal({ order, prefill = null, transactions, currentUser
               {payments.map((p) => (
                 <div key={p.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "9px 12px", background: THEME.surface, borderRadius: 10 }}>
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>{money(p.amount)}{p.prevAmount != null && <span title={`Avval: ${money(p.prevAmount)}${p.approvedBy ? ` · tasdiqladi: ${p.approvedBy}` : ""}`} style={{ fontSize: 11, fontWeight: 600, color: THEME.muted, marginLeft: 6 }}>(avval {money(p.prevAmount)})</span>}</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>{money(p.amount)} <FactTag p={p} start={pulStartD} />{p.prevAmount != null && <span title={`Avval: ${money(p.prevAmount)}${p.approvedBy ? ` · tasdiqladi: ${p.approvedBy}` : ""}`} style={{ fontSize: 11, fontWeight: 600, color: THEME.muted, marginLeft: 6 }}>(avval {money(p.prevAmount)})</span>}</div>
                     <div style={{ fontSize: 11, color: THEME.muted }}>{p.date} &middot; {paymentTypeLabel(p.paymentType)}{p.comment ? ` · ${p.comment}` : ""}</div>
                   </div>
                   {(() => {
