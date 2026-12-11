@@ -86,7 +86,10 @@ module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmplo
       const tokens = readJson("uvix:tgLinkTokens", {});
       const t = tokens[code];
       if (!t || t.exp < Date.now()) {
-        await api("sendMessage", { chat_id: chatId, text: "Salom! Bu UVIX boti. Ulanish uchun UVIX ilovasida <b>«Telegram'ni ulash»</b> tugmasini bosing.", parse_mode: "HTML" }).catch(() => {});
+        const me = empOfChat(chatId), emp = me && readEmployees().find((e) => e.id === me);
+        await api("sendMessage", { chat_id: chatId, parse_mode: "HTML", text: emp
+          ? `✅ Siz UVIX'ga ulangansiz: <b>${escapeHtml(emp.name)}</b>.${code ? "\n(Bu ulash havolasi eskirgan — kerak emas.)" : ""}`
+          : `Salom! Bu UVIX boti. ${code ? "Bu ulash havolasi eskirgan yoki ishlatilgan. " : ""}Ulanish uchun UVIX ilovasida <b>Sozlamalar → Bildirishnomalar → «Telegram'ni ulash»</b> tugmasini bosing va ochilgan botda <b>Start</b>ni bosing.` }).catch(() => {});
         return;
       }
       delete tokens[code];

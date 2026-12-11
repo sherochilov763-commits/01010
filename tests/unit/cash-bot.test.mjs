@@ -135,6 +135,9 @@ test("huquq: operator yoza olmaydi; katta menejer faqat o'z yo'nalishi (kassa tu
   const t = setup();
   await t.say("op", "-10 000 taksi");
   assert.match(t.last().text, /faqat rahbar va katta menejer/);
+  assert.match(t.last().text, /Aziza/, "kim sifatida ulangani aytiladi");
+  await t.cash.handle({ empId: null, chatId: "begona", message: { text: "-550 000" } });
+  assert.match(t.last().text, /hech bir xodimga ulanmagan/);
   await t.say("mgr", "-10 000 taksi");
   assert.match(t.last().text, /ONYX naqd · Chiqim/);
   assert.ok(!t.btns().some((b) => /UVIX naqd/.test(b.text)));

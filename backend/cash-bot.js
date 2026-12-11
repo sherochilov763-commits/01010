@@ -299,7 +299,14 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       if (msg?.message_id) bot.api("editMessageReplyMarkup", { chat_id: chatId, message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     }
     if (!canCash(emp)) {
-      if (isCmd || entry || isCb) await say(chatId, "Kassa yozuvlari faqat rahbar va katta menejer uchun (Telegram UVIX'ga ulangan bo'lishi kerak).");
+      if (isCmd || entry || isCb) {
+        const ROLE = { manager: "menejer", operator: "operator", designer: "dizayner", printer: "pechatchi", installer: "montajchi" };
+        const all = m.empId ? (readEmployees() || []).find((e) => e.id === m.empId) : null;
+        await say(chatId, !m.empId
+          ? "Bu Telegram akkaunt UVIX'dagi hech bir xodimga ulanmagan.\n\nUlash: UVIX ilovasida <b>Sozlamalar → Bildirishnomalar → «Telegram'ni ulash»</b> → ochilgan botda <b>Start</b> (shu akkauntdan)."
+          : !emp ? `Ulangan xodim (${esc(all?.name || m.empId)}) faol emas yoki o'chirilgan.`
+          : `Siz <b>${esc(emp.name)}</b> (${ROLE[emp.role] || emp.role}) sifatida ulangansiz — kassa yozuvlari faqat rahbar va katta menejer uchun.`);
+      }
       return isCmd || !!entry || isCb;
     }
     if (isCb) { await onCallback(chatId, emp, data); return true; }
