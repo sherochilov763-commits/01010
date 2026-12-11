@@ -30,8 +30,9 @@ export function BottomNav({ view: rawView, navView, tabs: tabKeys, onNavigate, o
   // Menyu A varianti: panelda bo'lim o'zi bo'lsa — o'zi yonadi, bo'lmasa ota bo'limi (Rasxod → Kassalar)
   const view = mainKeys.includes(rawView) ? rawView : navView || rawView;
   const moreActive = !mainKeys.includes(view);
-  // Pastki menyuda faqat yangi chat xabarlari soni; «Chatlar» panelda bo'lmasa — «Yana» ustida
-  const tabBadge = (k) => (k === "chats" || (k === "__more" && !mainKeys.includes("chats")) ? badges?.chats || 0 : 0);
+  // Pastki menyuda: yangi chat xabarlari va (173) «Pul» — belgilanmagan karta yozuvlari; bo'lim panelda bo'lmasa — «Yana» ustida
+  const LIVE = ["chats", "kassa"];
+  const tabBadge = (k) => (LIVE.includes(k) ? badges?.[k] || 0 : k === "__more" ? LIVE.filter((x) => !mainKeys.includes(x)).reduce((s, x) => s + (badges?.[x] || 0), 0) : 0);
 
   useEffect(() => {
     const on = () => { if (more) setMoreOpen(true); else onMore?.(); };
