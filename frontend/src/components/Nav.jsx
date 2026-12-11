@@ -15,7 +15,7 @@ export const NAV_SHORT = {
 const ALL_KEYS = NAV.map((n) => n.key);
 // Menyu A varianti (eskiz 121): bu bo'limlar menyuda alohida turmaydi — ota bo'lim ichida tab bo'ladi.
 // Faqat ota bo'lim shu xodimga ochiq bo'lsa; aks holda bo'lim avvalgidek menyuda qoladi (huquq yo'qolmasin).
-export const NAV_PARENT = { expense: "kassa", operations: "kassa", attendance: "employees", categories: "settings" };
+export const NAV_PARENT = { expense: "kassa", operations: "kassa", card: "kassa", attendance: "employees", categories: "settings" };
 const DEFAULT_BAR = ["dashboard", "orders", "expense", "crm"];
 // Telefon pastki paneli — xodim o'zi tanlamagan bo'lsa, rolga mos standart
 export const ROLE_BAR = {

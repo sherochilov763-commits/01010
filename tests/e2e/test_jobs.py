@@ -76,7 +76,7 @@ async def main():
         api("/api/kv/uvix:employees", {"value": json.dumps(el)}, adm, method="PUT")
         await d.reload(); await d.wait_for_timeout(2500)
         await nav(d, "Rasxod")
-        await d.locator("button", has_text="Yangi rasxod").click(); await d.wait_for_timeout(500)
+        await new_expense(d)
         m = d.locator(".uvix-modal-panel")
         await m.locator("select").filter(has=d.locator("option[value='Xodimlar']")).first.select_option("Xodimlar"); await d.wait_for_timeout(300)
         await m.locator("[data-testid=tx-employee]").select_option("jasur"); await d.wait_for_timeout(200)

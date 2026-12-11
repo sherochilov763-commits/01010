@@ -7,7 +7,7 @@ import { JobsView } from "./views/jobs/JobsView.jsx";
 import { GeoTracker } from "./views/jobs/GeoTracker.jsx";
 import { PermsContext, usePermsState } from "./lib/perms.jsx";
 import { ViewAsBanner } from "./components/ViewAsBanner.jsx";
-import { exitViewAs, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
+import { bulkMarkCardTx, exitViewAs, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
 import { LineChip, LineSelector, LineStrip } from "./components/LineSelector.jsx";
 import { LineContext, WorkStatsContext, applyLineProfiles, scopeByLine, useLineState } from "./lib/lines.js";
 import { ExpenseRulesContext, rulesFrom } from "./lib/expenseRules.js";
@@ -45,7 +45,7 @@ import { resetAttendance } from "./lib/attendanceStore.js";
 import { StorageWarning } from "./components/StorageWarning.jsx";
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, LEAD_STAGES, NAV, isWorkerRole } from "./constants.js";
 import { generateOrderNumber, orderDebt } from "./lib/finance.js";
-import { money, paymentTypeLabel, uid } from "./lib/format.js";
+import { localDateStr, money, paymentTypeLabel, uid } from "./lib/format.js";
 import { resumePending, storageGet, storageRefresh, storageSet, subscribeRemote } from "./lib/kv.js";
 import { SaveStatus } from "./components/SaveStatus.jsx";
 import { VoiceAssistant, VoiceHeaderButton, VOICE_CSS } from "./components/VoiceAssistant.jsx";
@@ -72,6 +72,7 @@ const OperationsView = lazy(() => import("./views/OperationsView.jsx").then((m) 
 const ReportView = lazy(() => import("./views/ReportView.jsx").then((m) => ({ default: m.ReportView })));
 const CRMView = lazy(() => import("./views/crm/CRMView.jsx").then((m) => ({ default: m.CRMView })));
 const ChatsView = lazy(() => import("./views/crm/ChatsView.jsx").then((m) => ({ default: m.ChatsView })));
+const TransactionFormLazy = lazy(() => import("./views/expenses/TransactionForm.jsx").then((m) => ({ default: m.TransactionForm })));
 const ExpenseView = lazy(() => import("./views/expenses/ExpenseView.jsx").then((m) => ({ default: m.ExpenseView })));
 const OrdersView = lazy(() => import("./views/orders/OrdersView.jsx").then((m) => ({ default: m.OrdersView })));
 const SettingsView = lazy(() => import("./views/settings/SettingsView.jsx").then((m) => ({ default: m.SettingsView })));
@@ -159,6 +160,8 @@ function AppInner() {
   const [openChatId, setOpenChatId] = useState(null); // CRM → Chatlar: ochiladigan suhbat
   const [cardAction, setCardAction] = useState(null); // 137-eskiz: «Kartaga pul tushdi» oynasidan — {id, mode, n}
   const [quickAdd, setQuickAdd] = useState(null); // {kind: "order"|"expense", n} — pastki "+" tugmasidan
+  // 171: «Pul»dagi rasxod formasi (modal) — boshqa bo'limga o'tilsa yopiladi (yangi ochilgani — qoladi)
+  useEffect(() => { setQuickAdd((q) => (q?.kind === "expense" && Date.now() - q.n > 800 ? null : q)); }, [view]);
   // «Smeta / Buyurtma» oynasi (138–140-eskiz): { lead?, prefill?, payment?, cardTx? } — istalgan bo'limdan ochiladi
   const [quoteSheet, setQuoteSheet] = useState(null);
   const [cmdkOpen, setCmdkOpen] = useState(false);
@@ -529,6 +532,21 @@ function AppInner() {
     }
     persistTx(next);
     showToast(isEdit ? "O‘zgartirildi" : "Qo‘shildi");
+  }
+  // 171: Pul → Rasxodlar — belgilanganlarni ommaviy tuzatish (kategoriya / korxona)
+  function updateTransactions(list) {
+    const m = new Map(list.map((t) => [t.id, t]));
+    persistTx(transactions.map((t) => m.get(t.id) || t));
+    addLog(`Rasxodlar tahrirlandi: ${list.length} ta`);
+    showToast(`${list.length} ta rasxod yangilandi`);
+  }
+  // 171: Pul → Kirimlar — bog'lanmagan karta kirimlarini buyurtmaga to'lov qilib bog'lash
+  async function linkCardToOrder(list, o) {
+    const pays = list.map((t) => ({ id: uid(), amount: Math.round(t.amount), date: localDateStr(new Date(t.at)), paymentType: "karta", comment: `Karta${t.card ? ` ••${t.card}` : ""} · ${t.merchant || t.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }));
+    addPayment(o.id, pays);
+    const out = await bulkMarkCardTx(list.map((t, i) => ({ id: t.id, patch: { orderId: o.id, paymentId: pays[i].id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false } })));
+    showToast(`${list.length} ta kirim — ${o.orderNumber || o.customer} ga bog'landi`);
+    return out;
   }
   // 169: Karta — «Bekor qilish» bir nechta rasxodni bitta yozishda chiqindiga o'tkazadi
   function deleteTransactionIds(ids) {
@@ -1328,7 +1346,13 @@ function AppInner() {
             {navView === "kassa" && (isAdmin || C("kassa.view")) ? (
               <KassaView orders={activeOrders} transactions={activeTransactions} isAdmin={isAdmin} canCash={C("kassa.view")} currentUser={currentUser} showToast={showToast}
                 section={view} onSection={goView}
-                onQuickExpense={(prefill) => { goView("expense"); setQuickAdd({ kind: "expense", n: Date.now(), prefill }); }}
+                onQuickExpense={(prefill) => setQuickAdd({ kind: "expense", n: Date.now(), prefill })}
+                categories={categories} employees={employees} settings={settings} onSaveTx={saveTransaction} onUpdateTxs={updateTransactions} onLinkCard={linkCardToOrder}
+                cardView={isAdmin ? (card, onData) => (
+                  <CardView key={card} fixedCard={card} embedded onData={onData} currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
+                    onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}
+                    transactions={activeTransactions} onDeleteTxIds={deleteTransactionIds} onDeletePayment={deletePayment} />
+                ) : null}
                 opsView={navCfg.can("operations") ? (
                   <OperationsView
                     orders={lOrders}
@@ -1341,24 +1365,16 @@ function AppInner() {
                     initialFilter={navFilter}
                   />
                 ) : null}
-                expenseView={navCfg.can("expense") ? (
-                  <ExpenseView
-                    quickAddNonce={quickAdd?.kind === "expense" ? quickAdd.n : 0}
-                    quickAddPrefill={quickAdd?.kind === "expense" ? quickAdd.prefill : null}
-                    onQuickAddHandled={() => setQuickAdd(null)}
-                    transactions={scope.txList}
-                    orders={myOrders}
-                    employees={employees}
-                    currentUser={currentUser}
-                    categories={categories}
-                    onAddCategory={addCategory}
-                    onAddSubcategory={addSubcategory}
-                    onSave={saveTransaction}
-                    onDelete={deleteTransaction}
-                  />
-                ) : null}
               />
-            ) : <>
+            ) : null}
+            {navView === "kassa" && (isAdmin || C("kassa.view")) && quickAdd?.kind === "expense" && (
+              <Suspense fallback={null}>
+                <TransactionFormLazy preset={quickAdd.prefill || undefined} currentUser={currentUser} categories={categories} orders={myOrders} employees={employees} allowSplit
+                  onAddCategory={addCategory} onAddSubcategory={addSubcategory} onClose={() => setQuickAdd(null)}
+                  onSave={(tx) => { saveTransaction(tx, false); setQuickAdd(null); }} />
+              </Suspense>
+            )}
+            {navView === "kassa" && (isAdmin || C("kassa.view")) ? null : <>
               {view === "expense" && (
                 <ExpenseView
                   quickAddNonce={quickAdd?.kind === "expense" ? quickAdd.n : 0}
@@ -1401,7 +1417,7 @@ function AppInner() {
                 onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} />
             )}
             {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} />}
-            {view === "card" && isAdmin && (
+            {navView === "card" && isAdmin && (
               <CardView currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
                 onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}
                 transactions={activeTransactions} onDeleteTxIds={deleteTransactionIds} onDeletePayment={deletePayment} />

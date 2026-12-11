@@ -104,13 +104,17 @@ async def mob_login(pg, name, pin):
     await pg.locator(".ul-primary", has_text="Kirish").click()
 
 # Menyu A varianti (121-eskiz): bu bo'limlar ota bo'lim ichida — menyuda bo'lmasa, o'sha yo'l bilan ochiladi
+# 171: «Kassalar» → «Pul»; Rasxod (rahbar/kassa huquqi bilan) → Pul ichidagi «Rasxodlar» tahlili; Karta → Pul → birinchi karta hamyoni
+NAV_ALIAS = {"Kassalar": "Pul"}
 NAV_INSIDE = {
-    "Rasxod": ("Kassalar", ["[role=tab][data-tab=exp]"]),
-    "Operatsiyalar": ("Kassalar", ["[role=tab][data-tab=moves]", "[data-moves=all]"]),
+    "Rasxod": ("Pul", ["[role=tab][data-tab=rx]"]),
+    "Operatsiyalar": ("Pul", ["[role=tab][data-tab=moves]", "[data-moves=all]"]),
+    "Karta": ("Pul", ["[role=tab][data-tab=bal]", "[data-testid=pul-wallets] [data-w^='card:']"]),
     "Davomat": ("Xodimlar", ["[data-testid=section-tabs] [data-tab=attendance]"]),
     "Kategoriyalar": ("Sozlamalar", ["[data-section=bolimlar]", "[data-testid=modules-section] button:has-text('Kategoriyalar')"]),
 }
 async def nav(pg, name):
+    name = NAV_ALIAS.get(name, name)
     found = await pg.evaluate(f"(() => {{ const b = [...document.querySelectorAll('.uvix-nav-item')].find(b=>b.textContent.trim().startsWith({name!r})); if (b) b.click(); return !!b; }})()")
     if not found and name in NAV_INSIDE:
         parent, steps = NAV_INSIDE[name]
@@ -120,6 +124,19 @@ async def nav(pg, name):
     elif not found:
         raise RuntimeError(f"menyuda yo'q: {name}")
     await pg.wait_for_timeout(1100)
+
+# Yangi rasxod formasi: Rasxod bo'limi (operator) — «Yangi rasxod»; Pul (rahbar) — hamyon → «Kirim / chiqim» → rasxod formasi
+async def new_expense(pg):
+    b = pg.locator("button", has_text="Yangi rasxod")
+    if await b.count():
+        await b.first.click()
+    else:
+        await pg.locator("[role=tab][data-tab=bal]").first.click(); await pg.wait_for_timeout(500)
+        cash = pg.locator("[data-testid=pul-wallets] [data-w^='naqd:']")
+        if await cash.count(): await cash.first.click(); await pg.wait_for_timeout(300)
+        await pg.locator("[data-testid=wallet-add]").click(); await pg.wait_for_timeout(300)
+        await pg.locator("[data-testid=wallet-add-expense]").click()
+    await pg.wait_for_timeout(600)
 
 async def close_modal(pg):
     await pg.locator(".uvix-modal-panel [aria-label=Yopish]").last.click(); await pg.wait_for_timeout(500)

@@ -824,9 +824,13 @@ export const bulkMarkCardTx = (items) => cardReq("/bulk", { method: "POST", body
 export const saveCardRule = (rule) => cardReq("/rules", { method: "POST", body: JSON.stringify(rule) });
 export const deleteCardRule = (id) => cardReq(`/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
 // Karta uchun alohida shaxsiy Telegram akkaunt (faqat CardXabar o'qiladi)
-export const fetchCardAccount = () => cardReq("/account");
-export const disconnectCardAccount = () => cardReq("/account/disconnect", { method: "POST" });
-export const cardAccountLogin = (step, body = {}) => (step ? cardReq(`/account/login/${step}`, { method: "POST", body: JSON.stringify(body) }) : cardReq("/account/login"));
+// 171: karta akkauntlari slot bilan — "CARD" (asosiy), "CARD2" (boshqa Telegram)
+const slotQ = (slot) => (slot && slot !== "CARD" ? `?slot=${encodeURIComponent(slot)}` : "");
+export const fetchCardAccount = (slot) => cardReq(`/account${slotQ(slot)}`);
+export const fetchCardAccounts = () => cardReq("/accounts").then((d) => d.accounts || []);
+export const disconnectCardAccount = (slot) => cardReq(`/account/disconnect${slotQ(slot)}`, { method: "POST" });
+export const cardAccountLogin = (step, body = {}, slot) => (step ? cardReq(`/account/login/${step}${slotQ(slot)}`, { method: "POST", body: JSON.stringify(body) }) : cardReq(`/account/login${slotQ(slot)}`));
+export const saveCardCfg = (card, patch) => cardReq(`/cards/${encodeURIComponent(card)}`, { method: "PATCH", body: JSON.stringify(patch) }).then((d) => d.cards || {});
 
 // ---- Jamoa «Muhokama» chati (128-eskiz): lid/buyurtma bo'yicha ichki chat ----
 export const fetchTeamThreads = (threads) => (threads.length ? apiReq(`/team-chat?threads=${encodeURIComponent(threads.join(","))}`).then((d) => d.threads || {}) : Promise.resolve({}));
@@ -857,3 +861,16 @@ export async function saveCashCount(line, counted, note) {
   if (!res.ok) throw new Error(data.message || "Sanashni saqlab bo'lmadi");
   return data;
 }
+
+// ---- 172: Telegram mavzuli guruh («UVIX Ish») ----
+async function tgGroupReq(path = "", opts = {}) {
+  const res = await fetch(`${API_BASE}/tg-group${path}`, { ...opts, headers: { "Content-Type": "application/json", ...authHeaders() } });
+  if (res.status === 401) { clearToken(); throw new Error("unauthorized"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || `Xato ${res.status}`);
+  return data;
+}
+export const fetchTgGroup = () => tgGroupReq();
+export const saveTgGroup = (patch) => tgGroupReq("", { method: "PATCH", body: JSON.stringify(patch) });
+export const disconnectTgGroup = () => tgGroupReq("/disconnect", { method: "POST" });
+export const testTgGroup = () => tgGroupReq("/test", { method: "POST" });

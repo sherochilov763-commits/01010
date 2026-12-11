@@ -19,7 +19,7 @@ const KEYWORDS = {
   expense: "rasxod xarajat pul chiqim",
   operations: "operatsiya pul kirim chiqim to'lov kassa",
   report: "hisobot foyda pul",
-  kassa: "kassa qoldiq naqd bank harakat operatsiya rasxod chiqim xarajat",
+  kassa: "pul kassa qoldiq naqd bank karta hamyon kirim harakat operatsiya rasxod chiqim xarajat",
   categories: "kategoriya material",
   employees: "xodim ishchi hodim jamoa davomat keldi ketdi",
   paint: "bo'yoq kraska ombor",

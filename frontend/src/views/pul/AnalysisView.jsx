@@ -1,0 +1,327 @@
+// AnalysisView.jsx — 171: «Pul» → Kirimlar / Rasxodlar tahlili (eskiz 171).
+// Ro'yxat yoki kalendar (har kun: summa, eng katta 2 kategoriya, rang to'qligi); kunni bossangiz jadval shu kunga.
+// Filtr: korxona, kategoriya/manba, hamyon, «⚠ Kategoriyasiz» / «Bog'lanmagan». Belgilab ommaviy tuzatish.
+// O'ngda: kategoriya/manba bo'yicha (o'tgan oy bilan %), korxona jami, Top mijozlar. Excel — joriy filtr bilan.
+// Yangi rasxod bu yerda yozilmaydi — faqat hamyonda.
+import { useMemo, useState } from "react";
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, Search, X } from "lucide-react";
+import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
+import { LINE_META, lineOfOrder, txLine } from "../../lib/lines.js";
+import { activePayments } from "../../lib/finance.js";
+import { PAY_LABEL } from "../../lib/kassa.js";
+import { fmt, localDateStr, todayStr } from "../../lib/format.js";
+import { exportSheets } from "../../lib/excel.js";
+import { KORXONA } from "./QuickExpense.jsx";
+import { LineTag } from "../../components/LineSwitcher.jsx";
+import { THEME } from "../../theme.js";
+
+const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
+const WD = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
+const SHORT = { UVIXPRINT: "UVIX", UVONYX: "ONYX", common: "Umumiy" };
+const PAY = (v) => (v === "perechisleniye" ? "bank" : PAY_LABEL[v] ? v : "naqd");
+const addMonth = (m, d) => { const [y, mo] = m.split("-").map(Number); const x = new Date(y, mo - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; };
+const UNCAT = "Kategoriyasiz";
+export const UNLINKED = "Bog'lanmagan";
+const isUncat = (r) => !r.cat || r.cat === UNCAT;
+const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? `${(n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(".0", "")} mln` : a >= 1e3 ? `${Math.round(n / 1e3)} ming` : fmt(n); };
+
+// Kirim / rasxod yozuvlarini bitta ko'rinishga keltiramiz
+export function pulRows(mode, { orders = [], transactions = [], transfers = [], cardItems = [], cardsCfg = {} }) {
+  const lineById = new Map(orders.map((o) => [o.id, lineOfOrder(o)]));
+  if (mode === "out") {
+    return transactions.filter((t) => t && !t.deletedAt && (t.type || "chiqim") === "chiqim").map((t) => {
+      const k = txLine(t, lineById);
+      const wl = ["UVIXPRINT", "UVONYX"].includes(t.paidFrom) ? t.paidFrom : k === "common" ? "UVIXPRINT" : k;
+      return { id: t.id, kind: "tx", date: t.date, amount: Number(t.amount) || 0, title: t.note || t.subcategory || t.category || "—", cat: t.category || "", sub: t.subcategory || "", korxona: k, wallet: `${PAY_LABEL[PAY(t.paymentType)]} ${SHORT[wl]}`, who: t.createdBy || "", src: t };
+    });
+  }
+  const out = [];
+  for (const o of orders) {
+    if (!o || o.deletedAt) continue;
+    const l = lineOfOrder(o);
+    for (const p of activePayments(o)) out.push({ id: `p:${p.id}`, kind: "pay", date: p.date, amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), cat: "Buyurtma to'lovi", customer: o.customer || "", korxona: l, wallet: `${PAY_LABEL[PAY(p.paymentType)]} ${SHORT[l]}`, who: p.createdBy || "" });
+  }
+  for (const r of transfers) {
+    if (!r || r.deletedAt || r.kind !== "income") continue;
+    out.push({ id: `i:${r.id}`, kind: "income", date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "Boshqa kirim", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.createdBy || "" });
+  }
+  for (const t of cardItems) {
+    if (!t || t.dir !== "in" || t.personal || t.orderId || t.txId) continue;
+    if (t.card && cardsCfg[t.card]?.hidden) continue;
+    const cfg = cardsCfg[t.card] || {};
+    out.push({ id: `c:${t.id}`, kind: "card", date: localDateStr(new Date(t.at)), amount: Number(t.amount) || 0, title: t.merchant || t.kind || "Karta kirimi", cat: UNLINKED, korxona: cfg.line || "UVIXPRINT", wallet: cfg.name || `Karta ••${t.card || ""}`, who: "CardXabar", card: t });
+  }
+  return out;
+}
+
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard }) {
+  const isMobile = useIsMobile();
+  const wide = !useIsMobile(1099);
+  const isIn = mode === "in";
+  const [month, setMonth] = useState(() => todayStr().slice(0, 7));
+  const [view, setViewRaw] = useState(() => { try { return localStorage.getItem("uvix:pulAnView") || "list"; } catch { return "list"; } });
+  const setView = (v) => { setViewRaw(v); try { localStorage.setItem("uvix:pulAnView", v); } catch { /* */ } };
+  const [day, setDay] = useState("");
+  const [fK, setFK] = useState("all");
+  const [fCat, setFCat] = useState("");
+  const [fW, setFW] = useState("");
+  const [flag, setFlag] = useState(false);
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(() => new Set());
+  const [xl, setXl] = useState(false);
+  const [linkPick, setLinkPick] = useState(false);
+
+  const all = useMemo(() => pulRows(mode, { orders, transactions, transfers: transfers || [], cardItems: cardItems || [], cardsCfg: cardsCfg || {} }), [mode, orders, transactions, transfers, cardItems, cardsCfg]);
+  const prevM = addMonth(month, -1);
+  const inMonth = useMemo(() => all.filter((r) => String(r.date).startsWith(month)), [all, month]);
+  const inPrev = useMemo(() => all.filter((r) => String(r.date).startsWith(prevM)), [all, prevM]);
+  const ql = q.trim().toLowerCase();
+  const base = inMonth.filter((r) => (fK === "all" || r.korxona === fK) && (!fCat || r.cat === fCat) && (!fW || r.wallet === fW) && (!flag || (isIn ? r.cat === UNLINKED : isUncat(r))) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql)));
+  const shown = (day ? base.filter((r) => r.date === day) : base).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const total = shown.reduce((s, r) => s + r.amount, 0);
+  const cats = [...new Set(inMonth.map((r) => r.cat || UNCAT))].sort();
+  const wallets = [...new Set(inMonth.map((r) => r.wallet))].sort();
+  const flagN = inMonth.filter((r) => (isIn ? r.cat === UNLINKED : isUncat(r))).length;
+
+  // Kalendar: kun → { sum, cats }
+  const byDay = useMemo(() => { const m = new Map(); for (const r of base) { if (!m.has(r.date)) m.set(r.date, { sum: 0, cats: {} }); const x = m.get(r.date); x.sum += r.amount; const c = r.cat || UNCAT; x.cats[c] = (x.cats[c] || 0) + r.amount; } return m; }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
+  const maxDay = Math.max(1, ...[...byDay.values()].map((x) => x.sum));
+  const [y, mo] = month.split("-").map(Number);
+  const lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7, days = new Date(y, mo, 0).getDate();
+  const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
+  while (cells.length % 7) cells.push(null);
+
+  // O'ng panel
+  const sumBy = (rows, key) => rows.reduce((m, r) => { const k = key(r); m[k] = (m[k] || 0) + r.amount; return m; }, {});
+  const filt = (rows) => rows.filter((r) => fK === "all" || r.korxona === fK);
+  const catNow = sumBy(filt(inMonth), (r) => r.cat || UNCAT), catPrev = sumBy(filt(inPrev), (r) => r.cat || UNCAT);
+  const catList = Object.entries(catNow).sort((a, b) => b[1] - a[1]);
+  const catTot = catList.reduce((s, [, v]) => s + v, 0) || 1;
+  const korx = sumBy(inMonth, (r) => r.korxona);
+  const topCust = isIn ? Object.entries(sumBy(filt(inMonth).filter((r) => r.customer), (r) => r.customer)).sort((a, b) => b[1] - a[1]).slice(0, 6) : [];
+
+  const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const selRows = shown.filter((r) => sel.has(r.id));
+  const editable = isIn ? selRows.filter((r) => r.kind === "card") : selRows.filter((r) => r.kind === "tx");
+  function bulkSet(patch) {
+    const list = editable.map((r) => ({ ...r.src, ...patch(r.src), editedBy: currentUser?.name || "", editedAt: new Date().toISOString() }));
+    if (list.length) onUpdateTxs(list);
+    setSel(new Set());
+  }
+
+  async function doExport(opts) {
+    const label = isIn ? "Kirimlar" : "Rasxodlar";
+    const rows = shown.map((r) => ({ Sana: r.date, Izoh: r.title, [isIn ? "Manba" : "Kategoriya"]: r.cat || UNCAT, ...(isIn ? {} : { "Ichki tur": r.sub || "" }), Korxona: SHORT[r.korxona] || r.korxona, Hamyon: r.wallet, Kim: r.who, "Summa (so'm)": r.amount }));
+    const grp = (key, name) => Object.entries(sumBy(shown, key)).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ [name]: k, "Summa (so'm)": v, "Ulush %": Math.round((v / (total || 1)) * 1000) / 10 }));
+    const sheets = [{ name: "Ro'yxat", rows }];
+    if (opts.cat) sheets.push({ name: isIn ? "Manbalar" : "Kategoriyalar", rows: grp((r) => r.cat || UNCAT, isIn ? "Manba" : "Kategoriya") });
+    if (opts.korx) sheets.push({ name: "Korxona", rows: grp((r) => SHORT[r.korxona] || r.korxona, "Korxona") });
+    if (isIn && opts.cust) sheets.push({ name: "Mijozlar", rows: grp((r) => r.customer || "—", "Mijoz") });
+    if (opts.days) sheets.push({ name: "Kunlar", rows: Object.entries(sumBy(shown, (r) => r.date)).sort((a, b) => a[0].localeCompare(b[0])).map(([d, v]) => ({ Sana: d, "Summa (so'm)": v })) });
+    await exportSheets(sheets, `${label.toLowerCase()}-${MONTHS[mo - 1].toLowerCase()}-${y}`, { title: `${label} · ${MONTHS[mo - 1]} ${y}`, user: currentUser?.name, meta: [fK !== "all" ? `Korxona: ${SHORT[fK]}` : "", fCat ? `${isIn ? "Manba" : "Kategoriya"}: ${fCat}` : "", fW ? `Hamyon: ${fW}` : "", day ? `Kun: ${day}` : ""].filter(Boolean) });
+    setXl(false);
+  }
+
+  const chip = (on, onClick, children, extra = {}) => (
+    <button type="button" onClick={onClick} aria-pressed={on} {...extra}
+      style={{ padding: "6px 11px", borderRadius: 999, border: `1px solid ${on ? THEME.text : THEME.border}`, background: on ? THEME.text : THEME.card, color: on ? THEME.card : THEME.text, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 5 }}>{children}</button>
+  );
+  const seg = (on, onClick, children, extra = {}) => (
+    <button type="button" onClick={onClick} aria-pressed={on} {...extra}
+      style={{ border: 0, borderRadius: 8, padding: "6px 11px", display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", background: on ? THEME.card : "transparent", color: on ? THEME.text : THEME.muted, boxShadow: on ? THEME.shadowSm : "none" }}>{children}</button>
+  );
+  const sel2 = { ...getInputStyle(), width: "auto", height: 34, fontSize: 13, padding: "0 8px" };
+  const amtColor = isIn ? THEME.greenText : THEME.rose;
+  const sign = isIn ? "+" : "−";
+  const heat = isIn ? "79,203,122" : "255,122,107";
+
+  const side = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+      <Card data-testid="an-cats" style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ padding: "11px 14px", borderBottom: `1px solid ${THEME.border}`, display: "flex", alignItems: "baseline", gap: 6 }}>
+          <b style={{ fontSize: 14 }}>{isIn ? "Manbalar" : "Kategoriyalar"}</b><span style={{ fontSize: 12, color: THEME.muted }}>· {MONTHS[mo - 1].toLowerCase()} · o'tgan oy bilan</span>
+        </div>
+        {catList.length === 0 && <div style={{ padding: 14, fontSize: 13, color: THEME.muted }}>Bu oyda yozuv yo'q</div>}
+        {catList.slice(0, 10).map(([c, v]) => {
+          const p = catPrev[c] || 0, d = p ? Math.round(((v - p) / p) * 100) : null;
+          const up = d != null && d > 0;
+          return (
+            <button key={c} type="button" data-an-cat={c} onClick={() => setFCat(fCat === c ? "" : c)}
+              style={{ width: "100%", textAlign: "left", border: 0, borderTop: `1px solid ${THEME.border}`, background: fCat === c ? THEME.blueBg : "transparent", padding: "9px 14px", cursor: "pointer", fontFamily: "inherit", color: THEME.text, display: "flex", flexDirection: "column", gap: 5 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: c === UNCAT || c === UNLINKED ? THEME.amber : THEME.text }}>{c}</span>
+                <b style={{ fontVariantNumeric: "tabular-nums" }}>{short(v)}</b>
+                <span style={{ width: 48, textAlign: "right", fontSize: 11.5, fontWeight: 700, color: d == null ? THEME.muted : (up === !isIn ? THEME.rose : THEME.greenText) }}>{d == null ? "yangi" : `${d > 0 ? "+" : ""}${d}%`}</span>
+              </span>
+              <span style={{ height: 5, borderRadius: 4, background: THEME.chip, overflow: "hidden" }}><i style={{ display: "block", height: "100%", width: `${Math.max(2, (v / catTot) * 100)}%`, background: amtColor, opacity: 0.75 }} /></span>
+            </button>
+          );
+        })}
+      </Card>
+      <Card data-testid="an-korxona" style={{ padding: "11px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+        <b style={{ fontSize: 14 }}>Korxona</b>
+        {KORXONA.filter(([k]) => korx[k] || k !== "common" || !isIn).map(([k, l]) => (
+          <div key={k} data-korx={k} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            <span style={{ width: 8, height: 8, borderRadius: 4, background: LINE_META[k]?.color || THEME.muted }} /><span style={{ flex: 1 }}>{l}</span>
+            <b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(korx[k] || 0)}</b>
+          </div>
+        ))}
+      </Card>
+      {isIn && topCust.length > 0 && (
+        <Card data-testid="an-customers" style={{ padding: "11px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+          <b style={{ fontSize: 14 }}>Top mijozlar</b>
+          {topCust.map(([c, v], i) => <div key={c} style={{ display: "flex", gap: 8, fontSize: 13 }}><span style={{ color: THEME.muted, width: 14 }}>{i + 1}</span><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c}</span><b style={{ fontVariantNumeric: "tabular-nums" }}>{short(v)}</b></div>)}
+        </Card>
+      )}
+    </div>
+  );
+
+  return (
+    <div data-testid={`an-${mode}`} style={wide ? { display: "grid", gridTemplateColumns: "minmax(0, 1.55fr) minmax(300px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" onClick={() => { setMonth(addMonth(month, -1)); setDay(""); }} aria-label="Oldingi oy" data-testid="an-prev" style={navBtn()}><ChevronLeft size={16} /></button>
+          <b data-testid="an-month" style={{ fontSize: 15.5, minWidth: 118, textAlign: "center" }}>{MONTHS[mo - 1]} {y}</b>
+          <button type="button" onClick={() => { setMonth(addMonth(month, 1)); setDay(""); }} aria-label="Keyingi oy" data-testid="an-next" style={navBtn()}><ChevronRight size={16} /></button>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
+            <div role="tablist" aria-label="Ko'rinish" data-testid="an-view" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3 }}>
+              {seg(view === "list", () => setView("list"), <><List size={14} /> Ro'yxat</>, { "data-v": "list", role: "tab" })}
+              {seg(view === "cal", () => setView("cal"), <><CalendarDays size={14} /> Kalendar</>, { "data-v": "cal", role: "tab" })}
+            </div>
+            <Button variant="ghost" onClick={() => setXl(true)} data-testid="an-excel"><Download size={14} /> Excel</Button>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} data-testid="an-filters">
+          {[["all", "Hammasi"], ...KORXONA.filter(([k]) => !isIn || k !== "common")].map(([k, l]) => chip(fK === k, () => setFK(k), l, { key: k, "data-fk": k }))}
+          <select value={fCat} onChange={(e) => setFCat(e.target.value)} style={sel2} aria-label={isIn ? "Manba" : "Kategoriya"} data-testid="an-fcat">
+            <option value="">{isIn ? "Barcha manbalar" : "Barcha kategoriyalar"}</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select value={fW} onChange={(e) => setFW(e.target.value)} style={sel2} aria-label="Hamyon" data-testid="an-fw">
+            <option value="">Barcha hamyonlar</option>{wallets.map((w) => <option key={w} value={w}>{w}</option>)}
+          </select>
+          {chip(flag, () => setFlag(!flag), <><AlertTriangle size={13} /> {isIn ? UNLINKED : UNCAT}{flagN ? ` · ${flagN}` : ""}</>, { "data-testid": "an-flag" })}
+          <span style={{ position: "relative", flex: "1 1 150px", minWidth: 130 }}>
+            <Search size={14} style={{ position: "absolute", left: 9, top: 10, color: THEME.muted }} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Qidirish" aria-label="Qidirish" style={{ ...getInputStyle(), height: 34, paddingLeft: 28, fontSize: 13 }} />
+          </span>
+        </div>
+
+        {view === "cal" && (
+          <Card data-testid="an-calendar" style={{ padding: 0, overflow: "hidden" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
+              {WD.map((d) => <div key={d} style={{ padding: "7px 0", textAlign: "center", fontSize: 11.5, color: THEME.muted, borderBottom: `1px solid ${THEME.border}` }}>{d}</div>)}
+              {cells.map((d, i) => {
+                const x = d && byDay.get(d), on = d && d === day;
+                const top = x ? Object.entries(x.cats).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
+                const a = x ? 0.08 + 0.42 * (x.sum / maxDay) : 0;
+                return (
+                  <button key={i} type="button" disabled={!d} onClick={() => d && setDay(on ? "" : d)} data-day={d || undefined} data-sum={x ? x.sum : undefined}
+                    style={{ minHeight: isMobile ? 56 : 74, padding: "6px 7px", textAlign: "left", fontFamily: "inherit", border: 0, borderRight: (i % 7) < 6 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, background: x ? `rgba(${heat},${a})` : "transparent", outline: on ? `2px solid ${THEME.blue}` : 0, outlineOffset: -2, cursor: d ? "pointer" : "default", color: THEME.text, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+                    {d && <span style={{ fontSize: 12, fontWeight: d === todayStr() ? 800 : 600, color: d === todayStr() ? THEME.blue : THEME.text }}>{Number(d.slice(8))}</span>}
+                    {x && <span style={{ fontSize: 11.5, fontWeight: 700, color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{short(x.sum)}</span>}
+                    {!isMobile && top.map(([c]) => <span key={c} style={{ fontSize: 10.5, color: THEME.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c}</span>)}
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+        )}
+
+        <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 }}>
+            <b>{shown.length} ta</b><span style={{ color: THEME.muted }}>·</span><b data-testid="an-total" style={{ color: amtColor, fontVariantNumeric: "tabular-nums" }}>{sign}{fmt(total)}</b>
+            {day && <button type="button" onClick={() => setDay("")} data-testid="an-day-clear" style={{ marginLeft: "auto", border: 0, background: THEME.chip, borderRadius: 999, padding: "3px 10px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", color: THEME.text, display: "inline-flex", alignItems: "center", gap: 4 }}>{Number(day.slice(8))}-{MONTHS[mo - 1].toLowerCase()} <X size={12} /></button>}
+          </div>
+          {selRows.length > 0 && (
+            <div data-testid="an-bulk" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, background: THEME.blueBg }}>
+              <b style={{ fontSize: 13 }}>{selRows.length} tanlandi</b>
+              {isIn ? (editable.length ? <Button onClick={() => setLinkPick(true)} data-testid="an-bulk-link"><Link2 size={14} /> Buyurtmaga bog'lash ({editable.length})</Button> : <span style={{ fontSize: 12.5, color: THEME.muted }}>Faqat bog'lanmagan karta kirimlarini bog'lasa bo'ladi</span>) : <>
+                <select defaultValue="" onChange={(e) => { const [c, s] = e.target.value.split("\u0001"); if (c) bulkSet(() => ({ category: c, subcategory: s || "" })); }} style={sel2} data-testid="an-bulk-cat" aria-label="Kategoriya">
+                  <option value="">Kategoriya →</option>
+                  {Object.entries(categories || {}).flatMap(([c, subs]) => [<option key={c} value={c}>{c}</option>, ...(subs || []).filter((s) => s !== "Umumiy").map((s) => <option key={`${c}/${s}`} value={`${c}\u0001${s}`}>{c} / {s}</option>)])}
+                </select>
+                {KORXONA.map(([k, l]) => <Button key={k} variant="ghost" onClick={() => bulkSet((t) => ({ line: k, ...(t.paidFrom ? {} : { paidFrom: ["UVIXPRINT", "UVONYX"].includes(t.line) ? t.line : "UVIXPRINT" }) }))} data-bulk-k={k}>{l}</Button>)}
+              </>}
+              <button type="button" onClick={() => setSel(new Set())} style={{ marginLeft: "auto", border: 0, background: "none", color: THEME.muted, fontFamily: "inherit", cursor: "pointer", fontSize: 12.5 }}>Bekor</button>
+            </div>
+          )}
+          {shown.length === 0 && <div style={{ padding: 22, textAlign: "center", color: THEME.muted, fontSize: 13 }}>{day ? "Bu kunda yozuv yo'q" : "Bu filtrda yozuv yo'q"}</div>}
+          {shown.slice(0, 400).map((r) => {
+            const can = isIn ? r.kind === "card" : r.kind === "tx";
+            const warn = isIn ? r.cat === UNLINKED : isUncat(r);
+            return (
+              <label key={r.id} data-an-row={r.id} data-kind={r.kind} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
+                <input type="checkbox" checked={sel.has(r.id)} disabled={!can} onChange={() => toggle(r.id)} style={{ width: 16, height: 16, flexShrink: 0, opacity: can ? 1 : 0.3 }} aria-label="Tanlash" />
+                <span style={{ width: 46, fontSize: 12, color: THEME.muted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Number(String(r.date).slice(8))}-{MONTHS[Number(String(r.date).slice(5, 7)) - 1]?.slice(0, 3).toLowerCase()}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title}</span>
+                  <span style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, color: THEME.muted, minWidth: 0, flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 600, padding: "0 6px", borderRadius: 5, background: warn ? THEME.amberBg : THEME.chip, color: warn ? THEME.amber : THEME.text }}>{warn && !isIn ? "⚠ " : ""}{r.cat || UNCAT}{r.sub && r.sub !== "Umumiy" ? ` / ${r.sub}` : ""}</span>
+                    <LineTag line={r.korxona} /><span>{r.wallet}</span>{r.who && !isMobile ? <span>· {r.who}</span> : null}
+                  </span>
+                </span>
+                <b style={{ color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
+              </label>
+            );
+          })}
+        </Card>
+        {!isIn && <div style={{ fontSize: 12, color: THEME.muted }}>Yangi rasxod — «Hamyonlar»da, kerakli hamyon ichida yoziladi. Bu yerda: ko'rish, filtr, belgilab tuzatish va Excel.</div>}
+      </div>
+      {side}
+      {xl && <ExcelModal isIn={isIn} n={shown.length} label={`${isIn ? "kirimlar" : "rasxodlar"}-${MONTHS[mo - 1].toLowerCase()}-${y}.xlsx`} onClose={() => setXl(false)} onGo={doExport} />}
+      {linkPick && <LinkOrderModal orders={orders} rows={editable} onClose={() => setLinkPick(false)} onPick={async (o) => { setLinkPick(false); await onLinkCard?.(editable.map((r) => r.card), o); setSel(new Set()); }} />}
+    </div>
+  );
+}
+const navBtn = () => ({ width: 32, height: 32, borderRadius: 9, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, display: "grid", placeItems: "center", cursor: "pointer" });
+
+function ExcelModal({ isIn, n, label, onClose, onGo }) {
+  const [o, setO] = useState({ cat: true, korx: true, cust: true, days: false });
+  const [busy, setBusy] = useState(false);
+  const box = (k, l) => (
+    <label key={k} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, padding: "6px 0", cursor: "pointer" }}>
+      <input type="checkbox" checked={!!o[k]} onChange={() => setO({ ...o, [k]: !o[k] })} data-x={k} style={{ width: 16, height: 16 }} />{l}
+    </label>
+  );
+  return (
+    <Modal title="Excel'ga chiqarish" onClose={onClose} width={420}>
+      <div data-testid="an-excel-modal" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ fontSize: 12.5, color: THEME.muted, marginBottom: 4 }}>Joriy filtr bilan · {n} ta yozuv</div>
+        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, padding: "6px 0", color: THEME.muted }}><input type="checkbox" checked disabled style={{ width: 16, height: 16 }} />Ro'yxat (sana, izoh, {isIn ? "manba" : "kategoriya"}, korxona, hamyon, kim, summa)</label>
+        {box("cat", isIn ? "Manbalar bo'yicha jami" : "Kategoriyalar bo'yicha jami")}
+        {box("korx", "Korxona bo'yicha (UVIX / ONYX / Umumiy)")}
+        {isIn && box("cust", "Mijozlar bo'yicha")}
+        {box("days", "Kunlar bo'yicha")}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
+          <Button variant="ghost" onClick={onClose}>Bekor qilish</Button>
+          <Button disabled={busy || !n} data-testid="an-excel-go" onClick={async () => { setBusy(true); try { await onGo(o); } finally { setBusy(false); } }}><Download size={14} /> {busy ? "…" : `Yuklab olish · ${label}`}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function LinkOrderModal({ orders, rows, onClose, onPick }) {
+  const [q, setQ] = useState("");
+  const tot = rows.reduce((s, r) => s + r.amount, 0);
+  const ql = q.trim().toLowerCase();
+  const list = (orders || []).filter((o) => !o.deletedAt && (!ql || `${o.orderNumber || ""} ${o.customer || ""} ${o.phone || ""}`.toLowerCase().includes(ql))).slice(0, 60);
+  return (
+    <Modal title={`Buyurtmaga bog'lash · ${fmt(tot)} so'm`} onClose={onClose} width={460}>
+      <div data-testid="an-link-modal" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Raqam yoki mijoz" style={getInputStyle()} data-testid="an-link-q" />
+        <div style={{ maxHeight: 360, overflowY: "auto", border: `1px solid ${THEME.border}`, borderRadius: 12 }} className="uvix-scroll">
+          {list.map((o) => (
+            <button key={o.id} type="button" onClick={() => onPick(o)} data-link-order={o.id}
+              style={{ width: "100%", textAlign: "left", border: 0, borderBottom: `1px solid ${THEME.border}`, background: "transparent", padding: "10px 12px", fontFamily: "inherit", color: THEME.text, cursor: "pointer", display: "flex", gap: 8, fontSize: 13.5 }}>
+              <b>{o.orderNumber || "—"}</b><span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer}</span>
+            </button>
+          ))}
+          {list.length === 0 && <div style={{ padding: 14, color: THEME.muted, fontSize: 13 }}>Topilmadi</div>}
+        </div>
+        <div style={{ fontSize: 12, color: THEME.muted }}>Har bir karta kirimi tanlangan buyurtmaga alohida to'lov bo'lib yoziladi.</div>
+      </div>
+    </Modal>
+  );
+}

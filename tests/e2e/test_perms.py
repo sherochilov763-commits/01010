@@ -75,7 +75,7 @@ async def main():
         await d.locator("[data-emp-edit=aziza]").click(); await d.wait_for_timeout(500)
         await d.locator("[data-testid=emp-viewas]").click(); await d.wait_for_timeout(3000)
         ok("ko'k banner: kim bo'lib ko'rilmoqda", "Aziza" in await d.locator("[data-testid=viewas-banner]").inner_text())
-        ok("Aziza menyusi: Kassa bor (yo'nalishi), Sozlamalar → huquqlar yo'q", await d.locator(".uvix-nav-item", has_text="Kassa").count() == 1)
+        ok("Aziza menyusi: Kassa bor (yo'nalishi), Sozlamalar → huquqlar yo'q", await d.locator(".uvix-nav-item", has_text="Pul").count() == 1)
         await d.screenshot(path=OUT + "perms_viewas.png")
         va = await d.evaluate("localStorage.getItem('uvix_auth_token') || ''")
         if va:

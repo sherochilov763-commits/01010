@@ -1,18 +1,21 @@
 // KassaView.jsx — yo'nalishlar bo'yicha alohida kassalar (UVIXPRINT / UVONYX × naqd / karta / bank) va ichki o'tkazma.
 // Rahbar hammasini ko'radi va o'tkazma qiladi; katta menejer (kassa huquqi bilan) — faqat o'z yo'nalishi kassasini.
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, ArrowRightLeft, FileSpreadsheet, FileText, List, Send, Trash2, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CreditCard, FileSpreadsheet, FileText, Landmark, List, Plus, Send, Settings2, Trash2, TrendingUp, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
-import { fetchCashDay, saveCashCount } from "../storage.js";
+import { fetchCardTx, fetchCashDay, saveCashCount } from "../storage.js";
+import { QuickExpense } from "./pul/QuickExpense.jsx";
+import { AnalysisView } from "./pul/AnalysisView.jsx";
+import { CardsManager } from "./pul/CardsManager.jsx";
 import { WalletPanel } from "./kassa/WalletPanel.jsx";
 import { LineHeader } from "../components/LineSelector.jsx";
 import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
 import { monthsBetween } from "../lib/pnl.js";
 import { LINE_META, LINES, lineColor, useLine } from "../lib/lines.js";
 import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport } from "../lib/kassa.js";
-import { fmt, money, shortDateUz, todayStr, uid } from "../lib/format.js";
+import { fmt, localDateStr, money, shortDateUz, todayStr, uid } from "../lib/format.js";
 import { THEME } from "../theme.js";
 import { usePerms } from "../lib/perms.jsx";
 
@@ -56,12 +59,22 @@ export function ExportButtons({ onExcel, onPdf, busy }) {
 
 // Menyu A varianti (eskiz 121): Operatsiyalar — «Harakatlar» ichida «Barcha operatsiyalar», Rasxod — «Chiqimlar» tabi.
 // section: "kassa" | "operations" | "expense" (App'dagi view); opsView/expenseView — tayyor bo'lim (huquq bo'lsa)
-export function KassaView({ orders, transactions, isAdmin, canCash, currentUser, showToast, section = "kassa", onSection, opsView = null, expenseView = null, onQuickExpense }) {
+// 171: «Pul» — Hamyonlar · Kirimlar · Rasxodlar · Kartalar (+ Foyda va zarar, Harakatlar). Karta bo'limi shu yerga ko'chdi.
+// cardView(card, onData) — App beradi: CardView'ni bitta karta uchun (embedded) chizadi.
+export function KassaView({ orders, transactions, isAdmin, canCash, currentUser, showToast, section = "kassa", onSection, opsView = null, onQuickExpense,
+  cardView = null, categories = {}, employees = [], settings = null, onSaveTx, onUpdateTxs, onLinkCard }) {
   const { line, split } = useLine();
   const transfers = useTransfers();
   const [form, setForm] = useState(false);
   const [del, setDel] = useState(null);
-  const [tab, setTab] = useState("bal");
+  const [tabRaw, setTabRaw] = useState(() => { try { return localStorage.getItem("uvix:pulTab") || "bal"; } catch { return "bal"; } });
+  const setTab = (v) => { setTabRaw(v); try { localStorage.setItem("uvix:pulTab", v); } catch { /* */ } };
+  const tab = tabRaw === "cards" && !isAdmin ? "bal" : tabRaw;
+  // Kartalar (CardXabar) — hamyonlar qatori, Kirimlar («Bog'lanmagan») va Kartalar tabi uchun
+  const [cardData, setCardData] = useState(null);
+  useEffect(() => { if (isAdmin) fetchCardTx().then(setCardData).catch(() => {}); }, [isAdmin]);
+  const [wsel, setWselRaw] = useState(() => { try { return localStorage.getItem("uvix:pulWallet") || ""; } catch { return ""; } });
+  const setWsel = (v) => { setWselRaw(v); try { localStorage.setItem("uvix:pulWallet", v); } catch { /* */ } };
   const [busy, setBusy] = useState("");
   const [moveKassa, setMoveKassa] = useState("");
   const [counting, setCounting] = useState("");
@@ -146,30 +159,45 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     });
     return asc.reverse();
   })();
-  const cur = section === "expense" && expenseView ? "exp" : section === "operations" && opsView ? "moves" : tab;
+  const cur = section === "expense" ? "rx" : section === "operations" && opsView ? "moves" : section === "card" && isAdmin && tab !== "cards" ? "bal" : tab;
   const allOps = cur === "moves" && section === "operations" && !!opsView;
   const pick = (v) => {
-    if (v === "exp") return onSection?.("expense");
     if (v === "moves" && section === "operations") return;
     if (section !== "kassa") onSection?.("kassa");
     setTab(v);
   };
+  // ---- Hamyonlar qatori: kartalar (CardXabar, yashirilmagan) + Naqd / Bank har korxona ----
+  const cardsCfg = cardData?.cards || {};
+  const cardItems = (cardData?.items || []).filter((t) => !t.card || !cardsCfg[t.card]?.hidden);
+  const cardNums = [...new Set(cardItems.map((t) => t.card).filter(Boolean))];
+  const SH = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
+  const strip = [
+    ...cardNums.map((c) => ({ key: `card:${c}`, kind: "card", card: c, icon: CreditCard, label: cardsCfg[c]?.name || `Karta ••${c}`, sub: cardsCfg[c]?.name ? `••${c}` : SH[cardsCfg[c]?.line] || (cardsCfg[c]?.line === "common" ? "Umumiy" : "UVIX"),
+      bal: cardItems.find((t) => t.card === c && t.balance != null)?.balance ?? null, open: cardItems.filter((t) => t.card === c && !t.personal && !t.txId && !t.orderId && !t.seen).length })),
+    ...lines.map((l) => ({ key: `naqd:${l}`, kind: "cash", line: l, type: "naqd", icon: Wallet, label: `Naqd ${SH[l]}`, bal: k[l].naqd.bal })),
+    ...lines.map((l) => ({ key: `bank:${l}`, kind: "cash", line: l, type: "bank", icon: Landmark, label: `Bank ${SH[l]}`, bal: k[l].bank.bal })),
+  ];
+  const curW = strip.find((x) => x.key === (section === "card" && cardNums.length && !wsel.startsWith("card:") ? `card:${cardNums[0]}` : wsel)) || strip.find((x) => x.kind === "cash");
+  const curMonth = todayStr().slice(0, 7);
+  const inFlag = isAdmin ? cardItems.filter((t) => t.dir === "in" && !t.personal && !t.orderId && !t.txId && localDateStr(new Date(t.at)).startsWith(curMonth)).length : 0;
+  const rxFlag = transactions.filter((t) => !t.deletedAt && (t.type || "chiqim") === "chiqim" && (!t.category || t.category === "Kategoriyasiz") && String(t.date).startsWith(curMonth)).length;
   const seg = (on, l, v, go) => (
     <button key={v} type="button" onClick={go} aria-pressed={on} data-moves={v}
       style={{ height: 32, padding: "0 13px", border: 0, borderRadius: 8, cursor: "pointer", fontFamily: "inherit", fontSize: 13, fontWeight: 600, background: on ? THEME.card : "transparent", color: on ? THEME.text : THEME.muted, boxShadow: on ? THEME.shadowSm : "none" }}>{l}</button>
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="kassa-view">
-      {cur !== "exp" && !allOps && <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      {(cur === "pnl" || (cur === "moves" && !allOps)) && <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <PeriodBar p={per} testid="kassa-period" />
         <div style={{ flex: 1 }} />
         {canTransfer && <Button variant="ghost" onClick={() => setForm(true)} data-testid="transfer-new"><ArrowRightLeft size={14} /> O'tkazma</Button>}
         <ExportButtons busy={busy} onExcel={() => doExport("xlsx")} onPdf={() => doExport("pdf")} />
       </div>}
       <div role="tablist" className="uvix-noscrollbar" style={{ display: "flex", gap: 22, borderBottom: `1px solid ${THEME.border}`, overflowX: "auto", overflowY: "hidden" }}>
-        {[["bal", "Qoldiqlar", Wallet], ...(canPnl ? [["pnl", "Foyda va zarar", TrendingUp]] : []), ["moves", "Harakatlar", List], ...(expenseView ? [["exp", "Chiqimlar", TrendingDown]] : [])].map(([v, l, I]) => (
+        {[["bal", "Hamyonlar", Wallet], ["in", "Kirimlar", ArrowDownLeft, inFlag], ["rx", "Rasxodlar", ArrowUpRight, rxFlag], ...(isAdmin ? [["cards", "Kartalar", Settings2]] : []), ...(canPnl ? [["pnl", "Foyda va zarar", TrendingUp]] : []), ["moves", "Harakatlar", List]].map(([v, l, I, n]) => (
           <button key={v} type="button" role="tab" aria-selected={cur === v} data-tab={v} onClick={() => pick(v)}
-            style={{ border: 0, background: "none", padding: "10px 2px", marginBottom: -1, borderBottom: `2.5px solid ${cur === v ? THEME.text : "transparent"}`, color: cur === v ? THEME.text : THEME.muted, fontWeight: cur === v ? 700 : 600, whiteSpace: "nowrap", fontSize: 14.5, fontFamily: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><I size={15} />{l}</button>
+            style={{ border: 0, background: "none", padding: "10px 2px", marginBottom: -1, borderBottom: `2.5px solid ${cur === v ? THEME.text : "transparent"}`, color: cur === v ? THEME.text : THEME.muted, fontWeight: cur === v ? 700 : 600, whiteSpace: "nowrap", fontSize: 14.5, fontFamily: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><I size={15} />{l}
+            {n ? <span data-tab-n={n} style={{ fontSize: 11, fontWeight: 700, background: THEME.amberBg, color: THEME.amber, borderRadius: 6, padding: "1px 6px" }}>{n}</span> : null}</button>
         ))}
       </div>
 
@@ -180,15 +208,38 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         </div>
       )}
       {allOps && opsView}
-      {cur === "exp" && expenseView}
 
-      {cur === "bal" && <>
-        <WalletPanel lines={lines} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
+      {cur === "bal" && (
+        <div role="tablist" aria-label="Hamyonlar" data-testid="pul-wallets" className="uvix-noscrollbar" style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 2 }}>
+          {strip.map((x) => { const on = curW?.key === x.key; const I = x.icon; return (
+            <button key={x.key} type="button" role="tab" aria-selected={on} data-w={x.key} onClick={() => { setWsel(x.key); if (section === "card" && x.kind === "cash") onSection?.("kassa"); }}
+              style={{ flex: "0 0 auto", minWidth: 150, textAlign: "left", fontFamily: "inherit", color: THEME.text, cursor: "pointer", background: THEME.card, border: `1px solid ${on ? THEME.blue : THEME.border}`, boxShadow: on ? `0 0 0 1px ${THEME.blue}` : THEME.shadowSm, borderRadius: 14, padding: "10px 13px", maxWidth: 220 }}>
+              <div style={{ fontSize: 12, color: THEME.muted, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", minWidth: 0 }}><I size={13} style={{ flexShrink: 0 }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{x.label}</span>{x.sub ? <span style={{ opacity: 0.7, flexShrink: 0 }}>· {x.sub}</span> : null}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 3 }}>
+                <span data-w-bal style={{ fontSize: 17, fontWeight: 700, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: x.bal < 0 ? THEME.rose : THEME.text }}>{x.bal == null ? "—" : sgn(x.bal)}</span>
+                {x.open ? <span data-w-open={x.open} title="Belgilash kerak" style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, background: THEME.roseBg, color: THEME.rose, borderRadius: 6, padding: "1px 6px" }}>{x.open}</span> : null}
+              </div>
+            </button>
+          ); })}
+          {isAdmin && <button type="button" onClick={() => pick("cards")} data-testid="pul-add-card"
+            style={{ flex: "0 0 auto", minWidth: 130, fontFamily: "inherit", color: THEME.muted, cursor: "pointer", background: "transparent", border: `1px dashed ${THEME.border}`, borderRadius: 14, padding: "10px 13px", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, fontWeight: 600, fontSize: 13 }}><Plus size={14} /> Karta ulash</button>}
+        </div>
+      )}
+      {cur === "bal" && curW?.kind === "card" && (cardView ? cardView(curW.card, setCardData) : null)}
+      {cur === "in" && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
+        onLinkCard={async (list, o) => { const items = await onLinkCard?.(list, o); if (items) setCardData((d) => { const m = new Map(items.map((x) => [x.id, x])); return { ...d, items: d.items.map((x) => m.get(x.id) || x) }; }); }} />}
+      {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs} />}
+      {cur === "cards" && isAdmin && <CardsManager settings={settings} data={cardData} onData={setCardData} />}
+
+      {cur === "bal" && curW?.kind === "cash" && <>
+        <WalletPanel fixed={{ line: curW.line, type: curW.type }} lines={lines} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
           isAdmin={isAdmin} canCount={isAdmin || currentUser?.role === "manager"} canTransfer={canTransfer}
           onCount={setCounting} onTransfer={() => setForm(true)}
           onExpense={(prefill) => onQuickExpense?.(prefill)}
           onIncome={async (rec) => { await save([{ ...rec, createdBy: currentUser?.name || "" }, ...(transfers || [])]); showToast?.(`Kirim yozildi: ${money(rec.amount)}`); }}
-          today={todayData} wide={!narrowK}>
+          today={todayData} wide={!narrowK}
+          top={onSaveTx ? <QuickExpense key={curW.key} wallet={{ line: curW.line, type: curW.type, short: SH[curW.line] }} categories={categories} transactions={transactions} orders={orders} employees={employees} currentUser={currentUser}
+            onSave={(tx) => { onSaveTx(tx); showToast?.(`Rasxod yozildi: ${money(tx.amount)} · ${tx.category}`); }} /> : null}>
         <div style={{ fontWeight: 700, fontSize: 14, marginTop: 8 }}>Barcha kassalar</div>
         <div data-testid="kassa-total" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
           {[[`${periodLabel} boshida`, sgn(tot.open), THEME.text], ["Kirim", "+" + fmt(tot.in), THEME.greenText], ["Chiqim", "−" + fmt(tot.out), THEME.rose], [per.mode === "all" ? "Hozir" : `${periodLabel} oxirida`, sgn(tot.close), tot.close < 0 ? THEME.rose : THEME.text]].map(([l, v, c], i) => (

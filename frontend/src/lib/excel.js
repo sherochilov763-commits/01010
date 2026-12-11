@@ -39,6 +39,14 @@ export async function exportRows(rows, sheetName, filename, opts = {}) {
   return m.exportDoc(doc, opts.kind === "pdf" ? "pdf" : "xlsx");
 }
 
+// 171: bir nechta varaq — [{ name, rows }] (Pul → Kirimlar / Rasxodlar eksporti)
+export async function exportSheets(sheets, filename, opts = {}) {
+  const m = await pro();
+  const list = sheets.map((sh) => { const rows = (sh.rows || []).filter((r) => r && Object.keys(r).length); return { name: sh.name, sections: [{ columns: columnsFrom(rows), rows }] }; }).filter((sh) => sh.sections[0].rows.length);
+  const doc = { fileBase: String(filename).replace(/\.xlsx$/i, ""), title: opts.title || sheets[0]?.name || "", meta: opts.meta || [], user: opts.user, sheets: list };
+  return m.exportDoc(doc, "xlsx");
+}
+
 // Buyurtmalar + to'lovlar + rasxodlar → bir nechta varaq (Buyurtmalar, Operatsiyalar, Rasxod, Hisobot)
 export async function exportWorkbook(orders, expenses, categories, label, filename, opts = {}) {
   const m = await pro();

@@ -29,7 +29,7 @@ async def main():
         ok("UVONYX naqd: ijara shu kassadan (−1 000 000)", await bal("UVONYX:naqd") == f(-1000000), await bal("UVONYX:naqd"))
         ok("UVIXPRINT naqd: to'lovlar − belgilanmagan umumiy rasxod", await bal("UVIXPRINT:naqd") == f(uv_cash), (await bal("UVIXPRINT:naqd"), f(uv_cash)))
         await d.screenshot(path=OUT + "kassa_before.png")
-        await d.locator("[data-testid=transfer-new]").click(); await d.wait_for_timeout(400)
+        await d.locator("[data-testid=wallet-transfer]").click(); await d.wait_for_timeout(400)
         await d.locator("[data-testid=tr-amount]").fill("1000000")
         await d.locator(".uvix-modal-panel input:not([data-testid])").last.fill("ijara uchun")
         await d.locator("[data-testid=tr-save]").click(); await d.wait_for_timeout(1200)
@@ -39,7 +39,7 @@ async def main():
         await d.screenshot(path=OUT + "kassa_after.png")
         # Rahbar: umumiy rasxodda «Qaysi kassadan» tanlovi
         await nav(d, "Rasxod")
-        await d.locator("button", has_text="Yangi rasxod").click(); await d.wait_for_timeout(500)
+        await new_expense(d)
         await d.locator("[data-testid=tx-line] [data-line=common]").click(); await d.wait_for_timeout(200)
         ok("umumiy rasxod: «Qaysi kassadan to'landi» tanlovi", await d.locator("[data-testid=tx-paid-from] [data-line=UVONYX]").count() == 1)
         await b.close()

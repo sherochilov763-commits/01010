@@ -27,8 +27,9 @@ function computeKassa(orders, txs, transfers, { from, to } = {}) {
   }
   for (const t of txs || []) {
     if (!t || t.deletedAt || !ok(t.date)) continue;
-    let l = txLine(t, byId);
-    if (l === COMMON) l = LINES.includes(t.paidFrom) ? t.paidFrom : "UVIXPRINT";
+    // 171: pul qaysi kassadan chiqqani (paidFrom) — har doim ustun; bo'lmasa yo'nalish kassasi, umumiy — UVIX
+    let l = LINES.includes(t.paidFrom) ? t.paidFrom : txLine(t, byId);
+    if (l === COMMON) l = "UVIXPRINT";
     k[l][payType(t.paymentType)].out += Number(t.amount) || 0;
   }
   for (const r of transfers || []) {

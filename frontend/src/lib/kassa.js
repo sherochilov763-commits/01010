@@ -25,8 +25,9 @@ export function computeKassa(orders, txs, transfers, { to } = {}) {
   }
   for (const t of txs || []) {
     if (!t || t.deletedAt || !ok(t.date)) continue;
-    let l = txLine(t, lineById);
-    if (l === COMMON) l = LINES.includes(t.paidFrom) ? t.paidFrom : "UVIXPRINT";
+    // 171: pul qaysi kassadan chiqqani (paidFrom) — har doim ustun; bo'lmasa yo'nalish kassasi, umumiy — UVIX
+    let l = LINES.includes(t.paidFrom) ? t.paidFrom : txLine(t, lineById);
+    if (l === COMMON) l = "UVIXPRINT";
     k[l][payType(t.paymentType)].out += Number(t.amount) || 0;
   }
   for (const r of transfers || []) {
@@ -79,8 +80,9 @@ export function kassaMoves(orders, txs, transfers, { from, to } = {}) {
   }
   for (const t of txs || []) {
     if (!t || t.deletedAt || !inP(t.date)) continue;
-    let l = txLine(t, lineById);
-    if (l === COMMON) l = LINES.includes(t.paidFrom) ? t.paidFrom : "UVIXPRINT";
+    // 171: pul qaysi kassadan chiqqani (paidFrom) — har doim ustun; bo'lmasa yo'nalish kassasi, umumiy — UVIX
+    let l = LINES.includes(t.paidFrom) ? t.paidFrom : txLine(t, lineById);
+    if (l === COMMON) l = "UVIXPRINT";
     out.push({ date: t.date, at: t.createdAt || "", kind: "out", line: l, type: payType(t.paymentType), amount: Number(t.amount) || 0, title: [t.category, t.subcategory, t.note].filter(Boolean).join(" · "), who: t.createdBy || "", via: t.source === "bot" ? "bot" : t.source === "card-rule" ? "avto" : "ilova" });
   }
   for (const r of transfers || []) {

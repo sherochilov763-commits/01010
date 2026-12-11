@@ -76,7 +76,7 @@ function StatusTag({ t }) {
   return t.dir === "in" ? tag("Buyurtmaga bog'lash", THEME.blueText, THEME.blueBg) : tag("Rasxodga yozish", THEME.amberText, THEME.amberBg);
 }
 
-export function CardView({ currentUser, settings, orders, transactions = [], categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onDeleteTxIds, onDeletePayment, onNewOrder, action = null }) {
+export function CardView({ currentUser, settings, orders, transactions = [], categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onDeleteTxIds, onDeletePayment, onNewOrder, action = null, fixedCard = null, embedded = false, onData = null }) {
   const isMobile = useIsMobile();
   const narrow = useIsMobile(1099); // 169: keng ekranda ikki ustun
   const [data, setData] = useState(null);
@@ -84,7 +84,8 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
   const [syncing, setSyncing] = useState(false);
   const [period, setPeriod] = useState("month");
   const [filter, setFilter] = useState("all");
-  const [card, setCard] = useState("all");
+  const [cardSel, setCard] = useState("all");
+  const card = fixedCard || cardSel; // 171: «Pul» ichida bitta karta hamyoni
   // 165: «Kalendar | Ro'yxat» (shu qurilmada eslab qolinadi), kalendar oyi va tanlangan kun
   const [view, setViewRaw] = useState(() => { try { return localStorage.getItem("uvix:cardView") === "cal" ? "cal" : "list"; } catch { return "list"; } });
   const setView = (v) => { setViewRaw(v); try { localStorage.setItem("uvix:cardView", v); } catch { /* */ } };
@@ -130,7 +131,10 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
     return item;
   }
 
-  const items = data?.items || [];
+  // 171: «Kartalar»da yashirilgan kartalar hech qayerda ko'rinmaydi
+  const hiddenCards = useMemo(() => new Set(Object.entries(data?.cards || {}).filter(([, c]) => c?.hidden).map(([k]) => k)), [data?.cards]);
+  const items = useMemo(() => (data?.items || []).filter((t) => !t.card || !hiddenCards.has(t.card)), [data?.items, hiddenCards]);
+  useEffect(() => { if (data) onData?.(data); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ilova bo'ylab chiqadigan «Kartaga pul tushdi» oynasidan kelgan amal: shu yozuvni tegishli oynada ochamiz
   useEffect(() => {
     if (action?.refresh) { load(); return; }
@@ -268,7 +272,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
         onLink={(kind) => setLinking(kind || true)}
         onUnlink={async () => { if (!window.confirm("Karta uchun Telegram akkaunt uzilsinmi? Yozilgan karta yozuvlari qoladi.")) return; setAccount(await disconnectCardAccount().catch(() => account)); load(); }} />}
 
-      {data && (found || items.length > 0) && (
+      {data && (found || items.length > 0 || embedded) && (
         <div style={narrow ? { display: "contents" } : { display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(360px, 1fr)", gap: 16, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -279,8 +283,8 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
                 <Button variant="ghost" onClick={() => setCalYm(([y, m]) => (m === 11 ? [y + 1, 0] : [y, m + 1]))} aria-label="Keyingi oy" data-testid="cal-next" style={{ padding: "6px 11px" }}>›</Button>
               </span>
             ) : PERIODS.map(([k, l]) => <Chip key={k} active={period === k} onClick={() => setPeriod(k)}>{l}</Chip>)}
-            {cards.length > 1 && <span style={{ width: 8 }} />}
-            {cards.length > 1 && [["all", "Barcha kartalar"], ...cards.map((c) => [c, `••${c}`])].map(([k, l]) => <Chip key={k} active={card === k} onClick={() => setCard(k)}>{l}</Chip>)}
+            {!fixedCard && cards.length > 1 && <span style={{ width: 8 }} />}
+            {!fixedCard && cards.length > 1 && [["all", "Barcha kartalar"], ...cards.map((c) => [c, `••${c}`])].map(([k, l]) => <Chip key={k} active={card === k} onClick={() => setCard(k)}>{l}</Chip>)}
             <span data-testid="card-view" role="tablist" aria-label="Ko'rinish" style={{ marginLeft: "auto", display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3 }}>
               {[["cal", "Kalendar", CalendarDays], ["list", "Ro'yxat", List]].map(([k, l, Ic]) => (
                 <button key={k} type="button" role="tab" aria-selected={view === k} data-v={k} onClick={() => setView(k)}

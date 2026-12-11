@@ -24,10 +24,13 @@ const prevDay = (d) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDat
 const dayLabel = (d) => { const t = todayStr(); if (d === t) return "Bugun"; if (d === prevDay(t)) return "Kecha"; const [, m, dd] = d.split("-").map(Number); return `${dd}-${MONTHS[m - 1].toLowerCase()}`; };
 const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" });
 
-export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, children }) {
-  const [wLine, setWLine] = useState(lines[0]);
-  useEffect(() => { if (!lines.includes(wLine)) setWLine(lines[0]); }, [lines.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [w, setW] = useState("naqd");
+export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, children }) {
+  // 171: «Pul» → Hamyonlar: hamyon tepadagi qatordan tanlanadi (fixed = { line, type }), bu yerda tanlov yo'q
+  const [wLineSel, setWLine] = useState(lines[0]);
+  const wLine = fixed?.line || wLineSel;
+  useEffect(() => { if (!lines.includes(wLineSel)) setWLine(lines[0]); }, [lines.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [wSel, setW] = useState("naqd");
+  const w = fixed?.type || wSel;
   const [view, setView] = useState(() => { try { return localStorage.getItem("uvix:kassaView") || "list"; } catch { return "list"; } });
   useEffect(() => { try { localStorage.setItem("uvix:kassaView", view); } catch { /* ignore */ } }, [view]);
   const [selDay, setSelDay] = useState("");
@@ -126,9 +129,10 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
   })() : null;
 
   return (
-    <div data-testid="wallet-panel" style={wide ? { display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(310px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
+    <div data-testid="wallet-panel" style={wide && (!fixed || w === "naqd") ? { display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(310px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
     <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
-      {lines.length > 1 && (
+      {top}
+      {!fixed && lines.length > 1 && (
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ fontSize: 12.5, color: THEME.muted }}>Naqd · Karta · Bank — kompaniya puli bitta joyda</span>
           <div role="tablist" aria-label="Yo'nalish" data-testid="wallet-line" style={{ marginLeft: "auto", display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3 }}>
@@ -137,7 +141,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         </div>
       )}
 
-      <div data-testid="cash-count" style={{ display: "grid", gridTemplateColumns: wide ? "repeat(3, minmax(0, 1fr))" : "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
+      {!fixed && <div data-testid="cash-count" style={{ display: "grid", gridTemplateColumns: wide ? "repeat(3, minmax(0, 1fr))" : "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
         {WALLETS.map(([t, label, I]) => {
           const on = w === t;
           return (
@@ -149,14 +153,14 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
             </button>
           );
         })}
-      </div>
+      </div>}
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {w === "naqd" && canCount && <Button onClick={() => onCount(wLine)} data-testid={`cash-count-${wLine}`}><Calculator size={14} /> Sanash</Button>}
         {canTransfer && <Button variant="ghost" onClick={onTransfer} data-testid="wallet-transfer"><ArrowRightLeft size={14} /> O'tkazma</Button>}
         <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> Kirim / chiqim</Button>
       </div>
-      {!wide && todayEl}
+      {!wide && (!fixed || w === "naqd") && todayEl}
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <button type="button" onClick={() => setMonth(addMonth(month, -1))} aria-label="Oldingi oy" data-testid="w-prev" style={navBtn()}><ChevronLeft size={16} /></button>
@@ -227,7 +231,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
 
       {children}
     </div>
-      {wide && <div style={{ position: "sticky", top: 12, minWidth: 0 }}>{todayEl}</div>}
+      {wide && <div style={{ position: "sticky", top: 12, minWidth: 0 }}>{(!fixed || w === "naqd") ? todayEl : null}</div>}
       {addOpen && <AddModal line={wLine} wallet={w} canIncome={canTransfer} onClose={() => setAddOpen(false)}
         onExpense={() => { setAddOpen(false); onExpense({ paymentType: w, line: wLine }); }}
         onIncome={async (rec) => { await onIncome(rec); setAddOpen(false); }} />}

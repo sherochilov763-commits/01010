@@ -100,15 +100,19 @@ function normMerchant(m) { return String(m || "").toLowerCase().replace(/,?\s*(u
 const rid = () => require("crypto").randomBytes(6).toString("hex") + Date.now().toString(36).slice(-4);
 
 // ---------------- Saqlash va API ----------------
-module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey, requireAuth, requireAdmin, bots: crmBots, cardBot, cardLogin, readCreds }) {
+module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey, requireAuth, requireAdmin, bots: crmBots, cardBot, cardLogin, cardSlots: slotsIn, readCreds }) {
   // crmBots: [{ line, bot }] — CRM chatlari uchun ulangan Telegram akkauntlar (ular orqali ham CardXabar o'qiladi)
-  // cardBot / cardLogin — karta uchun alohida shaxsiy akkaunt (ixtiyoriy)
-  const bots = [...crmBots, ...(cardBot ? [{ line: CARD, bot: cardBot }] : [])];
+  // Karta uchun alohida shaxsiy akkauntlar (171): cardSlots — [{ id: "CARD", bot, login }, { id: "CARD2", bot, login }]
+  //   (eski: cardBot / cardLogin — bitta slot "CARD"). Sessiya: CARD → uvix:cardTgSession, CARD2 → uvix:cardTgSession:CARD2
+  const cardSlots = (slotsIn && slotsIn.length ? slotsIn : cardBot ? [{ id: CARD, bot: cardBot, login: cardLogin }] : [])
+    .map((x) => ({ ...x, key: x.id === CARD ? SESSION_KEY : `${SESSION_KEY}:${x.id}`, expired: null }));
+  const slotOf = (id) => cardSlots.find((x) => x.id === (id || CARD)) || null;
+  const bots = [...crmBots, ...cardSlots.map((x) => ({ line: x.id, bot: x.bot }))];
   function read() {
     try {
       const v = JSON.parse(getStmt.get(KEY)?.value || "{}");
-      return { items: Array.isArray(v.items) ? v.items : [], meta: v.meta && typeof v.meta === "object" ? v.meta : {}, rules: Array.isArray(v.rules) ? v.rules : [] };
-    } catch { return { items: [], meta: {}, rules: [] }; }
+      return { items: Array.isArray(v.items) ? v.items : [], meta: v.meta && typeof v.meta === "object" ? v.meta : {}, rules: Array.isArray(v.rules) ? v.rules : [], cards: v.cards && typeof v.cards === "object" && !Array.isArray(v.cards) ? v.cards : {} };
+    } catch { return { items: [], meta: {}, rules: [], cards: {} }; }
   }
   function write(state) {
     state.items.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -199,70 +203,94 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
   }
   const syncAll = () => Promise.all(bots.map((b) => sync(b.line)));
 
-  // ---------------- Karta uchun shaxsiy Telegram akkaunt ----------------
-  function readSession() {
-    try { return JSON.parse(getStmt.get(SESSION_KEY)?.value || "null"); } catch { return null; }
+  // ---------------- Karta uchun shaxsiy Telegram akkauntlar (slotlar) ----------------
+  function readSession(sl) {
+    try { return JSON.parse(getStmt.get(sl.key)?.value || "null"); } catch { return null; }
   }
-  let cardExpired = null;
-  async function connectCard() {
-    if (!cardBot) return { ok: false, error: "yo'q" };
-    const saved = readSession();
+  async function connectSlot(sl) {
+    const saved = readSession(sl);
     const creds = readCreds();
     if (!saved?.session || !creds.apiId || !creds.apiHash) return { ok: false, error: "Karta uchun akkaunt ulanmagan" };
     const settings = { telegramUserApiId: saved.apiId || creds.apiId, telegramUserApiHash: saved.apiHash || creds.apiHash };
-    const r = await cardBot.connectFromSettings(settings, () => {}, {
+    const r = await sl.bot.connectFromSettings(settings, () => {}, {
       session: saved.session,
       botsOnly: true,
-      onBotMessage: onBotMessage(CARD),
-      onSessionDead: (info) => { cardExpired = info; deleteKey(SESSION_KEY); },
+      onBotMessage: onBotMessage(sl.id),
+      onSessionDead: (info) => { sl.expired = info; deleteKey(sl.key); },
     });
-    if (r.ok) { cardExpired = null; sync(CARD).catch((e) => console.error("CardXabar (karta akkaunti):", e.message)); }
+    if (r.ok) { sl.expired = null; sync(sl.id).catch((e) => console.error(`CardXabar (${sl.id}):`, e.message)); }
     return r;
   }
-  function accountState() {
-    const saved = readSession();
-    const st = cardBot ? cardBot.getStatus() : { status: "disconnected" };
+  // Server ishga tushganda: barcha saqlangan slotlar
+  async function connectCard() {
+    if (!cardSlots.length) return { ok: false, error: "yo'q" };
+    const rs = await Promise.all(cardSlots.map((sl) => connectSlot(sl).catch((e) => ({ ok: false, error: e.message }))));
+    return rs[0];
+  }
+  function accountState(sl) {
+    const saved = readSession(sl);
+    const st = sl.bot ? sl.bot.getStatus() : { status: "disconnected" };
     const creds = readCreds();
     return {
-      status: st.status === "disconnected" && cardExpired ? "expired" : st.status,
-      message: st.message || cardExpired?.message || "",
+      slot: sl.id,
+      status: st.status === "disconnected" && sl.expired ? "expired" : st.status,
+      message: st.message || sl.expired?.message || "",
       user: saved?.user || null,
       hasApi: !!(creds.apiId && creds.apiHash),
-      login: cardLogin ? cardLogin.getState() : { stage: "idle" },
+      login: sl.login ? sl.login.getState() : { stage: "idle" },
     };
   }
-  async function onCardLogin({ session, apiId, apiHash, user }) {
-    upsertStmt.run(SESSION_KEY, JSON.stringify({ session, apiId: String(apiId), apiHash, user, savedAt: new Date().toISOString() }));
-    const r = await connectCard();
+  const onLogin = (sl) => async ({ session, apiId, apiHash, user }) => {
+    upsertStmt.run(sl.key, JSON.stringify({ session, apiId: String(apiId), apiHash, user, savedAt: new Date().toISOString() }));
+    const r = await connectSlot(sl);
     if (!r.ok) throw new Error(r.error || "Ulanib bo'lmadi");
-  }
+  };
   const loginBody = (b) => {
     const c = readCreds();
     return { apiId: b?.apiId || c.apiId, apiHash: b?.apiHash || c.apiHash };
   };
+  const pick = (req) => slotOf(String(req.query?.slot || req.body?.slot || CARD));
   const route = (fn) => async (req, res) => {
-    try { res.json(await fn(req)); } catch (e) { res.status(400).json({ error: "login_failed", message: e.message }); }
+    const sl = pick(req);
+    if (!sl) return res.status(400).json({ error: "bad_slot", message: "Akkaunt joyi noto'g'ri" });
+    try { res.json(await fn(req, sl)); } catch (e) { res.status(400).json({ error: "login_failed", message: e.message }); }
   };
-  if (cardBot && cardLogin) {
-    app.get("/api/card-tx/account", requireAuth, requireAdmin, (req, res) => res.json(accountState()));
-    // Kirish oqimi — Sozlamalardagi Telegram ulash bilan bir xil (QR / telefon kodi / 2FA parol)
-    app.get("/api/card-tx/account/login", requireAuth, requireAdmin, (req, res) => res.json(cardLogin.getState()));
-    app.post("/api/card-tx/account/login/qr", requireAuth, requireAdmin, route((req) => cardLogin.startQr({ ...loginBody(req.body), onSuccess: onCardLogin })));
-    app.post("/api/card-tx/account/login/phone", requireAuth, requireAdmin, route((req) => cardLogin.startPhone({ ...loginBody(req.body), phone: req.body?.phone, onSuccess: onCardLogin })));
-    app.post("/api/card-tx/account/login/code", requireAuth, requireAdmin, route((req) => cardLogin.submitCode(req.body?.code)));
-    app.post("/api/card-tx/account/login/password", requireAuth, requireAdmin, route((req) => cardLogin.submitPassword(req.body?.password)));
-    app.post("/api/card-tx/account/login/cancel", requireAuth, requireAdmin, route(() => cardLogin.cancel()));
-    // Uzish: serverdagi sessiya o'chiriladi (yozib olingan karta yozuvlari qoladi)
-    app.post("/api/card-tx/account/disconnect", requireAuth, requireAdmin, route(async () => {
-      await cardLogin.cancel().catch(() => {});
-      await cardBot.disconnect().catch(() => {});
-      deleteKey(SESSION_KEY);
-      cardExpired = null;
+  if (cardSlots.length) {
+    app.get("/api/card-tx/account", requireAuth, requireAdmin, route((req, sl) => accountState(sl)));
+    app.get("/api/card-tx/accounts", requireAuth, requireAdmin, (req, res) => res.json({ accounts: cardSlots.map(accountState) }));
+    app.get("/api/card-tx/account/login", requireAuth, requireAdmin, route((req, sl) => sl.login.getState()));
+    app.post("/api/card-tx/account/login/qr", requireAuth, requireAdmin, route((req, sl) => sl.login.startQr({ ...loginBody(req.body), onSuccess: onLogin(sl) })));
+    app.post("/api/card-tx/account/login/phone", requireAuth, requireAdmin, route((req, sl) => sl.login.startPhone({ ...loginBody(req.body), phone: req.body?.phone, onSuccess: onLogin(sl) })));
+    app.post("/api/card-tx/account/login/code", requireAuth, requireAdmin, route((req, sl) => sl.login.submitCode(req.body?.code)));
+    app.post("/api/card-tx/account/login/password", requireAuth, requireAdmin, route((req, sl) => sl.login.submitPassword(req.body?.password)));
+    app.post("/api/card-tx/account/login/cancel", requireAuth, requireAdmin, route((req, sl) => sl.login.cancel()));
+    app.post("/api/card-tx/account/disconnect", requireAuth, requireAdmin, route(async (req, sl) => {
+      await sl.login.cancel().catch(() => {});
+      await sl.bot.disconnect().catch(() => {});
+      deleteKey(sl.key);
+      sl.expired = null;
       const state = read();
-      if (state.meta[CARD]) { delete state.meta[CARD]; write(state); }
-      return accountState();
+      if (state.meta[sl.id]) { delete state.meta[sl.id]; write(state); }
+      return accountState(sl);
     }));
   }
+
+  // 171: kartalar sozlamasi — { "8313": { hidden, name, line } } (yashirilgan karta «Pul»da ko'rinmaydi, navbatga tushmaydi)
+  const cardsCfg = (state) => (state.cards && typeof state.cards === "object" && !Array.isArray(state.cards) ? state.cards : (state.cards = {}));
+  app.patch("/api/card-tx/cards/:card", requireAuth, requireAdmin, (req, res) => {
+    const card = String(req.params.card || "").replace(/\D/g, "").slice(-4);
+    if (card.length !== 4) return res.status(400).json({ error: "bad_request", message: "Karta raqami noto'g'ri" });
+    const b = req.body || {};
+    const state = read();
+    const all = cardsCfg(state);
+    const cur = { ...(all[card] || {}) };
+    if ("hidden" in b) cur.hidden = !!b.hidden;
+    if ("name" in b) cur.name = String(b.name || "").trim().slice(0, 40);
+    if ("line" in b) cur.line = ["UVIXPRINT", "UVONYX", "common"].includes(b.line) ? b.line : "";
+    all[card] = cur;
+    write(state);
+    res.json({ cards: all });
+  });
 
   function statusOf(state) {
     return bots.map(({ line, bot }) => ({ line, connected: bot.isConnected(), ...(state.meta[line] || {}) }));
@@ -270,13 +298,13 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
 
   app.get("/api/card-tx", requireAuth, requireAdmin, (req, res) => {
     const state = read();
-    res.json({ items: state.items.map(({ sig, ...x }) => x), status: statusOf(state), rules: rules(state) }); // eslint-disable-line no-unused-vars
+    res.json({ items: state.items.map(({ sig, ...x }) => x), status: statusOf(state), rules: rules(state), cards: cardsCfg(state) }); // eslint-disable-line no-unused-vars
   });
 
   app.post("/api/card-tx/sync", requireAuth, requireAdmin, async (req, res) => {
     const results = await syncAll();
     const state = read();
-    res.json({ results, items: state.items.map(({ sig, ...x }) => x), status: statusOf(state), rules: rules(state) }); // eslint-disable-line no-unused-vars
+    res.json({ results, items: state.items.map(({ sig, ...x }) => x), status: statusOf(state), rules: rules(state), cards: cardsCfg(state) }); // eslint-disable-line no-unused-vars
   });
 
   // Belgilash: shaxsiy / rasxodga yozilgan / buyurtma to'loviga bog'langan / ko'rildi / izoh

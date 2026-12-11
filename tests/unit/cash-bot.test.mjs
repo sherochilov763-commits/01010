@@ -191,3 +191,12 @@ test("server va brauzer kassa hisobi bir xil (o'tkazma, boshqa kirim, sanash far
   assert.equal(b.UVIXPRINT.naqd.bal, 1200000 - 50 - 30 - 20);
   assert.equal(b.UVONYX.naqd.bal, -100 + 300 + 5);
 });
+
+test("171: rasxod qaysi kassadan to'langani (paidFrom) har doim ustun — Naqd UVIX'dan ONYX uchun", async () => {
+  const k = calc.computeKassa([], [{ id: "x", type: "chiqim", date: "2026-12-01", amount: 70000, paymentType: "naqd", category: "Material", line: "UVONYX", paidFrom: "UVIXPRINT" }], []);
+  assert.equal(k.UVIXPRINT.naqd.out, 70000);
+  assert.equal(k.UVONYX.naqd.out, 0);
+  const { computeKassa } = await import(pathToFileURL(path.resolve(here, "../../frontend/src/lib/kassa.js")).href);
+  const f = computeKassa([], [{ id: "x", type: "chiqim", date: "2026-12-01", amount: 70000, paymentType: "naqd", category: "Material", line: "UVONYX", paidFrom: "UVIXPRINT" }], []);
+  assert.equal(f.UVIXPRINT.naqd.out, 70000);
+});

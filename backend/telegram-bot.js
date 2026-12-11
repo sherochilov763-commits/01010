@@ -48,7 +48,8 @@ module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmplo
   // ---- bot xabarlarini qabul qilish (long polling) ----
   let offset = 0, polling = false, stopped = false, lastToken = null;
   let health = { ok: null, problem: "", at: 0 }; // bot xabarlarni qabul qila olyaptimi (/start ishlashi uchun)
-  let locHandler = null; // jonli lokatsiya (geo.js) — ish vaqtidagi kuzatuv
+  let locHandler = null;
+  let groupHandler = null; // jonli lokatsiya (geo.js) — ish vaqtidagi kuzatuv
   // Xabar/tugma ishlovchilari (ketma-ket; birinchi «true» qaytargani oladi): smeta tasdig'i (quotes.js), ovozli ish jurnali (voice-log.js)
   const msgHandlers = [];
   const runHandlers = async (m) => { for (const h of msgHandlers) { try { if (await h(m)) return true; } catch (e) { console.error("Bot ishlovchisi:", e.message); } } return false; };
@@ -62,6 +63,11 @@ module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmplo
       return;
     }
     const msg = u.message || u.edited_message;
+    // 172: guruh («UVIX Ish» mavzuli guruh) — faqat buyruqlar (/ulash, /uzish); kim yozgani — shaxsiy chati orqali
+    if (msg?.chat?.id && (msg.chat.type === "group" || msg.chat.type === "supergroup")) {
+      if (u.message && groupHandler) { try { await groupHandler({ msg, empId: empOfChat(String(msg.from?.id || "")) }); } catch (e) { console.error("Guruh ishlovchisi:", e.message); } }
+      return;
+    }
     if (!msg?.chat?.id || msg.chat.type !== "private") return;
     if (msg.location && locHandler) {
       const empId = Object.keys(links()).find((k) => links()[k].chatId === String(msg.chat.id));
@@ -221,6 +227,20 @@ Bu siz bo'lmasangiz — darhol administratorga xabar bering.` }).catch(() => {})
       return r.ok;
     } catch { return false; }
   }
+  // 172: guruh mavzusiga fayl (kunlik Excel, oylik PDF)
+  async function sendDocumentToChat(chatId, threadId, buffer, filename, caption) {
+    const tk = token();
+    if (!chatId || !tk) return false;
+    try {
+      const form = new FormData();
+      form.append("chat_id", String(chatId));
+      if (threadId) form.append("message_thread_id", String(threadId));
+      if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
+      form.append("document", new Blob([buffer]), filename);
+      const r = await fetch(`${TG_API}/bot${tk}/sendDocument`, { method: "POST", body: form });
+      return r.ok;
+    } catch { return false; }
+  }
   // Telegram'dagi faylni yuklab olish (ovozli xabar uchun; 20 MB gacha)
   async function downloadFile(fileId) {
     const tk = token();
@@ -229,7 +249,7 @@ Bu siz bo'lmasangiz — darhol administratorga xabar bering.` }).catch(() => {})
     if (!r.ok) throw new Error(`Telegram fayl ${r.status}`);
     return Buffer.from(await r.arrayBuffer());
   }
-  return { onLocation: (fn) => { locHandler = fn; }, onMessage: (fn, first = false) => { if (first) msgHandlers.unshift(fn); else msgHandlers.push(fn); }, api: (method, body) => api(method, body), downloadFile, sendToEmployee, sendDocumentToEmployee, isLinked: (empId) => !!links()[empId], health: () => (token() ? health : { ok: null, problem: "", at: 0 }), stop: () => { stopped = true; } };
+  return { onLocation: (fn) => { locHandler = fn; }, onGroup: (fn) => { groupHandler = fn; }, sendDocumentToChat, empOfChat, onMessage: (fn, first = false) => { if (first) msgHandlers.unshift(fn); else msgHandlers.push(fn); }, api: (method, body) => api(method, body), downloadFile, sendToEmployee, sendDocumentToEmployee, isLinked: (empId) => !!links()[empId], health: () => (token() ? health : { ok: null, problem: "", at: 0 }), stop: () => { stopped = true; } };
 };
 
 // Birinchi kirishda «Telegram'ni ulang» oynasi ko'rsatilsinmi.
