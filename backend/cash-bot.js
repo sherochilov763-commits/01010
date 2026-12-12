@@ -67,8 +67,29 @@ const CAT_RULES = [
   [/ta['‘’`]?mir|remont|stanok/i, "Ta'mirlash", "Boshqa texnika"],
   [/soliq/i, "Soliq", "Soliq"],
 ];
-function guessCategory(note, cats) {
+// Kalit so'zlar (uvix:catKeywords = { "Kategoriya|Bo'lim": ["obed", "tushlik"] }) — rahbar qo'shgan, tayyor qoidalardan oldin tekshiriladi.
+const kwNorm = (s) => String(s || "").toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").trim();
+const noteWords = (note) => kwNorm(note).split(/[^\p{L}\p{N}']+/u).filter((w) => w.length >= 3 && !/^\d+$/.test(w));
+function cleanKeywords(v, cats) {
+  const out = {};
+  for (const [k, list] of Object.entries(v && typeof v === "object" ? v : {})) {
+    const [c] = String(k).split("|");
+    if (!c || (cats && typeof cats === "object" && !Array.isArray(cats) && !Object.prototype.hasOwnProperty.call(cats, c))) continue;
+    const ws = [...new Set((Array.isArray(list) ? list : String(list || "").split(/[,;\n]/)).map(kwNorm).filter((w) => w.length >= 2 && w.length <= 30))].slice(0, 20);
+    if (ws.length) out[String(k).slice(0, 90)] = ws;
+  }
+  return out;
+}
+function guessCategory(note, cats, kw) {
   const has = (c) => !cats || typeof cats !== "object" || Array.isArray(cats) || Object.prototype.hasOwnProperty.call(cats, c);
+  const words = noteWords(note);
+  if (kw && words.length) {
+    for (const [k, list] of Object.entries(kw)) {
+      const [c, sub] = k.split("|");
+      if (!has(c)) continue;
+      if ((list || []).some((x) => words.some((w) => w === x || (x.length >= 4 && w.startsWith(x))))) return { category: c, subcategory: sub || c };
+    }
+  }
   for (const [re, c, s] of CAT_RULES) if (re.test(note || "") && has(c)) return { category: c, subcategory: s };
   return { category: "Boshqa", subcategory: "Boshqa" };
 }
@@ -88,7 +109,7 @@ function localNow(d = new Date()) {
   return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
 }
 
-module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true }) {
+module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, chatLink = null, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
   const list = (k) => { const v = readJson(k, []); return Array.isArray(v) ? v : []; };
@@ -169,6 +190,17 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     } catch (e) { res.status(e.status || 500).json({ error: "bad_request", message: e.message }); }
   });
 
+  // ---- kalit so'zlar (Kategoriyalar bo'limi) ----
+  const canCats = (req) => req.user.role === "admin" || (req.can ? req.can("categories.manage") : false);
+  app.get("/api/kassa/keywords", requireAuth, (req, res) => res.json({ keywords: cleanKeywords(keywords(), readJson("uvix:categories", null)) }));
+  app.put("/api/kassa/keywords", requireAuth, (req, res) => {
+    if (!canCats(req)) return res.status(403).json({ error: "forbidden", message: "Kategoriyalarni boshqarish huquqi yo'q" });
+    const kw = cleanKeywords(req.body?.keywords, readJson("uvix:categories", null));
+    write(KEY_KW, kw);
+    audit(req.user.name, `Kategoriya kalit so'zlari o'zgartirildi (${Object.keys(kw).length} ta bo'lim)`);
+    res.json({ keywords: kw });
+  });
+
   // ---- 183: shablonlar (Sozlamalar → Kassa boti) ----
   app.get("/api/kassa/templates", requireAuth, (req, res) => {
     if (!canCash(req.user)) return res.status(403).json({ error: "forbidden" });
@@ -195,6 +227,19 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
   const lineRows = (emp, prefix = "cb:l") => [linesOf(emp).map((l) => btn(`💵 ${NAME[l]} naqd`, `${prefix}:${l}`)), [btn("Bekor", "cb:no")]];
 
   // ---- 183: shablonlar, savolsiz yozish, ↩ Bekor ----
+  const KEY_KW = "uvix:catKeywords";
+  const keywords = () => readJson(KEY_KW, {}) || {};
+  // «Turkum» bilan tuzatilganda — izohdagi birinchi so'z shu kategoriyaga eslab qolinadi
+  function learnKeyword(note, category, subcategory) {
+    const w = noteWords(note)[0];
+    if (!w) return null;
+    const kw = keywords();
+    if (Object.values(kw).some((l) => (l || []).includes(w))) return null;
+    const k = `${category}|${subcategory || category}`;
+    kw[k] = [...(kw[k] || []), w].slice(0, 20);
+    write(KEY_KW, kw);
+    return w;
+  }
   const tplCfg = () => { const v = readJson(KEY_TPL, null); return v && Array.isArray(v.items) ? cleanTemplates(v) : { items: DEFAULT_TEMPLATES, confirmOver: v ? cleanTemplates(v).confirmOver : 2_000_000 }; };
   const state = () => { const v = readJson(KEY_STATE, {}); return v && typeof v === "object" ? v : {}; };
   const lineFor = (emp) => { const ls = linesOf(emp); const last = state().last?.[emp.id]; return ls.length === 1 ? ls[0] : ls.includes(last) ? last : ls[0]; };
@@ -337,8 +382,9 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
         const c = (r.catNames || [])[Number(parts[3])]; if (!c) return true;
         const subs = Array.isArray(catsObj()?.[c]) ? catsObj()[c] : [];
         const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id);
-        if (t) { t.category = c; t.subcategory = subs.find((x) => /^Boshqa/i.test(x)) || subs[0] || c; write("uvix:transactions", txs); }
-        await say(chatId, savedText(r), savedRows(emp, r));
+        let learned = null;
+        if (t) { t.category = c; t.subcategory = subs.find((x) => /^Boshqa/i.test(x)) || subs[0] || c; write("uvix:transactions", txs); learned = learnKeyword(t.note, t.category, t.subcategory); }
+        await say(chatId, savedText(r) + (learned ? `\n🔑 «${esc(learned)}» so'zi eslab qolindi — keyingi safar o'zi ${esc(c)} bo'ladi.` : ""), savedRows(emp, r));
         return true;
       }
       return true;
@@ -443,7 +489,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
 
   async function startEntry(chatId, emp, e) {
     if (!e.in) {
-      const g = guessCategory(e.note, readJson("uvix:categories", null));
+      const g = guessCategory(e.note, readJson("uvix:categories", null), keywords());
       return quickSave(chatId, emp, { kind: "expense", amount: e.amount, note: e.note, ...g });
     }
     const no = /\b([A-Z0-9]{2,4}-\d{6}-\d{3})\b/i.exec(e.note);
@@ -472,6 +518,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       setSess(chatId, { step: "count", draft: { line } });
       return say(chatId, `${NAME[line]}: kassada qancha naqd bor? Summani yozing 👇`, [[btn("Bekor", "cb:no")]]);
     }
+    if (await onLinkCb(chatId, emp, data)) return;
     if (await onQuick(chatId, emp, data)) return;
     const s = sess(chatId);
     if (data === "cb:no") { sessions.delete(chatId); return say(chatId, "Bekor qilindi — hech narsa yozilmadi."); }
@@ -525,13 +572,76 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
         }
         if (d.kind === "new") {
           const r = quotes.createBareOrder({ customer: d.name, telegramUsername: d.tg, price: d.price, paid: d.amount, stage: d.stage, manager: d.manager, line: d.line, user: emp, comment: "Kassa boti" });
-          return say(chatId, `✅ Tayyor!\n• CRM'da mijoz va lid ochildi: <b>${esc(r.order.customer)}</b>\n• Buyurtma <b>${esc(r.order.orderNumber)}</b> yaratildi\n• ${NAME[d.line]} naqdga kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>\n\n📝 Smetani ilovada to'ldiring: Buyurtmalar → ${esc(r.order.orderNumber)} → Tahrirlash.`);
+          await say(chatId, `✅ Tayyor!\n• CRM'da mijoz va lid ochildi: <b>${esc(r.order.customer)}</b>\n• Buyurtma <b>${esc(r.order.orderNumber)}</b> yaratildi\n• ${NAME[d.line]} naqdga kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>\n\n📝 Smetani ilovada to'ldiring: Buyurtmalar → ${esc(r.order.orderNumber)} → Tahrirlash.`);
+          return afterNewCustomer(chatId, emp, r.lead, d);
         }
         if (d.kind === "income") { recordIncome({ line: d.line, amount: d.amount, note: d.note, user: emp }); return say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`); }
         if (d.kind === "expense") { recordExpense({ line: d.line, amount: d.amount, note: d.note, category: d.category, subcategory: d.subcategory, user: emp }); return say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Chiqim <b>${fmt(d.amount)}</b> · ${esc(d.category)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`); }
       } catch (err) { return say(chatId, `❌ Saqlanmadi: ${esc(err.message)}`); }
     }
   }
+  // ---- 184: yangi mijozni Telegram chatiga bog'lash ----
+  const chatRow = (c) => btn(`${String(c.name).slice(0, 22)} · ${c.lastDate ? localNow(new Date(c.lastDate)).hm : ""}${c.lastText ? ` · ${c.lastText.slice(0, 18)}` : ""}`, "");
+  async function afterNewCustomer(chatId, emp, lead, d) {
+    if (!chatLink || !lead) return;
+    const lines = [d.line];
+    if (d.tg) {
+      const r = await chatLink.linkByUsername(lead.id, d.tg, emp, lines).catch(() => ({ pending: true }));
+      if (r.linked) { linkUndo.set(chatId, { leadId: lead.id, at: Date.now() }); return say(chatId, `🔗 <b>Telegram chatiga bog'landi</b> (@${esc(d.tg)})`, [[btn("↩ Bekor", "cb:lu")]]); }
+      return say(chatId, `⏳ @${esc(d.tg)} hali siz bilan yozishmagan — birinchi yozganda chatiga o'zi bog'lanadi.`);
+    }
+    return askChat(chatId, lead, lines);
+  }
+  async function askChat(chatId, lead, lines) {
+    const { byName, recent } = chatLink.candidates({ name: lead.customer, lines });
+    const opts = [...byName, ...recent];
+    setSess(chatId, { step: "link", draft: { leadId: lead.id, lines, opts: opts.map((c) => c.chatId) } });
+    const rows = [];
+    if (byName.length) rows.push(...byName.map((c) => [{ ...chatRow(c), callback_data: `cb:lk:${opts.indexOf(c)}` }]));
+    if (recent.length) rows.push(...recent.map((c) => [{ ...chatRow(c), text: `🕘 ${chatRow(c).text}`, callback_data: `cb:lk:${opts.indexOf(c)}` }]));
+    rows.push([btn("📞 Telefon bilan", "cb:lp"), btn("⏭ Keyin bog'layman", "cb:ln")]);
+    await say(chatId, `<b>Qaysi Telegram chati?</b> — ${esc(lead.customer)}${byName.length ? "" : "\nIsmi mos chat topilmadi."}${recent.length ? "\n🕘 — so'nggi yozishganlar" : ""}`, rows);
+  }
+  const linkUndo = new Map(); // chatId → { leadId, at }
+  async function onLinkCb(chatId, emp, data) {
+    const s = sess(chatId);
+    if (data === "cb:lu") {
+      const u = linkUndo.get(chatId); linkUndo.delete(chatId);
+      if (!u || Date.now() - u.at > UNDO_MS) { await say(chatId, "Endi bot orqali uzib bo'lmaydi — CRM'da mijoz kartasidan «Uzish»."); return true; }
+      try { chatLink.unlink(u.leadId, emp); await say(chatId, "↩ Bog'lanish bekor qilindi."); } catch (e) { await say(chatId, `❌ ${esc(e.message)}`); }
+      return true;
+    }
+    if (data === "cb:ln") { sessions.delete(chatId); await say(chatId, "Mayli. Keyin CRM → Chatlar → mijoz chati → «🔗 Mavjud mijozga» orqali bog'laysiz."); return true; }
+    if (!s || !["link", "linkphone"].includes(s.step)) return false;
+    const d = s.draft;
+    if (data.startsWith("cb:lk:")) {
+      const cid = d.opts[Number(data.slice(6))]; if (!cid) return true;
+      try {
+        const { lead } = chatLink.link(d.leadId, cid, emp, { phone: d.phone });
+        sessions.delete(chatId); linkUndo.set(chatId, { leadId: d.leadId, at: Date.now() });
+        const nm = (readJson("uvix:telegramContacts", {}) || {})[cid]?.name || cid;
+        await say(chatId, `🔗 <b>${esc(lead.customer)}</b> ↔ Telegram «${esc(nm)}» bog'landi.\nChatlar bo'limida endi buyurtmasi bilan ko'rinadi.`, [[btn("↩ Bekor", "cb:lu")]]);
+      } catch (e) { await say(chatId, `❌ ${esc(e.message)}`); }
+      return true;
+    }
+    if (data === "cb:lp") { setSess(chatId, { step: "linkphone", draft: d }); await say(chatId, "Mijoz telefonini yozing 👇\nmasalan: 90 123 45 67"); return true; }
+    return false;
+  }
+  async function onLinkPhone(chatId, emp, s, text) {
+    const digits = text.replace(/\D/g, "");
+    if (digits.length < 7) { await say(chatId, "Telefon raqamini yozing, masalan: 90 123 45 67"); return; }
+    const phone = digits.length === 9 ? `998${digits}` : digits;
+    const hit = chatLink.findByPhone(phone, s.draft.lines);
+    if (!hit) {
+      chatLink.markPending(s.draft.leadId, { phone });
+      sessions.delete(chatId);
+      await say(chatId, `Bu raqamli chat topilmadi. Raqam mijoz kartasiga yozildi — ⏳ shu raqamdan yozganda chatiga o'zi bog'lanadi.`);
+      return;
+    }
+    setSess(chatId, { step: "link", draft: { ...s.draft, opts: [hit.chatId], phone } });
+    await say(chatId, `Topildi: <b>${esc(hit.name)}</b> (+${esc(String(hit.phone).replace(/\D/g, ""))})`, [[btn("🔗 Bog'lash", "cb:lk:0"), btn("Bu emas", "cb:ln")]]);
+  }
+
   async function askStage(chatId, s) {
     setSess(chatId, { step: "stage", draft: s.draft });
     await say(chatId, "Buyurtma qaysi bosqichdan boshlansin?", [STAGES.map(([k, l]) => btn(l, `cb:st:${k}`)), [btn("Bekor", "cb:no")]]);
@@ -547,7 +657,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const entry = !isCb ? parseEntry(text) : null;
     const isCmd = /^\/(kassa|menu)\b/i.test(text) || text === MENU.kassa;
     const menu = text === MENU.out ? "out" : text === MENU.in ? "in" : null;
-    if (!isCb && !entry && !isCmd && !menu && !(s && ["price", "count", "reason", "tplamt", "payamt", "inamt"].includes(s.step))) return false;
+    if (!isCb && !entry && !isCmd && !menu && !(s && ["price", "count", "reason", "tplamt", "payamt", "inamt", "linkphone"].includes(s.step))) return false;
     const emp = m.empId ? activeEmps().find((e) => e.id === m.empId) : null;
     if (isCb) {
       bot.api("answerCallbackQuery", { callback_query_id: m.callback.id }).catch(() => {});
@@ -570,6 +680,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (/^\/menu\b/i.test(text)) { sessions.delete(chatId); await sendMenu(chatId, `Tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b>`); return true; }
     if (menu === "out") { await showOut(chatId); return true; }
     if (menu === "in") { await showIn(chatId, emp); return true; }
+    if (s && s.step === "linkphone" && !entry) { await onLinkPhone(chatId, emp, s, text); return true; }
     if (s && s.step === "tplamt" && !entry) {
       const v = parseAmount(text); const t = tplCfg().items.find((x) => x.id === s.draft.tplId);
       if (!v || !t) { await say(chatId, "Faqat summa yozing, masalan: 45 000"); return true; }
@@ -632,3 +743,4 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
 };
 module.exports.parseEntry = parseEntry;
 module.exports.guessCategory = guessCategory;
+module.exports.cleanKeywords = cleanKeywords;

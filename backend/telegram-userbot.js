@@ -387,6 +387,15 @@ async function fetchAvatar(chatId) {
   return Buffer.isBuffer(buf) && buf.length ? buf : null;
 }
 
+// 184: @username → foydalanuvchi ID (bot va kanal emas); topilmasa null
+async function resolveUsername(username) {
+  if (!isConnected()) return null;
+  try {
+    const e = await client.getEntity(String(username).replace(/^@/, ""));
+    return e && e.className === "User" && !e.bot ? String(e.id) : null;
+  } catch { return null; }
+}
+
 // Chat ID bot/kanal ekanini aniqlaydi (eski yozuvlarni tozalash uchun)
 async function isBotChat(chatId) {
   if (!isConnected()) return null;
@@ -642,7 +651,7 @@ function clearExpired() { expired = null; lastError = null; }
     listPrivateDialogs: guarded(listPrivateDialogs), getFolderDefs: guarded(getFolderDefs), describeChat: guarded(describeChat), fetchHistory: guarded(fetchHistory),
     isBotChat: guarded(isBotChat), sendMessage: guarded(sendMessage), sendPhoto: guarded(sendPhoto), sendVideo: guarded(sendVideo),
     sendDocument: guarded(sendDocument), sendVoice: guarded(sendVoice), sendLocation: guarded(sendLocation), sendReaction: guarded(sendReaction),
-    getRecentMessages: guarded(getRecentMessages), resolveChatNames: guarded(resolveChatNames), loadMedia: guarded(loadMedia), fetchAvatar: guarded(fetchAvatar), setMediaPolicy, fetchBotChat: guarded(fetchBotChat),
+    getRecentMessages: guarded(getRecentMessages), resolveChatNames: guarded(resolveChatNames), loadMedia: guarded(loadMedia), fetchAvatar: guarded(fetchAvatar), resolveUsername: guarded(resolveUsername), setMediaPolicy, fetchBotChat: guarded(fetchBotChat),
     connectFromSettings, disconnect, getStatus, isConnected, setMediaDir, clearExpired, friendlyError, authErrorCode, CLIENT_OPTS,
   };
 }

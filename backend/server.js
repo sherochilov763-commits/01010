@@ -673,7 +673,25 @@ const quotesApi = require("./quotes")(app, {
 });
 
 // ==================== Kassalar (166): kassa boti va kechki naqd sanash ====================
-require("./cash-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, onExpensesWritten: (a, b) => notifyExpensesDiff(a, b) });
+// ==================== 184: mijozni Telegram chatiga bog'lash — chat-link.js ====================
+const chatLink = require("./chat-link").createChatLink({
+  read: (k, def) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : def; } catch { return def; } },
+  write: (k, v) => upsertStmt.run(k, JSON.stringify(v)),
+  summaries: () => chatStore.summaries(),
+  audit: (who, what) => { try { const a = JSON.parse(getStmt.get("uvix:audit")?.value || "[]"); a.unshift({ id: crypto.randomBytes(6).toString("hex"), who, what, when: new Date().toISOString() }); upsertStmt.run("uvix:audit", JSON.stringify(a.slice(0, 500))); } catch { /* jurnal ixtiyoriy */ } },
+  // @username → chat ID (UVIX akkaunti — raqam, ONYX — «on:raqam»)
+  resolveUsername: async (u, lines) => {
+    for (const [line, bot, pre] of [["UVIXPRINT", telegramUserbot, ""], ["UVONYX", tgOnyx, ONYX]]) {
+      if (lines && !lines.includes(line)) continue;
+      if (!bot.isConnected()) continue;
+      const id = await bot.resolveUsername(u).catch(() => null);
+      if (id) return `${pre}${id}`;
+    }
+    return null;
+  },
+});
+require("./chat-link").registerChatLink(app, { chatLink, requireAuth, requireStaff, chatAllowed });
+require("./cash-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, onExpensesWritten: (a, b) => notifyExpensesDiff(a, b) });
 
 // ==================== KV kirish huquqlari ====================
 // Sozlamalardagi maxfiy maydonlar — faqat admin ko'radi/o'zgartiradi
@@ -686,7 +704,7 @@ const SETTINGS_FIELDS_BY_PERM = { "sys.sales": ["lineProfiles", "usdRate", "usdR
 const USER_WRITABLE_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:audit", "uvix:customers", "uvix:categories", "uvix:settings", "uvix:employees"]);
 // Hech kim KV orqali o'qiy/yoza olmaydigan ichki kalitlar
 function isInternalKey(key) {
-  return key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashTemplates" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
+  return key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashTemplates" || key === "uvix:catKeywords" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
 }
 function sanitizeEmployeesForClient(list, user) {
   // PIN (hatto hash ham) hech qachon brauzerga yuborilmaydi; boshqalarning email'ini faqat admin ko'radi
@@ -1592,7 +1610,8 @@ function handleIncomingTelegramMessage(data) {
     const existing = leads.find((l) => l.telegramChatId === String(chatId));
     // Yangi odam yozsa lid AVTOMATIK ochilmaydi — suhbat Chatlar bo'limida ko'rinadi,
     // kerak bo'lsa xodim "CRM'ga qo'shish" tugmasi bilan qo'shadi.
-    if (!existing) return;
+    // 184: kassa botida / CRM'da @username yoki telefon bilan ochilgan mijoz kutib turgan bo'lsa — shu yerda bog'lanadi
+    if (!existing) { try { chatLink.onIncoming(String(chatId), { username, phone }); } catch (e) { console.error("Chatga bog'lash:", e.message); } return; }
     {
       let changed = false;
       if ((!existing.customer || existing.customer.startsWith("Noma'lum")) && fromName && !fromName.startsWith("Noma'lum")) {

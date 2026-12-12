@@ -1,9 +1,10 @@
 import { usePerms } from "../lib/perms.jsx";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, FolderTree, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, getIconBtn, getInputStyle } from "../components/ui.jsx";
 import { fmt, money, monthKey, todayStr } from "../lib/format.js";
 import { THEME } from "../theme.js";
+import { fetchCatKeywords, saveCatKeywords } from "../storage.js";
 
 /* ---------------- KATEGORIYALAR ---------------- */
 export function CategoriesView({ transactions, categories, isAdmin: isAdminProp, onAddCategory, onAddSubcategory, onRenameCategory, onDeleteCategory, onDeleteSubcategory, settings, onSaveSettings }) {
@@ -13,6 +14,17 @@ export function CategoriesView({ transactions, categories, isAdmin: isAdminProp,
   const canBig = isAdminProp || can("expense.big");
   // Rahbar: yirik rasxod chegarasi va kategoriyaning standart yo'nalishi (hech narsani cheklamaydi)
   const catLines = settings?.categoryLines || {};
+  // Bot uchun kalit so'zlar: «-60000 obed» → Ovqat / Obed
+  const [kw, setKw] = useState(null);
+  const [kwDraft, setKwDraft] = useState({});
+  const [kwSaved, setKwSaved] = useState("");
+  useEffect(() => { fetchCatKeywords().then(setKw).catch(() => setKw({})); }, []);
+  const kwText = (k) => (k in kwDraft ? kwDraft[k] : (kw?.[k] || []).join(", "));
+  async function saveKw(k) {
+    if (!(k in kwDraft) || !kw) return;
+    const next = { ...kw, [k]: kwDraft[k].split(/[,;]/).map((x) => x.trim()).filter(Boolean) };
+    try { const r = await saveCatKeywords(next); setKw(r); setKwDraft((d) => { const n = { ...d }; delete n[k]; return n; }); setKwSaved(k); setTimeout(() => setKwSaved(""), 1500); } catch { /* */ }
+  }
   const setCatLine = (cat, v) => { const next = { ...catLines }; if (v) next[cat] = v; else delete next[cat]; onSaveSettings?.({ ...settings, categoryLines: next }); };
   const [open, setOpen] = useState(null);
   const [newCatOpen, setNewCatOpen] = useState(false);
@@ -147,6 +159,19 @@ export function CategoriesView({ transactions, categories, isAdmin: isAdminProp,
                     ))}
                     {subs.length === 0 && <span style={{ fontSize: 11.5, color: THEME.muted }}>Subkategoriya yo'q</span>}
                   </div>
+                  {isAdmin && kw && subs.length > 0 && (
+                    <div data-testid={`kw-${cat}`} style={{ margin: "4px 0 12px", padding: 10, borderRadius: 10, background: THEME.surface }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 2 }}>🔑 Bot uchun kalit so'zlar</div>
+                      <div style={{ fontSize: 11.5, color: THEME.muted, marginBottom: 8, lineHeight: 1.45 }}>Botga erkin yozilganda (masalan «-60000 obed») shu so'zlar bo'yicha bo'lim o'zi tanlanadi. Vergul bilan yozing. Botda «Turkum» bilan tuzatsangiz, so'z o'zi qo'shiladi.</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "minmax(90px, 160px) minmax(0, 1fr)", gap: 6, alignItems: "center" }}>
+                        {subs.map((sb) => { const k = `${cat}|${sb}`; return [
+                          <span key={`l${k}`} style={{ fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sb}{kwSaved === k ? " ✓" : ""}</span>,
+                          <input key={`i${k}`} data-kw={k} value={kwText(k)} onChange={(e) => setKwDraft((d) => ({ ...d, [k]: e.target.value }))} onBlur={() => saveKw(k)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                            placeholder="so'zlar, vergul bilan" style={{ ...getInputStyle(), fontSize: 12.5, padding: "6px 9px" }} />,
+                        ]; })}
+                      </div>
+                    </div>
+                  )}
                   {isAdmin && (
                     <div style={{ display: "flex", gap: 6, maxWidth: 320 }}>
                       <input

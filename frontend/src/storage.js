@@ -897,3 +897,23 @@ async function kassaTplReq(method = "GET", body) {
 }
 export const fetchCashTemplates = () => kassaTplReq();
 export const saveCashTemplates = (cfg) => kassaTplReq("PUT", cfg);
+
+// 184: mijozni Telegram chatiga bog'lash / uzish
+async function chatLinkReq(path, body) {
+  const res = await fetch(`${API_BASE}/chat-link/${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.message || d.error || `Xato: ${res.status}`);
+  return d.lead;
+}
+export const linkChatToCustomer = (body) => chatLinkReq("link", body); // { chatId, leadId } | { chatId, customer, orderId, phone }
+export const unlinkChatCustomer = (leadId) => chatLinkReq("unlink", { leadId });
+
+// Kategoriya kalit so'zlari (bot erkin yozuvda kategoriyani shu so'zlardan topadi) — { "Kategoriya|Bo'lim": ["so'z"] }
+async function kwReq(method = "GET", body) {
+  const res = await fetch(`${API_BASE}/kassa/keywords`, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...authHeaders() }, body: body ? JSON.stringify(body) : undefined });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.message || d.error || `Xato: ${res.status}`);
+  return d.keywords || {};
+}
+export const fetchCatKeywords = () => kwReq();
+export const saveCatKeywords = (keywords) => kwReq("PUT", { keywords });

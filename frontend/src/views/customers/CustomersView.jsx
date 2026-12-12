@@ -1,3 +1,5 @@
+import { LinkChatModal } from "../crm/LinkChatModal.jsx";
+import { unlinkChatCustomer } from "../../storage.js";
 import { usePerms } from "../../lib/perms.jsx";
 import { ExportMenu } from "../../components/ExportMenu.jsx";
 import { Avatar as UiAvatar } from "../../components/ui.jsx";
@@ -48,7 +50,7 @@ function ContactButtons({ c, onOpenChat }) {
   );
 }
 
-export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, transactions, employees, onSaveCustomer, onAddPayment, onDeletePayment, onOpenChat, onOpenOrders }) {
+export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, transactions, employees, onSaveCustomer, onAddPayment, onDeletePayment, onOpenChat, onOpenOrders, onLeadLinked }) {
   const today = todayStr();
   // Mas'ul menejer: operator boshqa menejerga biriktirilgan mijozni ko'rmaydi; rahbar va katta menejer — hammasini
   const { can } = usePerms();
@@ -87,7 +89,7 @@ export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, t
       {tab === "queue" && canSendMsg && <CustMsgQueuePanel q={queue} />}
       {tab === "msg" && canMsg && <MessagesTab />}
       {invoiceFor && <InvoiceModal order={invoiceFor.order} customer={invoiceFor.customer} isAdmin={isAdmin} onClose={() => setInvoiceFor(null)} />}
-      {open && <CustomerCard c={open} managerName={empName(open.managerId)} onClose={() => setOpenId(null)} onEdit={() => setEdit(open)} onPay={setPayFor} onInvoice={(order) => setInvoiceFor({ order, customer: open })} onOpenChat={onOpenChat} onOpenOrders={onOpenOrders} />}
+      {open && <CustomerCard c={open} managerName={empName(open.managerId)} onClose={() => setOpenId(null)} onEdit={() => setEdit(open)} onPay={setPayFor} onInvoice={(order) => setInvoiceFor({ order, customer: open })} onOpenChat={onOpenChat} onOpenOrders={onOpenOrders} orders={orders} leads={leads} profiles={profiles} onLeadLinked={onLeadLinked} />}
       {edit && <EditCustomer c={edit.id ? edit : null} all={all} managers={canAssign ? (employees || []).filter((e) => ["admin", "manager", "operator"].includes(e.role)) : null} onClose={() => setEdit(null)}
         onSave={(profile, merged) => { onSaveCustomer(profile, merged); setEdit(null); setOpenId(profile.id); }} />}
       {payFor && (
@@ -294,7 +296,9 @@ function DigestSettings() {
 }
 
 // ---------------- Mijoz kartasi ----------------
-function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpenChat, onOpenOrders }) {
+function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpenChat, onOpenOrders, orders, leads, profiles, onLeadLinked }) {
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkErr, setLinkErr] = useState("");
   const [tab, setTab] = useState(c.count ? "orders" : "leads");
   const stats = [
     ["Buyurtmalar", c.count], ["Aylanma", moneyCompact(c.total)], ["O'rtacha chek", c.count ? moneyCompact(c.avg) : "—"],
@@ -302,6 +306,7 @@ function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpe
     ["Mijoz bo'lgan", c.firstDate ? shortDateUz(c.firstDate) : "—"],
   ];
   return (
+    <>
     <Modal title="Mijoz" onClose={onClose} width={680}>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="customer-card">
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
@@ -311,6 +316,13 @@ function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpe
             <div style={{ fontSize: 13, color: THEME.muted, marginTop: 2, display: "flex", gap: 10, flexWrap: "wrap" }}>
               {c.phone ? <a href={telLink(c.phone)} style={{ color: THEME.text, textDecoration: "none" }}><Phone size={12} style={{ verticalAlign: -1 }} /> {c.phone}</a> : <span>Telefon yo'q</span>}
               {c.telegram && <a href={tgLink(c.telegram)} target="_blank" rel="noreferrer" style={{ color: TG_BLUE, textDecoration: "none", fontWeight: 600 }}>@{c.telegram}</a>}
+              {onLeadLinked && (c.chatLead
+                ? <span data-testid="cust-tg-linked" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>🔗 Telegram bog'langan
+                    <button type="button" data-testid="cust-tg-unlink" onClick={async () => { setLinkErr(""); try { onLeadLinked(await unlinkChatCustomer(c.chatLead.id)); } catch (e) { setLinkErr(e.message); } }}
+                      style={{ border: 0, background: "none", padding: 0, color: THEME.muted, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: 12.5 }}>Uzish</button></span>
+                : <button type="button" data-testid="cust-tg-link" onClick={() => setLinkOpen(true)}
+                    style={{ border: 0, background: "none", padding: 0, color: TG_BLUE, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", fontSize: 13 }}>Telegram: bog'lanmagan · 🔗 Bog'lash</button>)}
+              {linkErr && <span style={{ color: THEME.rose }}>{linkErr}</span>}
               {managerName && <span data-testid="cust-manager">Mas'ul: <b style={{ color: THEME.text, fontWeight: 600 }}>{managerName}</b></span>}
             </div>
           </div>
@@ -366,6 +378,8 @@ function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpe
         {c.count > 0 && <div style={{ display: "flex", justifyContent: "flex-end" }}><Button variant="ghost" onClick={() => { onClose(); onOpenOrders(c.name); }}>Buyurtmalar bo'limida ochish</Button></div>}
       </div>
     </Modal>
+    {linkOpen && <LinkChatModal mode="customer" customer={c} orders={orders} leads={leads} profiles={profiles} onLinked={(l) => onLeadLinked?.(l)} onClose={() => setLinkOpen(false)} />}
+    </>
   );
 }
 

@@ -12,6 +12,7 @@ const registerQuotes = breq("./quotes.js");
 const registerCashBot = breq("./cash-bot.js");
 const calc = breq("./cash-calc.js");
 const { parseEntry, guessCategory } = registerCashBot;
+const { createChatLink } = breq("./chat-link.js");
 
 const EMPS = [
   { id: "adm", name: "Admin", role: "admin" },
@@ -19,7 +20,7 @@ const EMPS = [
   { id: "op", name: "Aziza", role: "operator" },
 ];
 const NOW = new Date("2026-12-09T15:30:00Z"); // Toshkent 20:30
-function setup({ orders = [], settings = {} } = {}) {
+function setup({ orders = [], settings = {}, link = null } = {}) {
   const kv = new Map([["uvix:orders", JSON.stringify(orders)], ["uvix:leads", "[]"], ["uvix:transactions", "[]"], ["uvix:transfers", "[]"], ["uvix:settings", JSON.stringify(settings)], ["uvix:sales", JSON.stringify({ advancePct: 0 })]]);
   const routes = {};
   const reg = (m) => (p, ...h) => { routes[`${m} ${p}`] = h[h.length - 1]; };
@@ -33,7 +34,9 @@ function setup({ orders = [], settings = {} } = {}) {
   };
   const deps = { getStmt: { get: (k) => (kv.has(k) ? { value: kv.get(k) } : undefined) }, upsertStmt: { run: (k, v) => kv.set(k, v) }, readEmployees: () => EMPS, requireAuth: () => {}, now: () => NOW };
   const quotes = registerQuotes(app, { ...deps, requireAdmin: () => {}, requireStaff: () => {}, bot });
-  const cash = registerCashBot(app, { ...deps, bot, quotes, startScheduler: false });
+  const read0 = (k, d) => (kv.has(k) ? JSON.parse(kv.get(k)) : d);
+  const chatLink = link ? createChatLink({ read: read0, write: (k, v) => kv.set(k, JSON.stringify(v)), summaries: () => new Map(Object.entries(link.chats || {}).map(([id, date]) => [id, { recent: [{ date, text: "salom" }] }])), resolveUsername: async (u) => (link.users || {})[u] || null, now: () => NOW }) : null;
+  const cash = registerCashBot(app, { ...deps, bot, quotes, chatLink, startScheduler: false });
   const read = (k) => JSON.parse(kv.get(k) || "null");
   const last = () => msgs[msgs.length - 1];
   const btns = (m = last()) => (m?.reply_markup?.inline_keyboard || []).flat();
@@ -47,7 +50,7 @@ function setup({ orders = [], settings = {} } = {}) {
     const res = { code: 200, status(c) { this.code = c; return this; }, json(d) { resolve({ code: this.code, data: d }); } };
     routes[key]({ body, query, user, can: () => true, scopeFor: () => scope }, res);
   });
-  return { kv, read, msgs, last, btns, say, tap, call, cash, dm };
+  return { kv, read, msgs, last, btns, say, tap, call, cash, dm, chatLink };
 }
 const ORDER = { id: "o1", orderNumber: "UV-261205-003", customer: "Aziz (Mebel Pro)", subcategory: "UVIXPRINT", date: "2026-12-05", agreementUzs: 2000000, payments: [{ id: "p", amount: 1200000, date: "2026-12-05", paymentType: "naqd", fact: { by: "cash" } }], customerTelegram: "aziz_mebel" };
 
@@ -243,4 +246,55 @@ test("183: pastki tugmalar, shablon (1 bosish / summa so'raladi), prixod — qar
   await t.tap("adm", "Ha");
   const cfg = await t.call("GET /api/kassa/templates");
   assert.ok(cfg.data.items.some((x) => x.category === "Kommunal" && x.amount === 150000));
+});
+
+test("184: botda yangi mijoz → Telegram chatiga bog'lash (ismi mos, @username, telefon, yozganda)", async () => {
+  const t = setup({ link: { chats: { "555": "2026-12-09T15:20:00Z", "556": "2026-12-09T14:00:00Z", "on:9": "2026-12-09T15:00:00Z" }, users: { ali_uz: "557" } } });
+  t.kv.set("uvix:telegramContacts", JSON.stringify({ "555": { name: "Jasur Karimov" }, "556": { name: "Dilshod" }, "557": { name: "Ali", username: "ali_uz" } }));
+  const newCustomer = async (text) => {
+    await t.say("adm", text); await t.tap("adm", "Yangi mijoz"); await t.say("adm", "3 000 000");
+    await t.tap("adm", "Pechat"); await t.tap("adm", "Admin"); await t.tap("adm", "UVIX naqd"); await t.tap("adm", "Yaratish va saqlash");
+  };
+  await newCustomer("+1 000 000 Jasur");
+  assert.match(t.last().text, /Qaysi Telegram chati/);
+  assert.ok(t.btns()[0].text.startsWith("Jasur Karimov"), "ismi mos chat tepada");
+  assert.ok(t.btns().some((b) => /Dilshod/.test(b.text)), "so'nggi yozishganlar ham");
+  assert.ok(!t.btns().some((b) => /Chat on:9/.test(b.text)), "boshqa yo'nalish chati chiqmaydi");
+  await t.tap("adm", "Jasur Karimov");
+  let lead = t.read("uvix:leads").find((l) => l.customer === "Jasur");
+  assert.equal(lead.telegramChatId, "555");
+  await t.tap("adm", "↩ Bekor");
+  assert.equal(t.read("uvix:leads").find((l) => l.customer === "Jasur").telegramChatId, null, "bekor — uzildi");
+  // @username — o'zi bog'lanadi
+  await newCustomer("+500 000 Ali @ali_uz");
+  assert.match(t.last().text, /Telegram chatiga bog'landi/);
+  assert.equal(t.read("uvix:leads").find((l) => l.customer === "Ali").telegramChatId, "557");
+  // telefon — topilmadi → yozganda bog'lanadi
+  await newCustomer("+200 000 Bobur");
+  await t.tap("adm", "Telefon bilan");
+  await t.say("adm", "90 111 22 33");
+  assert.match(t.last().text, /yozganda chatiga o'zi bog'lanadi/);
+  const l2 = t.chatLink.onIncoming("777", { phone: "998901112233" });
+  assert.equal(l2?.customer, "Bobur");
+  assert.throws(() => t.chatLink.link(lead.id, "777", { name: "x" }), /allaqachon «Bobur»/, "bitta chat — bitta mijoz");
+});
+
+test("kalit so'zlar: rahbar kategoriyaga so'z beradi, bot erkin yozuvda topadi; «Turkum» tuzatishi eslab qolinadi", async () => {
+  const t = setup();
+  t.kv.set("uvix:categories", JSON.stringify({ Ovqat: ["Obed", "Choy"], Logistika: ["Taxi"], Boshqa: ["Boshqa"] }));
+  const r = await t.call("PUT /api/kassa/keywords", { body: { keywords: { "Ovqat|Obed": "obed, Tushlik", "Yo'q|x": ["a"] } } });
+  assert.deepEqual(r.data.keywords, { "Ovqat|Obed": ["obed", "tushlik"] }, "yo'q kategoriya tashlanadi, so'zlar tozalanadi");
+  await t.say("adm", "-60 000 tushlik ustaga");
+  let [tx] = t.read("uvix:transactions");
+  assert.deepEqual([tx.category, tx.subcategory], ["Ovqat", "Obed"]);
+  // noma'lum so'z → Boshqa; «Turkum» → Ovqat → so'z eslab qolinadi
+  await t.say("adm", "-15 000 choyxona");
+  assert.equal(t.read("uvix:transactions")[0].category, "Boshqa");
+  await t.tap("adm", "Turkum"); await t.tap("adm", "Ovqat");
+  assert.match(t.last().text, /«choyxona» so'zi eslab qolindi/);
+  await t.say("adm", "-20 000 choyxona");
+  [tx] = t.read("uvix:transactions");
+  assert.equal(tx.category, "Ovqat");
+  const kw = await t.call("GET /api/kassa/keywords");
+  assert.ok(Object.values(kw.data.keywords).flat().includes("choyxona"));
 });

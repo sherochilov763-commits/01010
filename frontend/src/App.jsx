@@ -1348,6 +1348,7 @@ function AppInner() {
                 onSendMessage={sendTelegramUserMessage}
                 onMarkRead={markTelegramChatRead}
                 onMoveLead={moveLead}
+                onLeadLinked={(lead) => { setLeads((prev) => (prev.some((l) => l.id === lead.id) ? prev.map((l) => (l.id === lead.id ? lead : l)) : [lead, ...prev])); addLog(`Telegram chati mijozga bog'landi: ${lead.customer}`); }}
                 onLeadCreated={(lead) => {
                   setLeads((prev) => (prev.some((l) => l.id === lead.id) ? prev : [lead, ...prev]));
                   addLog(`Telegram suhbati CRM'ga qo'shildi: ${lead.customer}`);
@@ -1435,7 +1436,8 @@ function AppInner() {
               <CustomersView currentUser={currentUser} isAdmin={isAdmin} employees={employees} orders={lOrders} leads={leads} profiles={customers} transactions={scope.txList}
                 onSaveCustomer={saveCustomer} onAddPayment={addPayment} onDeletePayment={deletePayment}
                 onOpenChat={(lead) => { setOpenChatId(lead.telegramChatId); setView("chats"); }}
-                onOpenOrders={(name) => { setNavFilter({ search: name }); setView("orders"); }} />
+                onOpenOrders={(name) => { setNavFilter({ search: name }); setView("orders"); }}
+                onLeadLinked={(lead) => setLeads((prev) => (prev.some((l) => l.id === lead.id) ? prev.map((l) => (l.id === lead.id ? lead : l)) : [lead, ...prev]))} />
             )}
             {view === "jobs" && <JobsView employees={employees} orders={activeOrders} currentUser={currentUser} onGo={setView}
               quickAddNonce={quickAdd?.kind === "job" ? quickAdd.n : 0} quickAddPrefill={quickAdd?.kind === "job" ? quickAdd.prefill : null} onQuickAddHandled={() => setQuickAdd(null)} />}

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Calculator, Check, FileText, ChevronDown, ChevronUp, Info, Loader2, Maximize2, Minimize2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, Search, UserPlus, X } from "lucide-react";
+import { ArrowLeft, Calculator, Check, FileText, ChevronDown, ChevronUp, Info, Loader2, Maximize2, Minimize2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, Search, UserPlus, X, Link2 } from "lucide-react";
 import { layoutCss, Resizer, useChatLayout } from "./chatLayout.jsx";
 import { C, applyChatPalette } from "./chatPalette.js";
 import { Incremental, useIsMobile } from "../../components/ui.jsx";
@@ -15,6 +15,7 @@ import { FolderRail, FolderTabs, useTgFolders } from "./TgFolders.jsx";
 import { PROD_LABEL, prodColors } from "../../lib/production.js";
 import { initials } from "../../components/ui.jsx";
 import Avatar from "../../components/Avatar.jsx";
+import { LinkChatModal } from "./LinkChatModal.jsx";
 import { InvoiceModal } from "../../components/InvoiceModal.jsx";
 import { PaymentsModal } from "../orders/PaymentsModal.jsx";
 import { AiTool, OrdersTool, RAIL_W, ToolRail, ToolTabs, railCss } from "./ChatToolRail.jsx";
@@ -75,7 +76,7 @@ function Seg({ items, value, onChange, isMobile, testid }) {
   );
 }
 
-export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMoveLead, onLeadCreated, initialChatId, onInitialChatHandled, isAdmin, onOpenSettings, currentUser, employees, orders, allOrders, transactions, customerProfiles, onCreateOrderFromLead, onAssignTask, onAddPayment, onDeletePayment, onServerChange }) {
+export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMoveLead, onLeadCreated, onLeadLinked, initialChatId, onInitialChatHandled, isAdmin, onOpenSettings, currentUser, employees, orders, allOrders, transactions, customerProfiles, onCreateOrderFromLead, onAssignTask, onAddPayment, onDeletePayment, onServerChange }) {
   const showLineTag = useLine().line === "all";
   applyPalette(); // mavzu (yorug'/grafit) o'zgarsa ranglar shu chizishdayoq yangilanadi
   // Telegram ulanish holati: sessiya tugagan bo'lsa — har so'rovda xato ko'rsatish o'rniga bitta tushunarli ogohlantirish
@@ -92,6 +93,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
   const [loadingChats, setLoadingChats] = useState(true);
   const [search, setSearch] = useState("");
   const [selectedChatId, setSelectedChatId] = useState(null);
+  const [linkOpen, setLinkOpen] = useState(false);
   const selectedRef = useRef(null);
   selectedRef.current = selectedChatId;
   const [messages, setMessages] = useState([]);
@@ -449,6 +451,13 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
       {(full || !isMobile) && <span>CRM'ga qo'shish</span>}
     </button>
   );
+  // 184: bu chatni mavjud (chatsiz) mijozga bog'lash
+  const linkBtn = (full) => (
+    <button type="button" onClick={() => setLinkOpen(true)} className="uc-addlead" data-testid="chat-link-existing" data-full={full ? "1" : undefined}
+      aria-label="Mavjud mijozga bog'lash" title="Mavjud mijozga bog'lash (bot yoki qo'lda ochilgan mijoz)" style={full ? { background: "transparent", color: C.link, borderColor: `${C.link}66` } : { marginLeft: 6, padding: "0 9px" }}>
+      <Link2 size={16} />{full && <span>Mavjud mijozga</span>}
+    </button>
+  );
   const unreadTotal = chats.filter((c) => c.unread).length;
   const { layout, update, fullscreen, setFullscreen } = useChatLayout();
   const containerRef = useRef(null);
@@ -495,7 +504,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
         {!selectedLead && (
           <div style={{ background: TG_DARK_HOVER, borderRadius: 12, padding: 12, marginBottom: 16 }}>
             <div style={{ fontSize: 12.5, color: C.soft, lineHeight: 1.45, marginBottom: 10 }}>Bu suhbat CRM'da yo'q. Mijoz bo'lsa — lid sifatida qo'shing, bosqichi va buyurtmasini kuzatasiz.</div>
-            {addBtn(true)}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{addBtn(true)}{linkBtn(true)}</div>
           </div>
         )}
         {selectedLead && justAdded === selectedChatId && (
@@ -713,7 +722,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
                   {selectedUsername ? `@${selectedUsername}` : selectedLead ? "Telegram akkaunt" : "CRM'da yo'q"}
                 </div>
               </div>
-              {!selectedLead && <div style={{ marginLeft: isMobile ? "auto" : 8 }}>{addBtn(false)}</div>}
+              {!selectedLead && <div style={{ marginLeft: isMobile ? "auto" : 8, display: "flex" }}>{addBtn(false)}{linkBtn(false)}</div>}
               <div style={{ marginLeft: isMobile && !selectedLead ? 0 : "auto", display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                 {typingNames.length > 0 && (
                   <span data-testid="typing-badge" style={{ fontSize: 12, color: C.noteHead, background: C.noteBg, padding: "3px 9px", borderRadius: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: isMobile ? 120 : 200 }}>
@@ -862,6 +871,10 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
       {paymentsFor && (
         <PaymentsModal order={(orders || []).find((o) => o.id === paymentsFor.id) || paymentsFor} transactions={transactions || []} currentUser={currentUser} isAdmin={isAdmin}
           onClose={() => setPaymentsFor(null)} onAddPayment={onAddPayment} onDeletePayment={onDeletePayment} />
+      )}
+      {linkOpen && selectedChatId && (
+        <LinkChatModal mode="chat" chat={{ chatId: selectedChatId, name: selectedName }} orders={allOrders || orders} leads={leads} profiles={customerProfiles}
+          onLinked={(lead) => { onLeadLinked?.(lead); setJustAdded(selectedChatId); }} onClose={() => setLinkOpen(false)} />
       )}
     </div>
   );
