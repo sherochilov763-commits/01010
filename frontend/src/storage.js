@@ -879,3 +879,11 @@ export const testTgGroup = () => tgGroupReq("/test", { method: "POST" });
 const rangeQ = (r) => (r?.from && r?.to ? `&from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}` : "");
 export const fetchPayCandidates = (at, amount, span = 2, range = null) => ctReq(`/pay-candidates?at=${encodeURIComponent(at)}&amount=${Math.round(amount || 0)}&span=${span}${rangeQ(range)}`).then((d) => d.chats || []);
 export const fetchChatAround = (chatId, at, range = null) => ctReq(`/around?chatId=${encodeURIComponent(chatId)}&at=${encodeURIComponent(at)}${rangeQ(range)}`).then((d) => d.messages || []);
+
+// 181: mijozlarning Telegram profil rasmi — { avatars: {chatId: url|null}, pending: [chatId] }
+export async function fetchChatAvatars(ids) {
+  const res = await fetch(`${API_BASE}/chat-avatars`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ ids }) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.message || d.error || `Xato: ${res.status}`);
+  return d;
+}

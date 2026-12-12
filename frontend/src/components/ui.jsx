@@ -7,6 +7,7 @@ import { fmt, money, uid } from "../lib/format.js";
 import { THEME, mixColors } from "../theme.js";
 import { useBackToClose } from "../lib/history.js";
 import { readableOn, useCardStyle } from "./CardStyleMenu.jsx";
+import { useAvatar } from "./Avatar.jsx";
 
 /* ---------------- SHARED UI ---------------- */
 export function BrandMark({ size = 30 }) {
@@ -16,10 +17,14 @@ export function BrandMark({ size = 30 }) {
     </div>
   );
 }
-export function Avatar({ name, size = 28 }) {
+// chatId berilsa — mijozning Telegram profil rasmi (181); yo'q bo'lsa bosh harflar
+export function Avatar({ name, size = 28, chatId }) {
+  const url = useAvatar(chatId);
+  const [bad, setBad] = useState(null);
+  const photo = url && bad !== url;
   return (
-    <div style={{ width: size, height: size, borderRadius: "50%", background: THEME.chip, border: `1px solid ${THEME.border}`, display: "flex", alignItems: "center", justifyContent: "center", color: THEME.mutedDark, fontWeight: 600, fontSize: Math.round(size * 0.4), flexShrink: 0 }}>
-      {initials(name)}
+    <div data-avatar={chatId ? (photo ? "photo" : "letter") : undefined} style={{ width: size, height: size, borderRadius: "50%", background: THEME.chip, border: `1px solid ${THEME.border}`, display: "flex", alignItems: "center", justifyContent: "center", color: THEME.mutedDark, fontWeight: 600, fontSize: Math.round(size * 0.4), flexShrink: 0, overflow: "hidden" }}>
+      {photo ? <img src={url} alt="" loading="lazy" onError={() => setBad(url)} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : initials(name)}
     </div>
   );
 }

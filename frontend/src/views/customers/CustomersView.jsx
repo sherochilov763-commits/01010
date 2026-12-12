@@ -155,7 +155,7 @@ function ListTab({ all, me, empName, onOpen, onOpenChat }) {
         {list.length === 0 ? <EmptyState text={q ? "Hech narsa topilmadi" : "Hali mijoz yo'q — buyurtma qo'shilganda shu yerda paydo bo'ladi"} /> : isMobile ? (
           <Incremental list={list} render={(c) => (
             <div key={c.id} data-cust={c.name} onClick={() => onOpen(c)} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px", borderBottom: `1px solid ${THEME.border}`, cursor: "pointer" }}>
-              <Avatar name={c.name} />
+              <Avatar name={c.name} chatId={c.chatLead?.telegramChatId} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</div>
                 <div style={{ fontSize: 12, color: THEME.muted, marginTop: 2 }}>{c.count ? `${c.count} ta buyurtma · ${moneyCompact(c.total)}` : `${c.leads.length} ta lid`}{c.lastDate ? ` · ${shortDateUz(c.lastDate)}` : ""}</div>
@@ -175,7 +175,7 @@ function ListTab({ all, me, empName, onOpen, onOpenChat }) {
                   <tr key={c.id} data-cust={c.name} className="uvix-row" onClick={() => onOpen(c)} style={{ borderTop: `1px solid ${THEME.border}`, cursor: "pointer" }}>
                     <td style={{ padding: "11px 16px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <Avatar name={c.name} size={32} />
+                        <Avatar name={c.name} size={32} chatId={c.chatLead?.telegramChatId} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 700 }}>{c.name}</div>
                           <div style={{ fontSize: 12, color: THEME.muted }}>{[c.phone, c.telegram ? <span key="t" style={{ color: TG_BLUE }}>@{c.telegram}</span> : null].filter(Boolean).reduce((acc, x, i) => (i ? [...acc, " · ", x] : [x]), [])}{!c.phone && !c.telegram ? "aloqa yo'q" : null}</div>
@@ -305,7 +305,7 @@ function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpe
     <Modal title="Mijoz" onClose={onClose} width={680}>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="customer-card">
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <Avatar name={c.name} size={48} />
+          <Avatar name={c.name} size={48} chatId={c.chatLead?.telegramChatId} />
           <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 18 }}>{c.name}</div>
             <div style={{ fontSize: 13, color: THEME.muted, marginTop: 2, display: "flex", gap: 10, flexWrap: "wrap" }}>

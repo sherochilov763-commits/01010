@@ -10,10 +10,11 @@ import { LEAD_STAGES } from "../../constants.js";
 import { uid } from "../../lib/format.js";
 import { useLine } from "../../lib/lines.js";
 import { THEME } from "../../theme.js";
-import { AssigneePicker, CustomerBox, RowMenu, avatarColor, useChatCustomer, useChatTools, waitLabel, waitingMinutes } from "./chatExtras.jsx";
+import { AssigneePicker, CustomerBox, RowMenu, useChatCustomer, useChatTools, waitLabel, waitingMinutes } from "./chatExtras.jsx";
 import { FolderRail, FolderTabs, useTgFolders } from "./TgFolders.jsx";
 import { PROD_LABEL, prodColors } from "../../lib/production.js";
 import { initials } from "../../components/ui.jsx";
+import Avatar from "../../components/Avatar.jsx";
 import { InvoiceModal } from "../../components/InvoiceModal.jsx";
 import { PaymentsModal } from "../orders/PaymentsModal.jsx";
 import { AiTool, OrdersTool, RAIL_W, ToolRail, ToolTabs, railCss } from "./ChatToolRail.jsx";
@@ -484,9 +485,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
     return (<>
       {t === "client" && (<>
         <div style={{ textAlign: "center", marginBottom: 14 }}>
-          <div style={{ width: 56, height: 56, borderRadius: "50%", background: avatarColor(selectedName), color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, fontWeight: 700, margin: "0 auto 8px" }}>
-            {(selectedName || "?").slice(0, 1).toUpperCase()}
-          </div>
+          <Avatar chatId={selectedChatId} name={selectedName} size={56} fontSize={22} style={{ margin: "0 auto 8px" }} />
           <div style={{ fontSize: 15, fontWeight: 700, color: TG_DARK_TEXT }}>{selectedName}</div>
           <div style={{ fontSize: 12, color: TG_DARK_MUTED }}>{selectedUsername ? `@${selectedUsername}` : "Telegram"}</div>
         </div>
@@ -644,10 +643,9 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
                     boxShadow: wait ? `inset 3px 0 0 ${C.red}` : "none",
                   }}
                 >
-                  <div style={{ position: "relative", width: 44, height: 44, borderRadius: "50%", background: avatarColor(name), color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, fontWeight: 600, flexShrink: 0 }}>
-                    {name.slice(0, 1).toUpperCase()}
+                  <Avatar chatId={chat.chatId} name={name} size={44} fontSize={16} testId="chat-avatar">
                     <span data-chan={chat.channel || "telegram"} title={chat.channel === "instagram" ? "Instagram" : "Telegram"} style={{ position: "absolute", right: -1, bottom: -1, width: 14, height: 14, borderRadius: chat.channel === "instagram" ? 5 : "50%", background: chat.channel === "instagram" ? "linear-gradient(45deg,#F59E0B,#DB2777,#7C3AED)" : "#229ED9", border: `2px solid ${isSelected ? TG_DARK_SELECTED : C.panel}` }} />
-                  </div>
+                  </Avatar>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -708,9 +706,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
                   <ArrowLeft size={22} />
                 </button>
               )}
-              <div style={{ width: 38, height: 38, borderRadius: "50%", background: avatarColor(selectedName), color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 600, flexShrink: 0 }}>
-                {(selectedName || "?").slice(0, 1).toUpperCase()}
-              </div>
+              <Avatar chatId={selectedChatId} name={selectedName} size={38} fontSize={15} testId="chat-head-avatar" />
               <div style={{ minWidth: 0 }}>
                 <div data-fb-record={`Chat: ${selectedName || ""}`} style={{ fontSize: 14.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selectedName}</div>
                 <div style={{ fontSize: 11, color: TG_DARK_MUTED }}>
@@ -770,6 +766,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
                 </div>
               )}
               <MessageList
+                chatId={selectedChatId}
                 messages={timeline}
                 loading={loadingMessages}
                 isMobile={isMobile}

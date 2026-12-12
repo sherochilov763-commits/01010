@@ -378,6 +378,15 @@ async function describeChat(chatId) {
   return { ...describeEntity(e, chatId), bot: !!e.bot, isUser: e.className === "User" };
 }
 
+// Suhbat egasining kichik profil rasmi (Buffer) — rasmi yo'q/yashirilgan bo'lsa null
+async function fetchAvatar(chatId) {
+  if (!isConnected()) throw new Error("Telegram akkauntga ulanmagan");
+  const e = await resolveUser(peerOf(chatId));
+  if (!e || !e.photo || e.photo.className === "UserProfilePhotoEmpty" || e.photo.className === "ChatPhotoEmpty") return null;
+  const buf = await client.downloadProfilePhoto(e, { isBig: false });
+  return Buffer.isBuffer(buf) && buf.length ? buf : null;
+}
+
 // Chat ID bot/kanal ekanini aniqlaydi (eski yozuvlarni tozalash uchun)
 async function isBotChat(chatId) {
   if (!isConnected()) return null;
@@ -633,7 +642,7 @@ function clearExpired() { expired = null; lastError = null; }
     listPrivateDialogs: guarded(listPrivateDialogs), getFolderDefs: guarded(getFolderDefs), describeChat: guarded(describeChat), fetchHistory: guarded(fetchHistory),
     isBotChat: guarded(isBotChat), sendMessage: guarded(sendMessage), sendPhoto: guarded(sendPhoto), sendVideo: guarded(sendVideo),
     sendDocument: guarded(sendDocument), sendVoice: guarded(sendVoice), sendLocation: guarded(sendLocation), sendReaction: guarded(sendReaction),
-    getRecentMessages: guarded(getRecentMessages), resolveChatNames: guarded(resolveChatNames), loadMedia: guarded(loadMedia), setMediaPolicy, fetchBotChat: guarded(fetchBotChat),
+    getRecentMessages: guarded(getRecentMessages), resolveChatNames: guarded(resolveChatNames), loadMedia: guarded(loadMedia), fetchAvatar: guarded(fetchAvatar), setMediaPolicy, fetchBotChat: guarded(fetchBotChat),
     connectFromSettings, disconnect, getStatus, isConnected, setMediaDir, clearExpired, friendlyError, authErrorCode, CLIENT_OPTS,
   };
 }

@@ -146,6 +146,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   }, [invoiceFor, allOrders, orders, leads, customerProfiles]);
   // Mijoz nomini tanlash/avto-to'ldirish uchun (faqat forma ochiqligida hisoblanadi)
   const customersAll = useMemo(() => buildCustomers(allOrders || orders, leads || [], customerProfiles || []), [allOrders, orders, leads, customerProfiles]);
+  // 181: mijoz nomi → Telegram chat (avatar uchun)
+  const chatByKey = useMemo(() => { const m = new Map(); for (const c of customersAll) if (c.chatLead) for (const k of c.keys) m.set(k, c.chatLead.telegramChatId); return m; }, [customersAll]);
+  const chatOf = (name) => chatByKey.get(custKey(name)) || null;
   const customerList = customersAll;
   const custByKey = useMemo(() => { const m = new Map(); customersAll.forEach((c) => c.keys.forEach((k) => m.set(k, c))); return m; }, [customersAll]);
   const legacyIdx = useMemo(() => legacyLeadIndex(leads), [leads]);
@@ -531,7 +534,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                   <>
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       {open ? <ChevronDown size={16} color={THEME.muted} /> : <ChevronRight size={16} color={THEME.muted} />}
-                      <Avatar name={g.name} size={32} />
+                      <Avatar name={g.name} size={32} chatId={chatOf(g.name)} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 600, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.name}</div>
                         <div style={{ fontSize: 12, color: THEME.dim }}>{g.orders.length} ta · {fmt(g.total)}{g.debt > 0 ? <span style={{ color: THEME.rose }}> · qarz {fmt(g.debt)}</span> : ""}</div>
@@ -545,7 +548,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                   <>
                     {open ? <ChevronDown size={16} color={THEME.muted} /> : <ChevronRight size={16} color={THEME.muted} />}
                     <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                      <Avatar name={g.name} size={32} />
+                      <Avatar name={g.name} size={32} chatId={chatOf(g.name)} />
                       <span style={{ minWidth: 0 }}>
                         <span style={{ display: "block", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.name}</span>
                         <span style={{ display: "block", fontSize: 12, color: THEME.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{compact ? <><b style={{ color: THEME.text, fontVariantNumeric: "tabular-nums" }}>{fmt(g.total)}</b> · {g.orders.length} ta · </> : `${sub} · `}<b style={{ color: lines.length > 1 ? THEME.muted : lineColor(lines[0], THEME.isDark) }}>{compact ? (lines.length > 1 ? "2 yo'n." : lines[0] === "UVONYX" ? "ONYX" : "UVIX") : lineTxt}</b></span>
@@ -724,7 +727,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                     </td>
                     <td style={{ padding: "10px 16px", maxWidth: 260 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                        <Avatar name={o.customer} size={28} />
+                        <Avatar name={o.customer} size={28} chatId={chatOf(o.customer)} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "-"}</div>
                           {ov.people && o.manager && <div style={{ fontSize: 12, color: THEME.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.manager}</div>}
@@ -791,6 +794,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
         <>
           <div className="uvix-split-backdrop" onClick={() => setSelectedId(null)} />
           <OrderPanel
+            chatId={chatOf(selected.customer)}
             order={selected}
             transactions={transactions}
             phone={selectedPhone}
@@ -817,6 +821,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
         return (
           <OrderPanel
             variant="sheet"
+            chatId={chatOf(sheetOrder.customer)}
             order={sheetOrder}
             transactions={transactions}
             phone={ct.phone}

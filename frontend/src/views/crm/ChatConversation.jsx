@@ -1,4 +1,5 @@
 // ChatConversation.jsx — suhbat oynasi: xabarlar (rasm, ovoz, joylashuv, javob, reaksiya) va yozish paneli
+import Avatar from "../../components/Avatar.jsx";
 import { usePerms } from "../../lib/perms.jsx";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Lock, Palette, Zap, CheckCheck, Copy, MoreHorizontal, Download, File as FileIcon, FileText, Image as ImageIcon, Loader2, MapPin, Mic, Pause, Paperclip, Play, Reply, Send, SmilePlus, Trash2, X, Bot } from "lucide-react";
@@ -76,7 +77,7 @@ export const chatCss = () => `
 `;
 
 /* ============================ XABARLAR ============================ */
-export function MessageList({ messages, loading, isMobile, customerName, onReply, onReact, onToDesigner, onDeleteNote, myName, onFetchMedia, peekLabel }) {
+export function MessageList({ chatId, messages, loading, isMobile, customerName, onReply, onReact, onToDesigner, onDeleteNote, myName, onFetchMedia, peekLabel }) {
   const [menu, setMenu] = useState(null); // { m, rect }
   const [lightbox, setLightbox] = useState(null);
   const byTgId = useMemo(() => {
@@ -124,6 +125,10 @@ export function MessageList({ messages, loading, isMobile, customerName, onReply
         const canAct = !!m.tgId && !m.peek;
         // Telegram'dan ko'rsatilgan (saqlanmagan) eski xabarlar tugadi — serverdagilari boshlanadi
         const peekEnd = i > 0 && !m.peek && messages[i - 1].peek;
+        // 181: mijozning ketma-ket xabarlaridan oxirgisi yonida avatar (Telegram'dagidek)
+        const nx = messages[i + 1];
+        const runEnd = !m.out && (!nx || nx.out || nx.note || dayKey(nx.date) !== dayKey(m.date));
+        const avSize = isMobile ? 28 : 32;
         return (
           <Fragment key={m.id}>
           {peekEnd && (
@@ -136,7 +141,8 @@ export function MessageList({ messages, loading, isMobile, customerName, onReply
               {dayTitle(m.date)}
             </div>
           )}
-          <div className="uc-row" data-peek={m.peek ? "1" : undefined} style={{ opacity: m.peek ? 0.88 : 1, alignSelf: m.out ? "flex-end" : "flex-start", maxWidth: isMobile ? "84%" : "62%", display: "flex", flexDirection: "column", alignItems: m.out ? "flex-end" : "flex-start" }}>
+          <div className="uc-row" data-peek={m.peek ? "1" : undefined} style={{ opacity: m.peek ? 0.88 : 1, alignSelf: m.out ? "flex-end" : "flex-start", marginLeft: m.out ? 0 : avSize + 6, maxWidth: isMobile ? "84%" : "62%", display: "flex", flexDirection: "column", alignItems: m.out ? "flex-end" : "flex-start" }}>
+            {runEnd && <Avatar chatId={chatId} name={customerName} size={avSize} testId="msg-avatar" style={{ position: "absolute", left: -(avSize + 6), bottom: 0 }} />}
             {!isMobile && canAct && (
               <div className="uc-quick" style={m.out ? { right: "calc(100% + 6px)" } : { left: "calc(100% + 6px)" }}>
                 <button type="button" aria-label="Javob berish" title="Javob berish" onClick={() => onReply(m)}><Reply size={15} /></button>
@@ -418,7 +424,7 @@ function MessageMenu({ m, rect, isMobile, onClose, onReply, onReact, onView, onT
   );
 }
 
-function Lightbox({ url, onClose }) {
+export function Lightbox({ url, onClose }) {
   useBackToClose(true, onClose);
   return (
     <div onClick={onClose} role="dialog" aria-label="Rasm"

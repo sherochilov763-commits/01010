@@ -10,7 +10,9 @@ import { buildCustomers, custKey } from "../../lib/customers.js";
 import { orderDebt } from "../../lib/finance.js";
 import { lineOfOrder } from "../../lib/lines.js";
 import { fmt, localDateStr, uid } from "../../lib/format.js";
-import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, searchChatMessages } from "../../storage.js";
+import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, fetchTgMedia, searchChatMessages } from "../../storage.js";
+import Avatar from "../../components/Avatar.jsx";
+import { Lightbox } from "../crm/ChatConversation.jsx";
 import { recentCats } from "./QuickExpense.jsx";
 
 const hm = (iso) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -19,8 +21,6 @@ const dayTitle = (d) => { const [, m, dd] = d.split("-").map(Number); return `${
 const shortDay = (d) => { const [, m, dd] = d.split("-").map(Number); return `${dd}-${MON[m - 1].slice(0, 3)}`; };
 const addDay = (d, n) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return localDateStr(x); };
 const dayOf = (t) => localDateStr(new Date(t.at));
-const AV = ["#3b6fa8", "#c0623b", "#7a5a2e", "#5a3b7a", "#2e7a5a", "#7a2e4f", "#2e5f7a"];
-const avc = (s) => AV[[...String(s || "?")].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length];
 const FILTERS = [["day", "Shu kuni"], ["amount", "Summa yozganlar"], ["photo", "📷 Rasm"], ["all", "Hammasi"]];
 const chatCatKey = (chatId) => `uvix:chatCat:${chatId}`;
 
@@ -45,6 +45,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
   const [hits, setHits] = useState([]);
   const [sel, setSel] = useState(null);
   const [msgs, setMsgs] = useState(null);
+  const [lightbox, setLightbox] = useState(null);
   const [orderSel, setOrderSel] = useState(null); // order.id | "new" | "common"
   const [other, setOther] = useState(null); // «Boshqa…» qidiruvidan tanlangan buyurtma
   const [otherQ, setOtherQ] = useState("");
@@ -97,6 +98,23 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
     setMsgs(null);
     fetchChatAround(sel, t?.at || range.from, range).then((m) => { setMsgs(m); setTimeout(() => { const el = convRef.current?.querySelector("[data-paymark='on']"); if (el) el.scrollIntoView({ block: "center" }); }, 40); }).catch(() => setMsgs([]));
   }, [sel, day]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 181: serverga hali yuklanmagan rasmlar — oyna ochilganda o'zi yuklanadi (bittadan, ko'pi bilan 20 ta)
+  useEffect(() => {
+    if (!sel || !msgs) return undefined;
+    const todo = msgs.filter((m) => m.mediaType === "photo" && !m.mediaUrl && m.lazy && m.tgId && !m.failed).slice(0, 20);
+    if (!todo.length) return undefined;
+    let alive = true;
+    (async () => {
+      for (const m of todo) {
+        if (!alive) return;
+        let patch;
+        try { const r = await fetchTgMedia(sel, m.tgId); patch = r?.mediaUrl ? { mediaUrl: r.mediaUrl, lazy: undefined } : { failed: true }; } catch { patch = { failed: true }; }
+        if (!alive) return;
+        setMsgs((list) => (list || []).map((x) => (x.id === m.id ? { ...x, ...patch } : x)));
+      }
+    })();
+    return () => { alive = false; };
+  }, [sel, msgs && msgs.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const el = convRef.current?.querySelector("[data-paymark='on']"); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, [t?.id]);
 
   const info = sel ? chatInfo(sel) : null;
@@ -200,6 +218,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
 
   const keyRef = useRef(null);
   keyRef.current = (e) => {
+    if (lightbox) { if (e.key === "Escape") setLightbox(null); return; }
     if (e.key === "Escape") return onClose();
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return;
     if (e.key === "Enter") { e.preventDefault(); bind(); }
@@ -277,7 +296,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
                 return (
                   <button key={c.chatId} type="button" data-chat={c.chatId} data-amount-hit={c.amountHit ? "1" : undefined} onClick={() => setSel(c.chatId)}
                     style={{ width: "100%", display: "flex", gap: 9, alignItems: "center", padding: "7px 10px", border: 0, background: on ? C.selected : "transparent", color: C.text, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
-                    <span style={{ width: 38, height: 38, borderRadius: "50%", background: avc(i.name), color: "#fff", display: "grid", placeItems: "center", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{(i.name || "?").slice(0, 1).toUpperCase()}</span>
+                    <Avatar chatId={i.chatId} name={i.name} size={38} fontSize={14} testId="bind-avatar" />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "flex", gap: 6, alignItems: "baseline" }}><b style={{ flex: 1, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.name}</b><span style={{ fontSize: 11, color: C.muted }}>{c.date ? hm(c.date) : ""}</span></span>
                       <span style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12, color: C.muted, overflow: "hidden" }}>
@@ -295,7 +314,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
           <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, background: C.bg }}>
             {sel && (
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", background: C.panel, borderBottom: `1px solid ${C.border}` }}>
-                <span style={{ width: 32, height: 32, borderRadius: "50%", background: avc(info.name), color: "#fff", display: "grid", placeItems: "center", fontWeight: 700 }}>{(info.name || "?").slice(0, 1).toUpperCase()}</span>
+                <Avatar chatId={sel} name={info.name} size={32} fontSize={13} testId="bind-head-avatar" />
                 <span style={{ flex: 1, minWidth: 0 }}><b data-testid="bind-chat-name">{info.name}</b><div style={{ fontSize: 12, color: C.muted }}>{info.username ? `@${info.username} · ` : ""}{cust ? (cust.debt > 0 ? `qarz ${fmt(cust.debt)} · ${cust.orders.length} ta buyurtma` : `${cust.orders.length} ta buyurtma · qarzi yo'q`) : "CRM'da buyurtmasi yo'q"}</div></span>
               </div>
             )}
@@ -309,13 +328,21 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
                 </div>
               ) : (() => {
                 const m = x.m, hit = t && !m.out && String(m.text || "").replace(/[\s.,]/g, "").includes(String(Math.round(t.amount)));
-                return (
-                  <div key={m.id || i} style={{ alignSelf: m.out ? "flex-end" : "flex-start", maxWidth: "72%", background: m.out ? C.outBubble : C.inBubble, borderRadius: 12, padding: "6px 10px", fontSize: 13.5, lineHeight: 1.4, boxShadow: hit ? `0 0 0 2px ${C.green}` : "none" }} data-msg-hit={hit ? "1" : undefined}>
-                    {m.mediaType === "photo" && m.mediaUrl && <img src={m.mediaUrl} alt="" style={{ display: "block", maxWidth: 220, maxHeight: 160, borderRadius: 8, marginBottom: m.text ? 4 : 0 }} />}
-                    {m.mediaType === "photo" && !m.mediaUrl && <div style={{ color: C.muted }}>📷 Rasm</div>}
+                const nx = timeline[i + 1], runEnd = !m.out && (!nx || nx.kind === "p" || nx.m.out);
+                const bubble = (
+                  <div key={m.id || i} style={{ alignSelf: m.out ? "flex-end" : "flex-start", maxWidth: m.out ? "72%" : "100%", background: m.out ? C.outBubble : C.inBubble, borderRadius: 12, padding: "6px 10px", fontSize: 13.5, lineHeight: 1.4, boxShadow: hit ? `0 0 0 2px ${C.green}` : "none" }} data-msg-hit={hit ? "1" : undefined}>
+                    {m.mediaType === "photo" && m.mediaUrl && <img src={m.mediaUrl} alt="Rasm" data-testid="bind-photo" onClick={() => setLightbox(m.mediaUrl)} style={{ display: "block", maxWidth: 220, maxHeight: 160, borderRadius: 8, marginBottom: m.text ? 4 : 0, cursor: "zoom-in" }} />}
+                    {m.mediaType === "photo" && !m.mediaUrl && <div data-testid="bind-photo-wait" style={{ color: C.muted, display: "flex", alignItems: "center", gap: 6 }}>{m.lazy && m.tgId && !m.failed ? <><span className="uvix-spin" style={{ width: 12, height: 12, borderRadius: "50%", border: `2px solid ${C.border}`, borderTopColor: C.link, display: "inline-block" }} />Rasm yuklanmoqda…</> : "📷 Rasm"}</div>}
                     {m.mediaType && m.mediaType !== "photo" && <div style={{ color: C.muted }}>📎 {m.fileName || "Fayl"}</div>}
                     {m.text && <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.text}</div>}
                     <div style={{ textAlign: "right", fontSize: 10.5, color: C.muted, marginTop: 2 }}>{hm(m.date)}</div>
+                  </div>
+                );
+                if (m.out) return bubble;
+                return (
+                  <div key={`w${m.id || i}`} style={{ alignSelf: "flex-start", maxWidth: "78%", display: "flex", alignItems: "flex-end", gap: 6 }}>
+                    {runEnd ? <Avatar chatId={sel} name={info.name} size={26} fontSize={11} testId="bind-msg-avatar" /> : <span style={{ width: 26, flexShrink: 0 }} />}
+                    {bubble}
                   </div>
                 );
               })())}
@@ -379,6 +406,8 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
           </div>
         )}
       </div>
+      {lightbox && <div data-testid="bind-lightbox"><Lightbox url={lightbox} onClose={() => setLightbox(null)} /></div>}
+      <style>{"@keyframes bindSpin{to{transform:rotate(360deg)}}.uvix-spin{animation:bindSpin .9s linear infinite}@media (prefers-reduced-motion:reduce){.uvix-spin{animation:none}}"}</style>
     </div>
   );
 }

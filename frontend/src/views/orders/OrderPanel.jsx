@@ -24,7 +24,7 @@ const fmtTime = (iso) => {
 };
 
 // variant="sheet" — telefonda pastki varaq: tutqichdan pastga tortib, fonni bosib yoki «orqaga» bilan yopiladi
-export function OrderPanel({ order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, phoneHref, pending, onLabel }) {
+export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, phoneHref, pending, onLabel }) {
   const sheet = variant === "sheet";
   const sheetRef = useRef(null);
   const drag = useSheetDrag(onClose, sheetRef);
@@ -79,7 +79,7 @@ export function OrderPanel({ order, transactions, phone, canDelete, onClose, onP
           <OrderThumb order={order} size={48} />
           <div style={{ minWidth: 0 }}>
             <div data-testid="panel-title" style={{ fontSize: 17, fontWeight: 650, letterSpacing: -0.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{orderTitle(order)}</div>
-            <div style={{ fontSize: 13, color: THEME.mutedDark, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}><Avatar name={order.customer} size={18} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{order.customer || "Mijoz ko'rsatilmagan"}</span></div>
+            <div style={{ fontSize: 13, color: THEME.mutedDark, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}><Avatar name={order.customer} size={chatId ? 22 : 18} chatId={chatId} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{order.customer || "Mijoz ko'rsatilmagan"}</span></div>
             {phone && <div style={{ fontSize: 12.5, color: THEME.dim }}>{phone}</div>}
           </div>
         </div>

@@ -230,7 +230,7 @@ module.exports = function registerChatTools(app, { getStmt, upsertStmt, readEmpl
     const f = Date.parse(String(req.query.from || "")), to = Date.parse(String(req.query.to || ""));
     const [a, b] = Number.isFinite(f) && Number.isFinite(to) && to > f && to - f <= 4 * 86400000 ? [f, to] : [t - 86400000, t + 6 * 3600000];
     const list = chatStore?.around ? chatStore.around(chatId, new Date(a).toISOString(), new Date(b).toISOString(), 150) : [];
-    res.json({ messages: list.map((m) => ({ id: m.id, text: m.text || "", date: m.date, out: !!m.out, mediaType: m.mediaType || null, mediaUrl: m.mediaUrl || null, fileName: m.fileName || null })) });
+    res.json({ messages: list.map((m) => ({ id: m.id, text: m.text || "", date: m.date, out: !!m.out, mediaType: m.mediaType || null, mediaUrl: m.mediaUrl || null, fileName: m.fileName || null, tgId: m.tgId || null, ...(m.lazy || m.mediaGone ? { lazy: true } : {}) })) });
   });
 
   app.put("/api/chat-tools/replies", requireAuth, adminOnly, (req, res) => {

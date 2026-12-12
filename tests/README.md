@@ -21,6 +21,7 @@ Faqat bittasini: `bash tests/e2e/run.sh test_money`.
 | `unit/themes.test.mjs` | 9 mavzu × 9 urg'u: 2 617 ta kontrast va mantiq sharti, avtomatik tun, shaxsiy/rol/kompaniya tartibi |
 | `unit/money-guard.test.mjs` | Pul himoyasi: operator to'lov qo'sha oladi, o'zgartira/o'chira olmaydi; eskirgan nusxa; jurnal faqat qo'shiladi |
 | `unit/nav.test.mjs` | Telefon pastki menyusi: rol standarti, qo'lda tanlangan panel |
+| `unit/avatars.test.mjs` | Mijoz avatari: bir marta olinadi, kuniga bir yangilanadi, rasmsizlar eslab qolinadi, fayl nomi taxmin qilinmaydi |
 | `unit/error-reports.test.mjs` | Bir xil xato bitta yozuv bo'lib yig'iladi |
 | `unit/mobile2.test.mjs` | «Bugun» hisoblari, «Diqqat talab qiladi», yorliq matni (summasiz), QR havolasini o'qish |
 | `e2e/test_money.py` | A1: so'rov → admin tasdig'i/rad, ilovani chetlab urinishlar rad etiladi, jurnal |
