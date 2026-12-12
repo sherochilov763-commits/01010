@@ -4,7 +4,7 @@
 // O'ngda: kategoriya/manba bo'yicha (o'tgan oy bilan %), korxona jami, Top mijozlar. Excel — joriy filtr bilan.
 // Yangi rasxod bu yerda yozilmaydi — faqat hamyonda.
 import { useMemo, useState } from "react";
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, Search, X } from "lucide-react";
+import { AlertTriangle, MessageCircle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, Search, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { LINE_META, lineOfOrder, txLine } from "../../lib/lines.js";
 import { activePayments } from "../../lib/finance.js";
@@ -55,7 +55,7 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   return out;
 }
 
-export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard }) {
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0 }) {
   const isMobile = useIsMobile();
   const wide = !useIsMobile(1099);
   const isIn = mode === "in";
@@ -189,6 +189,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
               {seg(view === "list", () => setView("list"), <><List size={14} /> Ro'yxat</>, { "data-v": "list", role: "tab" })}
               {seg(view === "cal", () => setView("cal"), <><CalendarDays size={14} /> Kalendar</>, { "data-v": "cal", role: "tab" })}
             </div>
+            {onBindChat && bindCount > 0 && <Button onClick={() => onBindChat(null)} data-testid="an-bind-chat"><MessageCircle size={14} /> Chat orqali bog'lash · {bindCount}</Button>}
             <Button variant="ghost" onClick={() => setXl(true)} data-testid="an-excel"><Download size={14} /> Excel</Button>
           </div>
         </div>
@@ -232,7 +233,8 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
         <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 }}>
             <b>{shown.length} ta</b><span style={{ color: THEME.muted }}>·</span><b data-testid="an-total" style={{ color: amtColor, fontVariantNumeric: "tabular-nums" }}>{sign}{fmt(total)}</b>
-            {day && <button type="button" onClick={() => setDay("")} data-testid="an-day-clear" style={{ marginLeft: "auto", border: 0, background: THEME.chip, borderRadius: 999, padding: "3px 10px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", color: THEME.text, display: "inline-flex", alignItems: "center", gap: 4 }}>{Number(day.slice(8))}-{MONTHS[mo - 1].toLowerCase()} <X size={12} /></button>}
+            {day && onBindChat && bindCount > 0 && <button type="button" onClick={() => onBindChat(null, day)} data-testid="an-day-bind" style={{ marginLeft: "auto", border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 999, padding: "3px 11px", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}><MessageCircle size={13} /> Shu kunni chat orqali bog'lash</button>}
+            {day && <button type="button" onClick={() => setDay("")} data-testid="an-day-clear" style={{ marginLeft: onBindChat && bindCount > 0 ? 0 : "auto", border: 0, background: THEME.chip, borderRadius: 999, padding: "3px 10px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", color: THEME.text, display: "inline-flex", alignItems: "center", gap: 4 }}>{Number(day.slice(8))}-{MONTHS[mo - 1].toLowerCase()} <X size={12} /></button>}
           </div>
           {selRows.length > 0 && (
             <div data-testid="an-bulk" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, background: THEME.blueBg }}>
@@ -263,6 +265,8 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                   </span>
                 </span>
                 <b style={{ color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
+                {onBindChat && r.kind === "card" && <button type="button" data-testid="an-row-bind" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBindChat(r.card); }}
+                  style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}
               </label>
             );
           })}

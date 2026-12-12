@@ -874,3 +874,8 @@ export const fetchTgGroup = () => tgGroupReq();
 export const saveTgGroup = (patch) => tgGroupReq("", { method: "PATCH", body: JSON.stringify(patch) });
 export const disconnectTgGroup = () => tgGroupReq("/disconnect", { method: "POST" });
 export const testTgGroup = () => tgGroupReq("/test", { method: "POST" });
+
+// ---- 178: Pul → «Bog'lash» → chat oynasi ----
+const rangeQ = (r) => (r?.from && r?.to ? `&from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}` : "");
+export const fetchPayCandidates = (at, amount, span = 2, range = null) => ctReq(`/pay-candidates?at=${encodeURIComponent(at)}&amount=${Math.round(amount || 0)}&span=${span}${rangeQ(range)}`).then((d) => d.chats || []);
+export const fetchChatAround = (chatId, at, range = null) => ctReq(`/around?chatId=${encodeURIComponent(chatId)}&at=${encodeURIComponent(at)}${rangeQ(range)}`).then((d) => d.messages || []);

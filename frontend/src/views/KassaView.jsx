@@ -7,6 +7,7 @@ import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
 import { bulkMarkCardTx, fetchCardTx, fetchCashDay, markCardTx, saveCashCount } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
+import { BindChatModal } from "./pul/BindChatModal.jsx";
 import { QuickExpense } from "./pul/QuickExpense.jsx";
 import { AnalysisView } from "./pul/AnalysisView.jsx";
 import { CardsManager } from "./pul/CardsManager.jsx";
@@ -63,7 +64,7 @@ export function ExportButtons({ onExcel, onPdf, busy }) {
 // 171: «Pul» — Hamyonlar · Kirimlar · Rasxodlar · Kartalar (+ Foyda va zarar, Harakatlar). Karta bo'limi shu yerga ko'chdi.
 // cardView(card, onData) — App beradi: CardView'ni bitta karta uchun (embedded) chizadi.
 export function KassaView({ orders, transactions, isAdmin, canCash, currentUser, showToast, section = "kassa", onSection, opsView = null, onQuickExpense,
-  cardView = null, categories = {}, employees = [], settings = null, onSaveTx, onUpdateTxs, onLinkCard, onConfirmPayments, onOrdersFromServer, onAddPayment, onDeletePayment }) {
+  cardView = null, categories = {}, employees = [], settings = null, onSaveTx, onUpdateTxs, onLinkCard, onConfirmPayments, onOrdersFromServer, onAddPayment, onDeletePayment, onDeleteTxIds, leads = [], customerProfiles = [], onServerChange }) {
   const { line, split } = useLine();
   const transfers = useTransfers();
   const [form, setForm] = useState(false);
@@ -76,6 +77,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const [inSub, setInSubRaw] = useState(() => { try { return localStorage.getItem("uvix:pulInSub") || "an"; } catch { return "an"; } }); // Kirimlar: «Tahlil» | «Sverka»
   const setInSub = (v) => { setInSubRaw(v); try { localStorage.setItem("uvix:pulInSub", v); } catch { /* */ } };
   const [opening, setOpening] = useState(false);
+  const [bind, setBind] = useState(null); // 178: { dir, id } — chat orqali bog'lash oynasi
   useEffect(() => { if (isAdmin) fetchCardTx().then(setCardData).catch(() => {}); }, [isAdmin]);
   const [wsel, setWselRaw] = useState(() => { try { return localStorage.getItem("uvix:pulWallet") || ""; } catch { return ""; } });
   const setWsel = (v) => { setWselRaw(v); try { localStorage.setItem("uvix:pulWallet", v); } catch { /* */ } };
@@ -194,6 +196,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     onConfirmPayments?.(pairs.map((x) => ({ orderId: x.orderId, paymentId: x.paymentId, fact: { by: "card", ref: x.card.id, card: x.card.card || "", at, who: currentUser?.name || "" } })));
     try { mergeCard(await bulkMarkCardTx(pairs.map((x) => ({ id: x.card.id, patch: { orderId: x.orderId, paymentId: x.paymentId, label: `${x.order?.orderNumber || ""} · ${x.order?.customer || ""}`.trim(), personal: false } })))); } catch (e) { showToast?.(e.message); }
   }
+  // 178: bog'lanmagan karta pullari (yashirilgan kartalarsiz), yangisi birinchi
+  const openCard = (dir) => cardItems.filter((t) => t.dir === dir && !t.personal && !t.orderId && !t.txId).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const openBind = (dir, item, day) => { const q = openCard(dir); if (q.length) setBind({ dir, id: item?.id || null, day: day || (item ? localDateStr(new Date(item.at)) : null) }); };
   const rxFlag = transactions.filter((t) => !t.deletedAt && (t.type || "chiqim") === "chiqim" && (!t.category || t.category === "Kategoriyasiz") && String(t.date).startsWith(curMonth)).length;
   const seg = (on, l, v, go) => (
     <button key={v} type="button" onClick={go} aria-pressed={on} data-moves={v}
@@ -256,10 +261,14 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       )}
       {cur === "in" && isAdmin && inSub === "sv" && <SverkaView orders={orders} cardItems={cardData?.items || []} cardsCfg={cardsCfg} start={start} currentUser={currentUser}
         onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={confirmCard} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
-        onLinkCard={linkCards} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
+        onLinkCard={linkCards} onBindChat={(t) => openBind("in", t)} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
       {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
-        onLinkCard={linkCards} />}
-      {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs} />}
+        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} />}
+      {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
+        onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} />}
+      {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}
+        onLinkPay={(oid, pays) => onAddPayment?.(oid, pays)} onConfirmCard={confirmCard} onSaveTx={(tx) => onSaveTx?.(tx)} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)} onDeleteTxIds={(ids) => onDeleteTxIds?.(ids)}
+        onConfirmPayments={(items) => onConfirmPayments?.(items)} onCardItems={mergeCard} onClose={() => setBind(null)} />}
       {cur === "cards" && isAdmin && <CardsManager settings={settings} data={cardData} onData={setCardData} />}
 
       {cur === "bal" && curW?.kind === "cash" && <>

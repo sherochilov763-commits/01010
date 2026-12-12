@@ -40,7 +40,7 @@ export function sverkaRows(orders, cardItems, cardsCfg = {}, start = "") {
   return { pend, freeCards: free.filter((t) => !used.has(t.id)) };
 }
 
-export function SverkaView({ orders, cardItems, cardsCfg, start, currentUser, onConfirm, onConfirmCard, onDeletePayment, onLinkCard, onPersonal }) {
+export function SverkaView({ orders, cardItems, cardsCfg, start, currentUser, onConfirm, onConfirmCard, onDeletePayment, onLinkCard, onPersonal, onBindChat = null }) {
   const isMobile = useIsMobile();
   const [scope, setScope] = useState("all");
   const [pick, setPick] = useState(null); // karta faktini qo'lda tanlash
@@ -124,7 +124,7 @@ export function SverkaView({ orders, cardItems, cardsCfg, start, currentUser, on
             <div key={t.id} data-sv-card={t.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: `1px solid ${THEME.border}`, flexWrap: "wrap" }}>
               <span style={{ flex: 1, minWidth: 160, fontSize: 13 }}>{t.merchant || t.kind} <span style={{ color: THEME.muted, fontSize: 12 }}>· ••{t.card} · {dm(t.day)}</span></span>
               <b style={{ color: THEME.greenText, fontVariantNumeric: "tabular-nums" }}>+{fmt(t.amount)}</b>
-              <Button variant="ghost" data-testid="sv-link" onClick={() => setLink(t)}><Link2 size={14} /> Buyurtmaga bog'lash</Button>
+              <Button variant="ghost" data-testid="sv-link" onClick={() => (onBindChat ? onBindChat(t) : setLink(t))}><Link2 size={14} /> Buyurtmaga bog'lash</Button>
               <Button variant="ghost" onClick={() => onPersonal(t)}><User size={14} /> Shaxsiy</Button>
             </div>
           ))}

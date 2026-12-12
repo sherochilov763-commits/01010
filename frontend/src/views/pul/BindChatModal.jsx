@@ -1,0 +1,384 @@
+// BindChatModal.jsx — 180: Pul → Kirimlar (kalendar kuni yoki «Bog'lash») → kun bo'yicha bog'lash oynasi.
+// Chapda — shu kunning bog'lanmagan pullari; o'rtada — shu kuni yozishgan chatlar (tanlangan pul summasini yozganlar tepada —
+// faqat TAKLIF); o'ngda — tanlangan chatning o'sha kungi suhbati, kunning pullari xabarlar orasida belgilangan.
+// Pastda: buyurtmani tanlash (eng mosi oldindan) yoki «＋ Yangi buyurtma (shu puldan)» → «✓ Bog'lash». «Bekor qilish» 7 soniya.
+// Chiqim uchun ham shu oyna: buyurtma yoki «Umumiy» + kategoriya → «✓ Bog'lash».
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { C } from "../crm/chatPalette.js";
+import { buildCustomers, custKey } from "../../lib/customers.js";
+import { orderDebt } from "../../lib/finance.js";
+import { lineOfOrder } from "../../lib/lines.js";
+import { fmt, localDateStr, uid } from "../../lib/format.js";
+import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, searchChatMessages } from "../../storage.js";
+import { recentCats } from "./QuickExpense.jsx";
+
+const hm = (iso) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const MON = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
+const dayTitle = (d) => { const [, m, dd] = d.split("-").map(Number); return `${dd}-${MON[m - 1]}`; };
+const shortDay = (d) => { const [, m, dd] = d.split("-").map(Number); return `${dd}-${MON[m - 1].slice(0, 3)}`; };
+const addDay = (d, n) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return localDateStr(x); };
+const dayOf = (t) => localDateStr(new Date(t.at));
+const AV = ["#3b6fa8", "#c0623b", "#7a5a2e", "#5a3b7a", "#2e7a5a", "#7a2e4f", "#2e5f7a"];
+const avc = (s) => AV[[...String(s || "?")].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length];
+const FILTERS = [["day", "Shu kuni"], ["amount", "Summa yozganlar"], ["photo", "📷 Rasm"], ["all", "Hammasi"]];
+const chatCatKey = (chatId) => `uvix:chatCat:${chatId}`;
+
+export function BindChatModal({ items: itemsProp, startId, startDay, orders, leads, customerProfiles, categories = {}, transactions = [], currentUser,
+  onLinkPay, onConfirmCard, onSaveTx, onDeletePayment, onDeleteTxIds, onConfirmPayments, onCardItems, onServerChange, onClose }) {
+  // Oyna ochilgandagi ro'yxat saqlanadi — bog'langan pul chiziladi (yo'qolmaydi); yangi kelganlar qo'shiladi
+  const [snap, setSnap] = useState(itemsProp);
+  useEffect(() => { setSnap((cur) => { const have = new Set(cur.map((x) => x.id)); const add = itemsProp.filter((x) => !have.has(x.id)); return add.length ? [...cur, ...add] : cur; }); }, [itemsProp]);
+  const itemsIn = snap;
+  const [day, setDay] = useState(() => startDay || (itemsIn.find((t) => t.id === startId) ? dayOf(itemsIn.find((t) => t.id === startId)) : itemsIn[0] ? dayOf(itemsIn[0]) : localDateStr(new Date())));
+  const [done, setDone] = useState(() => new Set());
+  const dayItems = useMemo(() => itemsIn.filter((t) => dayOf(t) === day).sort((a, b) => String(a.at).localeCompare(String(b.at))), [itemsIn, day]);
+  const [payId, setPayId] = useState(startId || null);
+  const t = dayItems.find((x) => x.id === payId) || dayItems.find((x) => !done.has(x.id)) || dayItems[0] || null;
+  const isIn = (t?.dir || itemsIn[0]?.dir) !== "out";
+  const range = useMemo(() => ({ from: new Date(`${day}T00:00:00`).toISOString(), to: new Date(`${addDay(day, 1)}T00:00:00`).toISOString() }), [day]);
+  const daysWith = useMemo(() => [...new Set(itemsIn.filter((x) => !done.has(x.id)).map(dayOf))].sort(), [itemsIn, done]);
+  const [chats, setChats] = useState([]);
+  const [cands, setCands] = useState(null);
+  const [filter, setFilter] = useState("day");
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState([]);
+  const [sel, setSel] = useState(null);
+  const [msgs, setMsgs] = useState(null);
+  const [orderSel, setOrderSel] = useState(null); // order.id | "new" | "common"
+  const [other, setOther] = useState(null); // «Boshqa…» qidiruvidan tanlangan buyurtma
+  const [otherQ, setOtherQ] = useState("");
+  const [nf, setNf] = useState({ title: "", price: "", line: "UVIXPRINT" });
+  const [cat, setCat] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [undo, setUndo] = useState(null);
+  const [err, setErr] = useState("");
+  const convRef = useRef(null);
+
+  useEffect(() => { fetchTelegramChats().then(setChats).catch(() => setChats([])); }, []);
+  const leadByChat = useMemo(() => { const m = new Map(); (leads || []).forEach((l) => { if (l.telegramChatId && !m.has(String(l.telegramChatId))) m.set(String(l.telegramChatId), l); }); return m; }, [leads]);
+  const customers = useMemo(() => buildCustomers(orders || [], leads || [], customerProfiles || []), [orders, leads, customerProfiles]);
+  const chatInfo = (chatId) => {
+    const c = chats.find((x) => String(x.chatId) === String(chatId));
+    const lead = leadByChat.get(String(chatId));
+    return { chatId: String(chatId), name: lead?.customer || c?.name || "Noma'lum", username: lead?.telegramUsername || c?.username || "", phone: lead?.phone || (c?.phone ? `+${String(c.phone).replace(/^\+/, "")}` : ""), lead, lastDate: c?.lastDate, lastText: c?.lastText || "" };
+  };
+  const customerOf = (info) => {
+    if (!info) return null;
+    const tg = String(info.username || "").replace(/^@/, "").toLowerCase(), k = custKey(info.lead?.customer || info.name), ph = String(info.phone || "").replace(/\D/g, "").slice(-9);
+    return customers.find((c) => info.lead && c.leads.some((l) => l.id === info.lead.id))
+      || (tg && customers.find((c) => c.telegram === tg))
+      || (ph && customers.find((c) => String(c.phone || "").replace(/\D/g, "").slice(-9) === ph))
+      || (k && customers.find((c) => c.keys.includes(k))) || null;
+  };
+
+  // Pul (yoki kun) almashganda — shu kuni yozishgan chatlar, tanlangan pulga qarab saralangan
+  useEffect(() => {
+    if (!t) { setCands([]); return; }
+    setCands(null); setErr("");
+    const r = filter === "amount" ? { from: new Date(Date.parse(range.from) - 2 * 86400000).toISOString(), to: new Date(Date.parse(range.to) + 86400000).toISOString() } : range;
+    fetchPayCandidates(t.at, t.amount, 2, r).then((list) => {
+      setCands(list);
+      const best = list[0];
+      setSel((cur) => (best && best.amountHit ? String(best.chatId) : cur && list.some((c) => String(c.chatId) === cur) ? cur : null));
+    }).catch((e) => { setCands([]); setErr(e.message); });
+  }, [t?.id, filter, day]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const s = q.trim();
+    if (s.length < 2) { setHits([]); return undefined; }
+    const h = setTimeout(() => searchChatMessages(s).then(setHits).catch(() => setHits([])), 300);
+    return () => clearTimeout(h);
+  }, [q]);
+
+  // Tanlangan chat — shu kungi xabarlar
+  useEffect(() => {
+    if (!sel) { setMsgs(null); return; }
+    setMsgs(null);
+    fetchChatAround(sel, t?.at || range.from, range).then((m) => { setMsgs(m); setTimeout(() => { const el = convRef.current?.querySelector("[data-paymark='on']"); if (el) el.scrollIntoView({ block: "center" }); }, 40); }).catch(() => setMsgs([]));
+  }, [sel, day]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const el = convRef.current?.querySelector("[data-paymark='on']"); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, [t?.id]);
+
+  const info = sel ? chatInfo(sel) : null;
+  const cust = customerOf(info);
+  const custOrders = useMemo(() => (cust?.orders || []).filter((o) => !o.deletedAt).sort((a, b) => String(b.date).localeCompare(String(a.date))), [cust]);
+  const pendingSame = (o) => t && (o.payments || []).find((p) => p && !p.deletedAt && !p.fact && p.paymentType === "karta" && Math.round(Number(p.amount)) === Math.round(t.amount));
+  const debtOrders = useMemo(() => {
+    if (!t) return [];
+    const amt = Math.round(t.amount);
+    const rank = (o) => (pendingSame(o) ? 0 : Math.round(orderDebt(o)) === amt ? 1 : orderDebt(o) >= amt ? 2 : 3);
+    return custOrders.filter((o) => orderDebt(o) > 0 || pendingSame(o)).sort((a, b) => rank(a) - rank(b) || String(b.date).localeCompare(String(a.date)));
+  }, [custOrders, t?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outOrders = custOrders.slice(0, 6);
+  useEffect(() => {
+    setOther(null); setOtherQ(""); setCat("");
+    if (!t) return;
+    if (isIn) setOrderSel(debtOrders[0]?.id || (cust || sel ? "new" : null));
+    else setOrderSel(outOrders.find((o) => o.prodStage !== "delivered")?.id || "common");
+    setNf((f) => ({ ...f, title: "", price: "", line: cust?.orders?.[0] ? lineOfOrder(cust.orders[0]) : "UVIXPRINT" }));
+  }, [sel, t?.id, cust?.orders?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // O'rtadagi ro'yxat
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (s.length >= 2) {
+      const byName = chats.filter((c) => { const i = chatInfo(c.chatId); return `${i.name} ${i.username}`.toLowerCase().includes(s); }).slice(0, 30).map((c) => ({ chatId: String(c.chatId), sub: c.lastText || "", date: c.lastDate }));
+      const byMsg = hits.filter((h) => !byName.some((x) => x.chatId === String(h.chatId))).map((h) => ({ chatId: String(h.chatId), sub: `💬 ${h.text}`, date: h.date }));
+      return [...byName, ...byMsg];
+    }
+    if (filter === "all") return [...chats].sort((a, b) => String(b.lastDate || "").localeCompare(String(a.lastDate || ""))).slice(0, 100).map((c) => ({ chatId: String(c.chatId), sub: c.lastText || "", date: c.lastDate }));
+    const l = (cands || []).filter((c) => (filter === "amount" ? c.amountHit : filter === "photo" ? c.photo : true));
+    return l.map((c) => { const h = c.hits[c.hits.length - 1] || c.last || {}; return { chatId: String(c.chatId), sub: h.text || "", date: h.date, amountHit: c.amountHit }; });
+  }, [q, hits, filter, cands, chats, leadByChat]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lastCat = sel ? (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })() : "";
+  const recent = recentCats(transactions, 4);
+  const catList = [...new Set([lastCat, ...recent, ...Object.keys(categories || {})].filter(Boolean))].slice(0, 12);
+  const otherList = useMemo(() => { const s = otherQ.trim().toLowerCase(); if (s.length < 2) return []; return (orders || []).filter((o) => !o.deletedAt && `${o.orderNumber} ${o.customer} ${o.phone || ""}`.toLowerCase().includes(s)).slice(0, 8); }, [otherQ, orders]);
+
+  const chosen = orderSel === "other" ? other : orderSel && !["new", "common"].includes(orderSel) ? (custOrders.find((o) => o.id === orderSel) || null) : null;
+  const priceN = Number(String(nf.price).replace(/\D/g, "")) || 0;
+  const canBind = !!t && !done.has(t.id) && !busy && (isIn ? (orderSel === "new" ? !!(info || nf.title) && priceN >= Math.round(t.amount) && !!(nf.title || "").trim() : !!chosen) : !!cat);
+
+  function markDone(id) {
+    setDone((s) => new Set([...s, id]));
+    const next = dayItems.find((x) => x.id !== id && !done.has(x.id));
+    setPayId(next?.id || id);
+  }
+  const fact = () => ({ by: "card", ref: t.id, card: t.card || "", at: new Date().toISOString(), who: currentUser?.name || "" });
+  async function bind() {
+    if (!canBind) return;
+    setBusy(true); setErr("");
+    const cur = t;
+    try {
+      if (isIn && orderSel === "new") {
+        const r = await convertQuote({ customer: info?.lead?.customer || info?.name || "Mijoz", ...(info?.lead ? { leadId: info.lead.id } : {}), telegramChatId: info?.chatId, telegramUsername: info?.username, phone: info?.phone,
+          subcategory: nf.line, title: nf.title.trim(), items: [{ id: "i1", unit: "lump", title: nf.title.trim(), price: priceN }], payments: [{ amount: Math.round(cur.amount), paymentType: "karta" }], force: true,
+          fact: { ref: cur.id, card: cur.card || "", date: dayOf(cur) } });
+        const o = r.order, p = o?.payments?.[0];
+        onServerChange?.({ lead: r.lead, orders: [o] });
+        onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: o.id, paymentId: p?.id, label: `${o.orderNumber} · ${o.customer}`, personal: false } }]));
+        setUndo({ label: `+${fmt(cur.amount)} → yangi buyurtma ${o.orderNumber}`, run: null, n: Date.now() });
+      } else if (isIn) {
+        const o = chosen, p0 = pendingSame(o);
+        if (p0) {
+          await onConfirmCard([{ orderId: o.id, paymentId: p0.id, card: cur, order: o }]);
+          setUndo({ label: `+${fmt(cur.amount)} → ${o.orderNumber} · ${o.customer} (CRM'dagi to'lov tasdiqlandi)`, n: Date.now(), run: async () => { onConfirmPayments?.([{ orderId: o.id, paymentId: p0.id, fact: null }]); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: null, paymentId: null, label: null } }])); } });
+        } else {
+          const p = { id: uid(), amount: Math.round(cur.amount), date: dayOf(cur), paymentType: "karta", comment: `Karta${cur.card ? ` ••${cur.card}` : ""} · ${cur.merchant || cur.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: fact() };
+          onLinkPay(o.id, [p]);
+          onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: o.id, paymentId: p.id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false } }]));
+          setUndo({ label: `+${fmt(cur.amount)} → ${o.orderNumber} · ${o.customer}`, n: Date.now(), run: async () => { onDeletePayment?.(o.id, p.id); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: null, paymentId: null, label: null } }])); } });
+        }
+      } else {
+        const o = chosen;
+        const tx = { id: uid(), type: "chiqim", date: dayOf(cur), amount: Math.round(cur.amount), paymentType: "karta", category: cat, subcategory: "",
+          line: o ? lineOfOrder(o) : "common", paidFrom: "UVIXPRINT", ...(o ? { relatedOrderId: o.id } : {}),
+          note: `${cur.merchant || cur.kind || "Karta"}${cur.card ? ` · karta ••${cur.card}` : ""}${info ? ` · ${info.name}` : ""}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), source: "pul-chat" };
+        onSaveTx(tx);
+        if (sel) { try { localStorage.setItem(chatCatKey(sel), cat); } catch { /* */ } }
+        onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { txId: tx.id, txIds: [tx.id], label: cat + (o ? ` · ${o.orderNumber}` : ""), personal: false } }]));
+        setUndo({ label: `−${fmt(cur.amount)} → ${cat}${o ? ` · ${o.orderNumber}` : ""}`, n: Date.now(), run: async () => { onDeleteTxIds?.([tx.id]); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { txId: null, txIds: null, label: null } }])); } });
+      }
+      markDone(cur.id);
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  async function personal() {
+    if (!t || busy || done.has(t.id)) return;
+    const cur = t;
+    setBusy(true);
+    try { onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { personal: true } }])); setUndo({ label: `${fmt(cur.amount)} — shaxsiy`, n: Date.now(), run: async () => onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { personal: false } }])) }); markDone(cur.id); } catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  async function runUndo() {
+    const u = undo; setUndo(null);
+    if (!u?.run) return;
+    try { await u.run(); } catch (e) { setErr(e.message); }
+  }
+  useEffect(() => { if (!undo) return undefined; const h = setTimeout(() => setUndo(null), 7000); return () => clearTimeout(h); }, [undo?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const keyRef = useRef(null);
+  keyRef.current = (e) => {
+    if (e.key === "Escape") return onClose();
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return;
+    if (e.key === "Enter") { e.preventDefault(); bind(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const i = list.findIndex((x) => x.chatId === sel); const n = list[Math.max(0, Math.min(list.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]; if (n) setSel(n.chatId); }
+  };
+  useEffect(() => { const h = (e) => keyRef.current?.(e); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, []);
+
+  const tMs = t ? Date.parse(t.at) : 0;
+  const conv = msgs || [];
+  // Suhbat + kunning pullari bitta vaqt chizig'ida
+  const timeline = useMemo(() => {
+    const out = conv.map((m) => ({ kind: "m", at: m.date, m }));
+    for (const p of dayItems) out.push({ kind: "p", at: p.at, p });
+    return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  }, [conv, dayItems]);
+  const amtStr = t ? fmt(t.amount) : "";
+  const btn = (on, extra = {}) => ({ border: `1px solid ${on ? C.blue : C.border}`, background: on ? C.blue : C.hover, color: on ? "#fff" : C.text, borderRadius: 9, padding: "7px 11px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", ...extra });
+  const radio = (on, extra = {}) => btn(false, { borderColor: on ? C.blue : C.border, background: on ? `${C.blue}33` : C.hover, color: C.text, ...extra });
+  const inp = { border: `1px solid ${C.border}`, background: C.bg, color: C.text, borderRadius: 8, padding: "7px 9px", fontSize: 13, fontFamily: "inherit", outline: "none", minWidth: 0 };
+  const dayIdx = daysWith.indexOf(day);
+  const prevDay = dayIdx > 0 ? daysWith[dayIdx - 1] : daysWith.filter((d) => d < day).pop();
+  const nextDay = daysWith.find((d) => d > day);
+  const goDay = (d) => { if (!d) return; setDay(d); setPayId(null); setSel(null); setQ(""); };
+
+  const summary = !t ? null : isIn
+    ? (orderSel === "new" ? `→ yangi buyurtma: ${nf.title || "…"}${priceN ? ` · ${fmt(priceN)} · qarz ${fmt(Math.max(0, priceN - t.amount))}` : ""}` : chosen ? `→ ${chosen.orderNumber} · ${chosen.customer}${pendingSame(chosen) ? " · CRM'dagi to'lovni tasdiqlaydi" : ` · qarz ${fmt(orderDebt(chosen))} → ${fmt(Math.max(0, orderDebt(chosen) - t.amount))}`}` : "→ buyurtmani tanlang")
+    : `→ ${chosen ? `${chosen.orderNumber} · ` : "Umumiy · "}${cat || "kategoriyani tanlang"}`;
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Pulni bog'lash" data-testid="bind-chat" style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", padding: 10 }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div style={{ width: "min(1280px, 100%)", height: "min(860px, 100%)", background: C.panel, color: C.text, borderRadius: 18, overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: C.shadow, border: `1px solid ${C.border}` }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap" }}>
+          <button type="button" onClick={() => goDay(prevDay)} disabled={!prevDay} data-testid="bind-prev-day" style={btn(false, { opacity: prevDay ? 1 : 0.4 })}><ChevronLeft size={14} style={{ verticalAlign: -2 }} /> {prevDay ? shortDay(prevDay) : ""}</button>
+          <b data-testid="bind-day" style={{ fontSize: 16 }}>{dayTitle(day)}</b>
+          <span style={{ fontSize: 12.5, color: C.muted }}>{dayItems.filter((x) => !done.has(x.id)).length} ta bog'lanmagan · {fmt(dayItems.filter((x) => !done.has(x.id)).reduce((s, x) => s + x.amount, 0))}{cands ? ` · shu kuni ${cands.length} ta chatda yozishilgan` : ""}</span>
+          <button type="button" onClick={() => goDay(nextDay)} disabled={!nextDay} data-testid="bind-next-day" style={btn(false, { opacity: nextDay ? 1 : 0.4 })}>{nextDay ? shortDay(nextDay) : ""} <ChevronRight size={14} style={{ verticalAlign: -2 }} /></button>
+          <button type="button" aria-label="Yopish" onClick={onClose} style={btn(false, { marginLeft: "auto", padding: "5px 8px" })}><X size={15} /></button>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(200px, 250px) minmax(220px, 300px) minmax(0, 1fr)" }}>
+          {/* 1 — shu kunning pullari */}
+          <div style={{ borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", minHeight: 0 }}>
+            <div style={{ padding: "9px 13px 6px", fontSize: 11, fontWeight: 700, color: C.muted, letterSpacing: ".05em" }}>SHU KUNNING PULLARI</div>
+            <div className="uvix-scroll" style={{ flex: 1, overflowY: "auto" }} data-testid="bind-pays">
+              {dayItems.length === 0 && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Bu kunda bog'lanmagan pul yo'q</div>}
+              {dayItems.map((p) => {
+                const on = t?.id === p.id, isDone = done.has(p.id);
+                return (
+                  <button key={p.id} type="button" data-pay={p.id} data-done={isDone ? "1" : undefined} onClick={() => !isDone && setPayId(p.id)}
+                    style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "9px 13px", border: 0, borderTop: `1px solid ${C.border}`, background: on ? "rgba(79,174,78,.16)" : "transparent", boxShadow: on ? `inset 3px 0 0 ${C.green}` : "none",
+                      color: C.text, cursor: isDone ? "default" : "pointer", fontFamily: "inherit", textAlign: "left", opacity: isDone ? 0.45 : 1, textDecoration: isDone ? "line-through" : "none" }}>
+                    <span style={{ fontSize: 12, color: C.muted, width: 38, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{hm(p.at)}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(p.merchant || p.kind || "").replace(/,?\s*UZ$/, "")} ••{p.card}</span>
+                    <b style={{ fontSize: 13, color: p.dir === "in" ? C.green : C.red, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{p.dir === "in" ? "+" : "−"}{fmt(p.amount)}</b>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2 — shu kuni yozishgan chatlar */}
+          <div style={{ borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", minHeight: 0 }}>
+            <div style={{ padding: "9px 10px 4px", position: "relative" }}>
+              <Search size={14} style={{ position: "absolute", left: 21, top: 19, color: C.muted }} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ism, @username, «1 500», «tashladim»" data-testid="bind-q"
+                style={{ width: "100%", boxSizing: "border-box", border: 0, outline: "none", borderRadius: 20, padding: "8px 12px 8px 30px", background: C.bg, color: C.text, fontSize: 12.5, fontFamily: "inherit" }} />
+            </div>
+            <div style={{ display: "flex", gap: 4, flexWrap: "wrap", padding: "4px 10px 7px" }}>
+              {FILTERS.map(([k, l]) => <button key={k} type="button" data-f={k} onClick={() => { setFilter(k); setQ(""); }} style={{ border: 0, borderRadius: 999, padding: "3px 8px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", background: filter === k && !q ? C.selected : C.hover, color: filter === k && !q ? C.link : C.muted }}>{l}</button>)}
+            </div>
+            <div className="uvix-scroll" style={{ flex: 1, overflowY: "auto" }} data-testid="bind-chats">
+              {cands === null && !q && filter !== "all" && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Qidirilmoqda…</div>}
+              {cands && !list.length && <div style={{ padding: 13, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Bu kunda hech kim yozmagan. Qidiring yoki «Hammasi».</div>}
+              {list.map((c) => {
+                const i = chatInfo(c.chatId), on = sel === c.chatId;
+                return (
+                  <button key={c.chatId} type="button" data-chat={c.chatId} data-amount-hit={c.amountHit ? "1" : undefined} onClick={() => setSel(c.chatId)}
+                    style={{ width: "100%", display: "flex", gap: 9, alignItems: "center", padding: "7px 10px", border: 0, background: on ? C.selected : "transparent", color: C.text, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                    <span style={{ width: 38, height: 38, borderRadius: "50%", background: avc(i.name), color: "#fff", display: "grid", placeItems: "center", fontWeight: 700, fontSize: 14, flexShrink: 0 }}>{(i.name || "?").slice(0, 1).toUpperCase()}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "flex", gap: 6, alignItems: "baseline" }}><b style={{ flex: 1, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.name}</b><span style={{ fontSize: 11, color: C.muted }}>{c.date ? hm(c.date) : ""}</span></span>
+                      <span style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12, color: C.muted, overflow: "hidden" }}>
+                        {c.amountHit && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "0 5px", borderRadius: 5, background: "rgba(79,174,78,.2)", color: C.green, flexShrink: 0 }}>{amtStr}</span>}
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.sub}</span>
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3 — suhbat + bog'lash */}
+          <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, background: C.bg }}>
+            {sel && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", background: C.panel, borderBottom: `1px solid ${C.border}` }}>
+                <span style={{ width: 32, height: 32, borderRadius: "50%", background: avc(info.name), color: "#fff", display: "grid", placeItems: "center", fontWeight: 700 }}>{(info.name || "?").slice(0, 1).toUpperCase()}</span>
+                <span style={{ flex: 1, minWidth: 0 }}><b data-testid="bind-chat-name">{info.name}</b><div style={{ fontSize: 12, color: C.muted }}>{info.username ? `@${info.username} · ` : ""}{cust ? (cust.debt > 0 ? `qarz ${fmt(cust.debt)} · ${cust.orders.length} ta buyurtma` : `${cust.orders.length} ta buyurtma · qarzi yo'q`) : "CRM'da buyurtmasi yo'q"}</div></span>
+              </div>
+            )}
+            <div ref={convRef} className="uvix-scroll" style={{ flex: 1, overflowY: "auto", padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
+              {!sel && <div style={{ margin: "auto", color: C.muted, fontSize: 13.5, textAlign: "center", maxWidth: 360, lineHeight: 1.5 }}>{isIn ? "O'rtadan chatni tanlang — shu kungi suhbat va pul tushgan paytlar shu yerda ko'rinadi" : "Chat tanlasangiz — rasxod shu mijoz buyurtmasiga yoziladi. Chatsiz ham bo'ladi: pastda «Umumiy» + kategoriya."}</div>}
+              {sel && msgs === null && <div style={{ color: C.muted, fontSize: 13 }}>Yuklanmoqda…</div>}
+              {sel && msgs && timeline.map((x, i) => x.kind === "p" ? (
+                <div key={`p${x.p.id}`} data-paymark={x.p.id === t?.id ? "on" : "1"} style={{ alignSelf: "center", margin: "5px 0", fontSize: 11.5, fontWeight: 700, borderRadius: 999, padding: "3px 11px", background: C.panel,
+                  color: x.p.id === t?.id ? (x.p.dir === "in" ? C.green : C.red) : C.muted, border: `1px solid ${x.p.id === t?.id ? (x.p.dir === "in" ? C.green : C.red) : C.border}`, textDecoration: done.has(x.p.id) ? "line-through" : "none" }}>
+                  💳 {hm(x.p.at)} · {x.p.dir === "in" ? "+" : "−"}{fmt(x.p.amount)} {x.p.id === t?.id ? (x.p.dir === "in" ? "kartaga tushdi" : "kartadan chiqdi") : ""}
+                </div>
+              ) : (() => {
+                const m = x.m, hit = t && !m.out && String(m.text || "").replace(/[\s.,]/g, "").includes(String(Math.round(t.amount)));
+                return (
+                  <div key={m.id || i} style={{ alignSelf: m.out ? "flex-end" : "flex-start", maxWidth: "72%", background: m.out ? C.outBubble : C.inBubble, borderRadius: 12, padding: "6px 10px", fontSize: 13.5, lineHeight: 1.4, boxShadow: hit ? `0 0 0 2px ${C.green}` : "none" }} data-msg-hit={hit ? "1" : undefined}>
+                    {m.mediaType === "photo" && m.mediaUrl && <img src={m.mediaUrl} alt="" style={{ display: "block", maxWidth: 220, maxHeight: 160, borderRadius: 8, marginBottom: m.text ? 4 : 0 }} />}
+                    {m.mediaType === "photo" && !m.mediaUrl && <div style={{ color: C.muted }}>📷 Rasm</div>}
+                    {m.mediaType && m.mediaType !== "photo" && <div style={{ color: C.muted }}>📎 {m.fileName || "Fayl"}</div>}
+                    {m.text && <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.text}</div>}
+                    <div style={{ textAlign: "right", fontSize: 10.5, color: C.muted, marginTop: 2 }}>{hm(m.date)}</div>
+                  </div>
+                );
+              })())}
+              {sel && msgs && !conv.length && <div style={{ color: C.muted, fontSize: 13, alignSelf: "center" }}>Bu kunda xabar yo'q</div>}
+            </div>
+
+            {t && (sel || !isIn) && (
+              <div data-testid="bind-actions" style={{ background: C.panel, borderTop: `1px solid ${C.border}`, padding: "10px 14px", display: "flex", flexDirection: "column", gap: 7 }}>
+                {isIn ? (<>
+                  <div style={{ fontSize: 12, color: C.muted }}>Qaysi buyurtmaga:</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {debtOrders.slice(0, 4).map((o) => <button key={o.id} type="button" data-pick-order={o.id} aria-pressed={orderSel === o.id} onClick={() => setOrderSel(o.id)} style={radio(orderSel === o.id)}>{orderSel === o.id ? "◉" : "○"} {o.orderNumber} · {o.title || o.materialType || "buyurtma"} · {pendingSame(o) ? "CRM'da yozilgan" : `qarz ${fmt(orderDebt(o))}`}</button>)}
+                    <button type="button" data-pick-order="other" aria-pressed={orderSel === "other"} onClick={() => setOrderSel("other")} style={radio(orderSel === "other")}>{orderSel === "other" ? "◉" : "○"} Boshqa…</button>
+                    <button type="button" data-pick-order="new" aria-pressed={orderSel === "new"} onClick={() => setOrderSel("new")} style={radio(orderSel === "new", { borderStyle: "dashed" })}>{orderSel === "new" ? "◉" : "○"} ＋ Yangi buyurtma (shu puldan)</button>
+                  </div>
+                  {orderSel === "other" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      <input autoFocus value={otherQ} onChange={(e) => setOtherQ(e.target.value)} placeholder="Buyurtma raqami yoki mijoz" style={inp} data-testid="bind-other-q" />
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{otherList.map((o) => <button key={o.id} type="button" data-other-order={o.id} onClick={() => setOther(o)} style={radio(other?.id === o.id)}>{o.orderNumber} · {o.customer} · qarz {fmt(orderDebt(o))}</button>)}</div>
+                    </div>
+                  )}
+                  {orderSel === "new" && (
+                    <div data-testid="bind-new" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(110px, 0.8fr) auto", gap: 6, alignItems: "center" }}>
+                      <input value={nf.title} onChange={(e) => setNf({ ...nf, title: e.target.value })} placeholder="Nima? masalan: Shisha fartuk 3 m" style={inp} data-testid="bind-new-title" />
+                      <input value={nf.price} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setNf({ ...nf, price: x ? fmt(Number(x)) : "" }); }} inputMode="numeric" placeholder="Narx" style={{ ...inp, textAlign: "right", fontWeight: 700 }} data-testid="bind-new-price" />
+                      <span style={{ display: "inline-flex", gap: 4 }}>{[["UVIXPRINT", "UVIX"], ["UVONYX", "ONYX"]].map(([k, l]) => <button key={k} type="button" data-line={k} onClick={() => setNf({ ...nf, line: k })} style={radio(nf.line === k)}>{l}</button>)}</span>
+                      <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: C.muted }}>Mijoz: <b style={{ color: C.text }}>{info?.lead?.customer || info?.name}</b> · to'langan {fmt(t.amount)} 🔒 ✓ Fakt{priceN && priceN < t.amount ? <span style={{ color: C.red }}> · narx to'langandan kam bo'lmasin</span> : null}</div>
+                    </div>
+                  )}
+                </>) : (<>
+                  <div style={{ fontSize: 12, color: C.muted }}>Kimga:</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {outOrders.map((o) => <button key={o.id} type="button" data-out-order={o.id} onClick={() => setOrderSel(o.id)} style={radio(orderSel === o.id)}>{orderSel === o.id ? "◉" : "○"} {o.orderNumber} · {o.title || o.materialType || o.customer}</button>)}
+                    <button type="button" data-out-order="common" onClick={() => setOrderSel("common")} style={radio(orderSel === "common")}>{orderSel === "common" ? "◉" : "○"} Umumiy</button>
+                  </div>
+                  <div style={{ fontSize: 12, color: C.muted }}>Nima uchun:</div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {catList.map((c) => <button key={c} type="button" data-bind-cat={c} onClick={() => setCat(c)} style={radio(cat === c)}>{c === lastCat || recent.includes(c) ? "★ " : ""}{c}</button>)}
+                  </div>
+                </>)}
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 3, paddingTop: 9, borderTop: `1px solid ${C.border}` }}>
+                  <span data-testid="bind-summary" style={{ flex: 1, minWidth: 220, fontSize: 13 }}><b style={{ color: isIn ? C.green : C.red }}>{isIn ? "+" : "−"}{amtStr}</b> <span style={{ color: C.muted }}>{hm(t.at)} · ••{t.card}</span> {summary}</span>
+                  <button type="button" data-testid="bind-personal" onClick={personal} disabled={busy} style={btn(false)}>Shaxsiy</button>
+                  <button type="button" data-testid="bind-go" onClick={bind} disabled={!canBind} style={btn(true, { padding: "10px 18px", fontSize: 14, opacity: canBind ? 1 : 0.45, cursor: canBind ? "pointer" : "default" })}><Check size={15} style={{ verticalAlign: -3 }} /> {isIn && orderSel === "new" ? "Buyurtma ochib bog'lash" : "Bog'lash"}</button>
+                </div>
+                {err && <div style={{ color: C.red, fontSize: 12.5 }}>{err}</div>}
+              </div>
+            )}
+            {t && !sel && isIn && (
+              <div style={{ display: "flex", gap: 8, padding: "8px 14px", borderTop: `1px solid ${C.border}`, background: C.panel, alignItems: "center" }}>
+                <span style={{ flex: 1, fontSize: 12, color: C.muted }}>↑↓ chat · Enter — bog'lash · Esc</span>
+                <button type="button" data-testid="bind-personal" onClick={personal} disabled={busy} style={btn(false)}>Shaxsiy</button>
+              </div>
+            )}
+          </div>
+        </div>
+        {undo && (
+          <div data-testid="bind-undo" style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 14px", background: C.text, color: C.panel, fontSize: 13, fontWeight: 600 }}>
+            <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✓ {undo.label}</span>
+            {undo.run && <button type="button" onClick={runUndo} style={{ border: 0, background: "none", color: C.blue, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline" }}>Bekor qilish</button>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

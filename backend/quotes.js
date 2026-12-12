@@ -204,7 +204,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
 
   // ---------- Buyurtma yaratish (smeta → BITTA buyurtma) ----------
   // user — kim yaratyapti (tasdiqlangan so'rovda — so'rov yuborgan xodim); scope — uning yo'nalishi
-  function createOrder(b, user, { scope = null, force = false, approvedBy = null } = {}) {
+  function createOrder(b, user, { scope = null, force = false, approvedBy = null, fact = null } = {}) {
     const cfg = salesConfig();
     const calc = calcOf(b);
     const total = calc.price; // mijozga aytilgan (kelishilgan) narx; xizmatlar jami — calc.total
@@ -229,7 +229,9 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     const subcategory = scope || (b.subcategory === "UVONYX" ? "UVONYX" : b.subcategory === "UVIXPRINT" ? "UVIXPRINT" : lead ? lineOfLead(lead) : "UVIXPRINT");
     const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || "") ? b.date : localDate(now());
     if (!lead) {
-      lead = { id: rid(), customer, phone: str(b.phone, 40), source: str(b.source, 40) || "Ustaxona", estimatedValue: 0, manager, notes: "", stage: "negotiation", orderId: null, createdBy: user.name, createdAt: at, stageAt: at, line: subcategory };
+      lead = { id: rid(), customer, phone: str(b.phone, 40), source: str(b.source, 40) || "Ustaxona", estimatedValue: 0, manager, notes: "", stage: "negotiation", orderId: null, createdBy: user.name, createdAt: at, stageAt: at, line: subcategory,
+        // 180: Pul → chatdan buyurtma — lid shu Telegram chatga bog'lanadi
+        ...(b.telegramChatId ? { telegramChatId: str(b.telegramChatId, 60) } : {}), ...(b.telegramUsername ? { telegramUsername: str(b.telegramUsername, 60).replace(/^@/, "") } : {}) };
       leadList.unshift(lead);
     }
     const no = lead.quote?.status === "open" && lead.quote.no ? lead.quote.no : nextQuoteNo();
@@ -255,7 +257,8 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
       ...(approvedBy ? { approvedBy, approvedAt: at } : {}),
     };
     const batchId = paid > 0 ? rid() : null;
-    for (const l of lines) order.payments.push({ id: rid(), amount: l.amount, date, paymentType: l.paymentType, comment: `Smeta ${no} avansi`, createdBy: user.name, createdAt: at, batchId });
+    // 174/180: rahbar Pul'dan karta xabari bilan ochsa — to'lov darhol fakt
+    for (const l of lines) order.payments.push({ id: rid(), amount: l.amount, date: fact?.date || date, paymentType: l.paymentType, comment: fact ? `Karta ••${fact.card || ""} · Pul'dan` : `Smeta ${no} avansi`, createdBy: user.name, createdAt: at, batchId, ...(fact ? { fact: { by: fact.by || "card", ref: fact.ref, card: fact.card || "", at, who: user.name } } : {}) });
 
     lead.quote = { ...(lead.quote || {}), v: 2, no, items: calc.items, total, itemsTotal: calc.total, ustama: calc.ustama, agreed: calc.agreed || undefined, totalUsd: calc.totalUsd, rate: calc.usd ? calc.rate : 0, status: "converted", subcategory, convertedAt: at, convertedBy: user.name, orderIds: [order.id], createdAt: lead.quote?.createdAt || at, updatedAt: at, advanceForced: paid < need ? true : undefined, request: lead.quote?.request ? { ...lead.quote.request, status: approvedBy ? "approved" : lead.quote.request.status } : undefined };
     lead.orderIds = [...new Set([...(lead.orderIds || []), order.id])];
@@ -275,7 +278,8 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     if (req.can && (!req.can("crm.edit") || !req.can("orders.create"))) throw new Bad("Buyurtma yaratish uchun ruxsat yo'q — rahbar «Rollar va huquqlar»da beradi", 403);
     const b = req.body || {};
     try {
-      const r = createOrder(b, req.user, { scope: req.lineScope, force: !!b.force && isAdmin(req.user) });
+      const fact = isAdmin(req.user) && b.fact && typeof b.fact.ref === "string" ? { by: "card", ref: b.fact.ref.slice(0, 80), card: String(b.fact.card || "").slice(0, 8), date: /^\d{4}-\d{2}-\d{2}$/.test(b.fact.date || "") ? b.fact.date : null } : null;
+      const r = createOrder(b, req.user, { scope: req.lineScope, force: !!b.force && isAdmin(req.user), fact });
       res.json({ order: r.order, orders: [r.order], lead: r.lead });
     } catch (e) {
       if (e instanceof Bad && e.extra?.error === "advance_required") e.extra.canForce = isAdmin(req.user);

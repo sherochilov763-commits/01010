@@ -207,6 +207,32 @@ module.exports = function registerChatTools(app, { getStmt, upsertStmt, readEmpl
     res.json({ results });
   });
 
+  // 178: Pul → «Bog'lash» — pul kelgan paytda (±span soat) yozgan chatlar, summa / «tashladim» / chek bo'yicha saralangan
+  app.get("/api/chat-tools/pay-candidates", requireAuth, adminOnly, (req, res) => {
+    if (!chatStore?.windowMsgs) return res.json({ chats: [] });
+    const at = String(req.query.at || "");
+    const t = Date.parse(at);
+    if (!Number.isFinite(t)) return res.status(400).json({ error: "bad_at" });
+    const span = Math.min(96, Math.max(1, Number(req.query.span) || 2)) * 3600000;
+    const amount = Math.round(Number(req.query.amount) || 0);
+    // 180: from/to — butun kun (kalendardagi kun); bo'lmasa ±span
+    const f = Date.parse(String(req.query.from || "")), to = Date.parse(String(req.query.to || ""));
+    const [a, b] = Number.isFinite(f) && Number.isFinite(to) && to > f && to - f <= 4 * 86400000 ? [f, to] : [t - span, t + span];
+    const msgs = chatStore.windowMsgs(new Date(a).toISOString(), new Date(b).toISOString()).filter((x) => chatOk(req, x.chatId));
+    res.json({ chats: require("./pay-match").rankChats(msgs, { at, amount }) });
+  });
+  // 178: bitta chat — shu vaqt atrofidagi xabarlar (oldidan 1 kun, keyin 6 soat)
+  app.get("/api/chat-tools/around", requireAuth, adminOnly, (req, res) => {
+    const chatId = String(req.query.chatId || "");
+    const t = Date.parse(String(req.query.at || ""));
+    if (!okChat(chatId) || !Number.isFinite(t)) return res.status(400).json({ error: "bad_request" });
+    if (!chatOk(req, chatId)) return deny(res);
+    const f = Date.parse(String(req.query.from || "")), to = Date.parse(String(req.query.to || ""));
+    const [a, b] = Number.isFinite(f) && Number.isFinite(to) && to > f && to - f <= 4 * 86400000 ? [f, to] : [t - 86400000, t + 6 * 3600000];
+    const list = chatStore?.around ? chatStore.around(chatId, new Date(a).toISOString(), new Date(b).toISOString(), 150) : [];
+    res.json({ messages: list.map((m) => ({ id: m.id, text: m.text || "", date: m.date, out: !!m.out, mediaType: m.mediaType || null, mediaUrl: m.mediaUrl || null, fileName: m.fileName || null })) });
+  });
+
   app.put("/api/chat-tools/replies", requireAuth, adminOnly, (req, res) => {
     const list = Array.isArray(req.body?.replies) ? req.body.replies : null;
     if (!list) return res.status(400).json({ error: "bad_request" });
