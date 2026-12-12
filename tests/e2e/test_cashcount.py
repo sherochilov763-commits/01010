@@ -85,6 +85,17 @@ async def main():
         ok("Sozlamalar: kechki naqd sanash (standart 20:00, yoqilgan)", await card.count() == 1 and await d.locator("[data-testid=cash-count-time]").input_value() == "20:00" and await d.locator("[data-testid=cash-count-on]").is_checked())
         await d.locator("[data-testid=cash-count-time]").fill("19:30"); await d.wait_for_timeout(900)
         ok("vaqt saqlandi", kv("uvix:settings", adm).get("cashCountTime") == "19:30", kv("uvix:settings", adm).get("cashCountTime"))
+        # 183: kassa boti shablonlari — standart ro'yxat, yangisini qo'shish, summa, tasdiq chegarasi
+        tc = d.locator("[data-testid=cash-tpl-card]")
+        ok("Sozlamalar: kassa boti shablonlari (standart: Taksi, Benzin…)", await tc.count() == 1 and await tc.locator("[data-tpl=t-taksi]").count() == 1)
+        await tc.locator("[data-testid=tpl-add]").click()
+        await tc.locator("[data-testid=tpl-name]").last.fill("Obed")
+        await tc.locator("[data-testid=tpl-amount]").last.fill("60000")
+        await tc.locator("[data-testid=tpl-limit]").fill("1500000")
+        await tc.locator("[data-testid=tpl-save]").click(); await d.wait_for_timeout(900)
+        cfg = api("/api/kassa/templates", token=adm)
+        ok("shablon saqlandi (Obed 60 000, tasdiq 1,5 mln dan)", any(t["name"] == "Obed" and t["amount"] == 60000 for t in cfg["items"]) and cfg["confirmOver"] == 1500000, cfg)
+        await d.screenshot(path=OUT + "cash_tpl.png")
         # Smetasiz (bot) buyurtma — belgi
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(1200)
         row = d.locator("[data-order='UV-261031-077']")

@@ -219,7 +219,22 @@ module.exports = function registerChatTools(app, { getStmt, upsertStmt, readEmpl
     const f = Date.parse(String(req.query.from || "")), to = Date.parse(String(req.query.to || ""));
     const [a, b] = Number.isFinite(f) && Number.isFinite(to) && to > f && to - f <= 4 * 86400000 ? [f, to] : [t - span, t + span];
     const msgs = chatStore.windowMsgs(new Date(a).toISOString(), new Date(b).toISOString()).filter((x) => chatOk(req, x.chatId));
-    res.json({ chats: require("./pay-match").rankChats(msgs, { at, amount }) });
+    const dir = req.query.dir === "out" ? "out" : "in";
+    const chats = require("./pay-match").rankChats(msgs, { at, amount, dir });
+    // 182: kim bilan — mijoz (CRM lidi), usta (xodim Telegram'i), ta'minotchi (avval rasxod bog'langan yoki unga pul o'tkazilgan)
+    const custIds = new Set(read("uvix:leads", []).filter((l) => l && !l.deletedAt && l.telegramChatId).map((l) => String(l.telegramChatId)));
+    const staff = read("uvix:staffTg", {}) || {};
+    const emps = (readEmployees?.() || []).filter((e) => e && !e.deletedAt);
+    const empByTg = new Map(Object.entries(staff).filter(([, v]) => v && v.chatId).map(([id, v]) => [String(v.chatId), emps.find((e) => e.id === id)]).filter(([, e]) => e));
+    const paidTo = new Set(read("uvix:transactions", []).filter((x) => x && !x.deletedAt && x.telegramChatId).map((x) => String(x.telegramChatId)));
+    for (const c of chats) {
+      const id = String(c.chatId), raw = id.replace(/^on:/, "");
+      const emp = empByTg.get(raw);
+      if (emp) { c.role = "employee"; c.emp = { id: emp.id, name: emp.name }; }
+      else if (custIds.has(id)) c.role = "customer";
+      else if (paidTo.has(id) || (dir === "out" && (c.amountHit || c.words))) c.role = "supplier";
+    }
+    res.json({ chats });
   });
   // 178: bitta chat — shu vaqt atrofidagi xabarlar (oldidan 1 kun, keyin 6 soat)
   app.get("/api/chat-tools/around", requireAuth, adminOnly, (req, res) => {

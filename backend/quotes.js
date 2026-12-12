@@ -549,10 +549,26 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     audit(user.name, `Kassa boti: to'lov ${money(amount)} naqd — ${o.customer} (${o.orderNumber})`, at);
     try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("To'lov xabarnomasi:", e.message); }
     syncLeadOf(o, orders, at);
-    return { order: o, due: due - amount };
+    return { order: o, due: due - amount, payment: o.payments[o.payments.length - 1] };
   }
 
-  return { salesConfig, createBareOrder, payOrderCash };
+  // 183: kassa botidagi «↩ Bekor» — bot yozgan naqd to'lovni (5 daqiqa ichida) o'chiradi
+  function undoCashPayment(orderId, paymentId, user) {
+    const ordersRaw = raw("uvix:orders");
+    const orders = JSON.parse(ordersRaw || "[]");
+    const o = findOrderAny(orders, orderId);
+    const p = o && (o.payments || []).find((x) => x && x.id === paymentId && !x.deletedAt);
+    if (!p) throw new Bad("To'lov topilmadi", 404);
+    const at = now().toISOString();
+    p.deletedAt = at; p.deletedBy = user.name;
+    const nextOrders = write("uvix:orders", orders);
+    audit(user.name, `Kassa boti: to'lov bekor qilindi ${money(p.amount)} — ${o.customer} (${o.orderNumber})`, at);
+    try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("To'lov xabarnomasi:", e.message); }
+    syncLeadOf(o, orders, at);
+    return { order: o, due: dueOf(o) };
+  }
+
+  return { salesConfig, createBareOrder, payOrderCash, undoCashPayment };
 };
 module.exports.Bad = Bad;
 module.exports.dueOf = dueOf;

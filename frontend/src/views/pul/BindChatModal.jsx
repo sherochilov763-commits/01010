@@ -23,6 +23,10 @@ const addDay = (d, n) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getD
 const dayOf = (t) => localDateStr(new Date(t.at));
 const FILTERS = [["day", "Shu kuni"], ["amount", "Summa yozganlar"], ["photo", "📷 Rasm"], ["all", "Hammasi"]];
 const chatCatKey = (chatId) => `uvix:chatCat:${chatId}`;
+// 182: kim bilan gaplashilgan — chat ro'yxatida va sarlavhada belgi
+// Ranglar mavzuga qarab (chat palitrasi) — chizish paytida olinadi
+const ROLE = () => ({ supplier: ["Ta'minotchi", C.noteBg, C.noteHead], employee: ["Usta", `${C.green}26`, C.green], customer: ["Mijoz", C.selected, C.link] });
+const RoleTag = ({ role, extra }) => { const r = ROLE()[role]; return r ? <span data-role={role} style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, background: r[1], color: r[2], whiteSpace: "nowrap", flexShrink: 0 }}>{r[0]}{extra || ""}</span> : null; };
 
 export function BindChatModal({ items: itemsProp, startId, startDay, orders, leads, customerProfiles, categories = {}, transactions = [], currentUser,
   onLinkPay, onConfirmCard, onSaveTx, onDeletePayment, onDeleteTxIds, onConfirmPayments, onCardItems, onServerChange, onClose }) {
@@ -51,6 +55,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
   const [otherQ, setOtherQ] = useState("");
   const [nf, setNf] = useState({ title: "", price: "", line: "UVIXPRINT" });
   const [cat, setCat] = useState("");
+  const [proof, setProof] = useState(null); // 182: dalil — chatdagi faktura / chek rasmi (url)
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState(null);
   const [err, setErr] = useState("");
@@ -78,7 +83,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
     if (!t) { setCands([]); return; }
     setCands(null); setErr("");
     const r = filter === "amount" ? { from: new Date(Date.parse(range.from) - 2 * 86400000).toISOString(), to: new Date(Date.parse(range.to) + 86400000).toISOString() } : range;
-    fetchPayCandidates(t.at, t.amount, 2, r).then((list) => {
+    fetchPayCandidates(t.at, t.amount, 2, r, t.dir === "out" ? "out" : "in").then((list) => {
       setCands(list);
       const best = list[0];
       setSel((cur) => (best && best.amountHit ? String(best.chatId) : cur && list.some((c) => String(c.chatId) === cur) ? cur : null));
@@ -128,13 +133,27 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
     return custOrders.filter((o) => orderDebt(o) > 0 || pendingSame(o)).sort((a, b) => rank(a) - rank(b) || String(b.date).localeCompare(String(a.date)));
   }, [custOrders, t?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const outOrders = custOrders.slice(0, 6);
+  const cand = sel ? (cands || []).find((c) => String(c.chatId) === String(sel)) || null : null;
+  // 182: shu chat bilan avval bog'langan rasxodlar — qaysi kategoriya ko'p tanlangan
+  const chatCats = useMemo(() => {
+    if (!sel) return [];
+    const n = new Map();
+    for (const x of transactions || []) if (x && !x.deletedAt && String(x.telegramChatId || "") === String(sel) && x.category) n.set(x.category, (n.get(x.category) || 0) + 1);
+    return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  }, [sel, transactions]);
+  const empCat = Object.keys(categories || {}).find((c) => /xodim|ish haqi|oylik/i.test(c)) || "";
   useEffect(() => {
     setOther(null); setOtherQ(""); setCat("");
+    setProof(cand?.proof?.url || null);
+    if (t && !isIn && sel) {
+      const ls = (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })();
+      setCat(chatCats[0] || (cand?.role === "employee" ? empCat : "") || ls || "");
+    }
     if (!t) return;
     if (isIn) setOrderSel(debtOrders[0]?.id || (cust || sel ? "new" : null));
     else setOrderSel(outOrders.find((o) => o.prodStage !== "delivered")?.id || "common");
     setNf((f) => ({ ...f, title: "", price: "", line: cust?.orders?.[0] ? lineOfOrder(cust.orders[0]) : "UVIXPRINT" }));
-  }, [sel, t?.id, cust?.orders?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sel, t?.id, cust?.orders?.length, cand?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // O'rtadagi ro'yxat
   const list = useMemo(() => {
@@ -146,17 +165,17 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
     }
     if (filter === "all") return [...chats].sort((a, b) => String(b.lastDate || "").localeCompare(String(a.lastDate || ""))).slice(0, 100).map((c) => ({ chatId: String(c.chatId), sub: c.lastText || "", date: c.lastDate }));
     const l = (cands || []).filter((c) => (filter === "amount" ? c.amountHit : filter === "photo" ? c.photo : true));
-    return l.map((c) => { const h = c.hits[c.hits.length - 1] || c.last || {}; return { chatId: String(c.chatId), sub: h.text || "", date: h.date, amountHit: c.amountHit }; });
+    return l.map((c) => { const h = c.hits[c.hits.length - 1] || c.last || {}; return { chatId: String(c.chatId), sub: `${h.out ? "Siz: " : ""}${h.text || ""}`, date: h.date, amountHit: c.amountHit, role: c.role }; });
   }, [q, hits, filter, cands, chats, leadByChat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lastCat = sel ? (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })() : "";
   const recent = recentCats(transactions, 4);
-  const catList = [...new Set([lastCat, ...recent, ...Object.keys(categories || {})].filter(Boolean))].slice(0, 12);
+  const catList = [...new Set([...chatCats, cand?.role === "employee" ? empCat : "", lastCat, ...recent, ...Object.keys(categories || {})].filter(Boolean))].slice(0, 12);
   const otherList = useMemo(() => { const s = otherQ.trim().toLowerCase(); if (s.length < 2) return []; return (orders || []).filter((o) => !o.deletedAt && `${o.orderNumber} ${o.customer} ${o.phone || ""}`.toLowerCase().includes(s)).slice(0, 8); }, [otherQ, orders]);
 
   const chosen = orderSel === "other" ? other : orderSel && !["new", "common"].includes(orderSel) ? (custOrders.find((o) => o.id === orderSel) || null) : null;
   const priceN = Number(String(nf.price).replace(/\D/g, "")) || 0;
-  const canBind = !!t && !done.has(t.id) && !busy && (isIn ? (orderSel === "new" ? !!(info || nf.title) && priceN >= Math.round(t.amount) && !!(nf.title || "").trim() : !!chosen) : !!cat);
+  const canBind = !!t && !done.has(t.id) && !busy && (isIn ? (orderSel === "new" ? !!(info || nf.title) && priceN >= Math.round(t.amount) && !!(nf.title || "").trim() : !!chosen) : !!cat && (orderSel !== "other" || !!other));
 
   function markDone(id) {
     setDone((s) => new Set([...s, id]));
@@ -190,12 +209,15 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
         }
       } else {
         const o = chosen;
-        const tx = { id: uid(), type: "chiqim", date: dayOf(cur), amount: Math.round(cur.amount), paymentType: "karta", category: cat, subcategory: "",
+        const subs = (categories || {})[cat] || [];
+        const tx = { id: uid(), type: "chiqim", date: dayOf(cur), amount: Math.round(cur.amount), paymentType: "karta", category: cat, subcategory: cand?.role === "employee" && subs.includes("Avans") ? "Avans" : "",
+          ...(sel ? { telegramChatId: String(sel), counterparty: info?.name || "", ...(cand?.role ? { counterRole: cand.role } : {}) } : {}),
+          ...(cand?.emp ? { employeeId: cand.emp.id } : {}), ...(proof ? { proofUrl: proof } : {}),
           line: o ? lineOfOrder(o) : "common", paidFrom: "UVIXPRINT", ...(o ? { relatedOrderId: o.id } : {}),
           note: `${cur.merchant || cur.kind || "Karta"}${cur.card ? ` · karta ••${cur.card}` : ""}${info ? ` · ${info.name}` : ""}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), source: "pul-chat" };
         onSaveTx(tx);
         if (sel) { try { localStorage.setItem(chatCatKey(sel), cat); } catch { /* */ } }
-        onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { txId: tx.id, txIds: [tx.id], label: cat + (o ? ` · ${o.orderNumber}` : ""), personal: false } }]));
+        onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { txId: tx.id, txIds: [tx.id], label: cat + (o ? ` · ${o.orderNumber}` : "") + (info && !o ? ` · ${info.name}` : ""), personal: false, ...(proof ? { proofUrl: proof } : {}) } }]));
         setUndo({ label: `−${fmt(cur.amount)} → ${cat}${o ? ` · ${o.orderNumber}` : ""}`, n: Date.now(), run: async () => { onDeleteTxIds?.([tx.id]); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { txId: null, txIds: null, label: null } }])); } });
       }
       markDone(cur.id);
@@ -245,7 +267,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
 
   const summary = !t ? null : isIn
     ? (orderSel === "new" ? `→ yangi buyurtma: ${nf.title || "…"}${priceN ? ` · ${fmt(priceN)} · qarz ${fmt(Math.max(0, priceN - t.amount))}` : ""}` : chosen ? `→ ${chosen.orderNumber} · ${chosen.customer}${pendingSame(chosen) ? " · CRM'dagi to'lovni tasdiqlaydi" : ` · qarz ${fmt(orderDebt(chosen))} → ${fmt(Math.max(0, orderDebt(chosen) - t.amount))}`}` : "→ buyurtmani tanlang")
-    : `→ ${chosen ? `${chosen.orderNumber} · ` : "Umumiy · "}${cat || "kategoriyani tanlang"}`;
+    : `→ ${info ? `${info.name} · ` : ""}${cat || "kategoriyani tanlang"} · ${chosen ? chosen.orderNumber : "Umumiy"}${proof ? " · 🧾 dalil" : ""}`;
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Pulni bog'lash" data-testid="bind-chat" style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", padding: 10 }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -291,6 +313,12 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
             <div className="uvix-scroll" style={{ flex: 1, overflowY: "auto" }} data-testid="bind-chats">
               {cands === null && !q && filter !== "all" && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Qidirilmoqda…</div>}
               {cands && !list.length && <div style={{ padding: 13, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Bu kunda hech kim yozmagan. Qidiring yoki «Hammasi».</div>}
+              {!isIn && !q.trim() && (
+                <button type="button" data-testid="bind-nochat" aria-pressed={!sel} onClick={() => setSel(null)}
+                  style={{ width: "calc(100% - 20px)", margin: "4px 10px 8px", textAlign: "left", border: `1px dashed ${!sel ? C.blue : C.border}`, background: !sel ? `${C.blue}22` : "transparent", color: C.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", lineHeight: 1.4 }}>
+                  🧾 <b>Chatsiz — faqat kategoriya</b><div style={{ color: C.muted, fontSize: 11.5 }}>Do'kon, taksi, mayda xarajat — Telegram'da gaplashilmagan</div>
+                </button>
+              )}
               {list.map((c) => {
                 const i = chatInfo(c.chatId), on = sel === c.chatId;
                 return (
@@ -298,7 +326,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
                     style={{ width: "100%", display: "flex", gap: 9, alignItems: "center", padding: "7px 10px", border: 0, background: on ? C.selected : "transparent", color: C.text, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
                     <Avatar chatId={i.chatId} name={i.name} size={38} fontSize={14} testId="bind-avatar" />
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span style={{ display: "flex", gap: 6, alignItems: "baseline" }}><b style={{ flex: 1, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.name}</b><span style={{ fontSize: 11, color: C.muted }}>{c.date ? hm(c.date) : ""}</span></span>
+                      <span style={{ display: "flex", gap: 6, alignItems: "baseline" }}><b style={{ flex: 1, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{i.name}</b><RoleTag role={c.role} /><span style={{ fontSize: 11, color: C.muted }}>{c.date ? hm(c.date) : ""}</span></span>
                       <span style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12, color: C.muted, overflow: "hidden" }}>
                         {c.amountHit && <span style={{ fontSize: 10.5, fontWeight: 700, padding: "0 5px", borderRadius: 5, background: "rgba(79,174,78,.2)", color: C.green, flexShrink: 0 }}>{amtStr}</span>}
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.sub}</span>
@@ -315,7 +343,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
             {sel && (
               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", background: C.panel, borderBottom: `1px solid ${C.border}` }}>
                 <Avatar chatId={sel} name={info.name} size={32} fontSize={13} testId="bind-head-avatar" />
-                <span style={{ flex: 1, minWidth: 0 }}><b data-testid="bind-chat-name">{info.name}</b><div style={{ fontSize: 12, color: C.muted }}>{info.username ? `@${info.username} · ` : ""}{cust ? (cust.debt > 0 ? `qarz ${fmt(cust.debt)} · ${cust.orders.length} ta buyurtma` : `${cust.orders.length} ta buyurtma · qarzi yo'q`) : "CRM'da buyurtmasi yo'q"}</div></span>
+                <span style={{ flex: 1, minWidth: 0 }}><b data-testid="bind-chat-name">{info.name}</b> <RoleTag role={cand?.role} extra={cand?.emp ? ` · ${cand.emp.name}` : ""} /><div style={{ fontSize: 12, color: C.muted }}>{info.username ? `@${info.username} · ` : ""}{cust ? (cust.debt > 0 ? `qarz ${fmt(cust.debt)} · ${cust.orders.length} ta buyurtma` : `${cust.orders.length} ta buyurtma · qarzi yo'q`) : "CRM'da buyurtmasi yo'q"}</div></span>
               </div>
             )}
             <div ref={convRef} className="uvix-scroll" style={{ flex: 1, overflowY: "auto", padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
@@ -327,11 +355,17 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
                   💳 {hm(x.p.at)} · {x.p.dir === "in" ? "+" : "−"}{fmt(x.p.amount)} {x.p.id === t?.id ? (x.p.dir === "in" ? "kartaga tushdi" : "kartadan chiqdi") : ""}
                 </div>
               ) : (() => {
-                const m = x.m, hit = t && !m.out && String(m.text || "").replace(/[\s.,]/g, "").includes(String(Math.round(t.amount)));
+                const m = x.m, hit = t && (!isIn || !m.out) && String(m.text || "").replace(/[\s.,]/g, "").includes(String(Math.round(t.amount)));
                 const nx = timeline[i + 1], runEnd = !m.out && (!nx || nx.kind === "p" || nx.m.out);
                 const bubble = (
                   <div key={m.id || i} style={{ alignSelf: m.out ? "flex-end" : "flex-start", maxWidth: m.out ? "72%" : "100%", background: m.out ? C.outBubble : C.inBubble, borderRadius: 12, padding: "6px 10px", fontSize: 13.5, lineHeight: 1.4, boxShadow: hit ? `0 0 0 2px ${C.green}` : "none" }} data-msg-hit={hit ? "1" : undefined}>
-                    {m.mediaType === "photo" && m.mediaUrl && <img src={m.mediaUrl} alt="Rasm" data-testid="bind-photo" onClick={() => setLightbox(m.mediaUrl)} style={{ display: "block", maxWidth: 220, maxHeight: 160, borderRadius: 8, marginBottom: m.text ? 4 : 0, cursor: "zoom-in" }} />}
+                    {m.mediaType === "photo" && m.mediaUrl && <img src={m.mediaUrl} alt="Rasm" data-testid="bind-photo" onClick={() => setLightbox(m.mediaUrl)} style={{ display: "block", maxWidth: 220, maxHeight: 160, borderRadius: 8, marginBottom: m.text ? 4 : 0, cursor: "zoom-in", outline: proof === m.mediaUrl ? `2px solid ${C.green}` : "none", outlineOffset: 1 }} />}
+                    {!isIn && !m.out && m.mediaUrl && (m.mediaType === "photo" || m.mediaType === "document") && (
+                      <button type="button" data-proof-pick={m.id} aria-pressed={proof === m.mediaUrl} onClick={() => setProof(proof === m.mediaUrl ? null : m.mediaUrl)}
+                        style={{ display: "block", marginTop: 4, border: 0, background: "none", padding: 0, color: proof === m.mediaUrl ? C.green : C.muted, fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                        {proof === m.mediaUrl ? "☑ Dalil sifatida biriktiriladi" : "☐ Dalil qilish"}
+                      </button>
+                    )}
                     {m.mediaType === "photo" && !m.mediaUrl && <div data-testid="bind-photo-wait" style={{ color: C.muted, display: "flex", alignItems: "center", gap: 6 }}>{m.lazy && m.tgId && !m.failed ? <><span className="uvix-spin" style={{ width: 12, height: 12, borderRadius: "50%", border: `2px solid ${C.border}`, borderTopColor: C.link, display: "inline-block" }} />Rasm yuklanmoqda…</> : "📷 Rasm"}</div>}
                     {m.mediaType && m.mediaType !== "photo" && <div style={{ color: C.muted }}>📎 {m.fileName || "Fayl"}</div>}
                     {m.text && <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.text}</div>}
@@ -373,14 +407,28 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
                     </div>
                   )}
                 </>) : (<>
-                  <div style={{ fontSize: 12, color: C.muted }}>Kimga:</div>
+                  <div style={{ fontSize: 12, color: C.muted }}>Qaysi buyurtma uchun:</div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {outOrders.map((o) => <button key={o.id} type="button" data-out-order={o.id} onClick={() => setOrderSel(o.id)} style={radio(orderSel === o.id)}>{orderSel === o.id ? "◉" : "○"} {o.orderNumber} · {o.title || o.materialType || o.customer}</button>)}
-                    <button type="button" data-out-order="common" onClick={() => setOrderSel("common")} style={radio(orderSel === "common")}>{orderSel === "common" ? "◉" : "○"} Umumiy</button>
+                    <button type="button" data-out-order="common" onClick={() => setOrderSel("common")} style={radio(orderSel === "common")}>{orderSel === "common" ? "◉" : "○"} Umumiy (buyurtmasiz)</button>
+                    <button type="button" data-out-order="other" onClick={() => setOrderSel("other")} style={radio(orderSel === "other")}>{orderSel === "other" ? "◉" : "○"} {orderSel === "other" && other ? `${other.orderNumber} · ${other.customer}` : "Boshqa buyurtma…"}</button>
                   </div>
+                  {orderSel === "other" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      <input autoFocus value={otherQ} onChange={(e) => setOtherQ(e.target.value)} placeholder="Buyurtma raqami yoki mijoz" style={inp} data-testid="bind-other-q" />
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{otherList.map((o) => <button key={o.id} type="button" data-other-order={o.id} onClick={() => setOther(o)} style={radio(other?.id === o.id)}>{o.orderNumber} · {o.customer}</button>)}</div>
+                    </div>
+                  )}
+                  {proof && (
+                    <div data-testid="bind-proof" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: C.green }}>
+                      <img src={proof} alt="" style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 6, cursor: "zoom-in" }} onClick={() => setLightbox(proof)} />
+                      🧾 Dalil sifatida biriktiriladi (faktura / chek)
+                      <button type="button" onClick={() => setProof(null)} style={{ border: 0, background: "none", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 12, textDecoration: "underline" }}>olib tashlash</button>
+                    </div>
+                  )}
                   <div style={{ fontSize: 12, color: C.muted }}>Nima uchun:</div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {catList.map((c) => <button key={c} type="button" data-bind-cat={c} onClick={() => setCat(c)} style={radio(cat === c)}>{c === lastCat || recent.includes(c) ? "★ " : ""}{c}</button>)}
+                    {catList.map((c) => <button key={c} type="button" data-bind-cat={c} onClick={() => setCat(c)} style={radio(cat === c)}>{chatCats.includes(c) || c === lastCat || (cand?.role === "employee" && c === empCat) ? "★ " : ""}{c}</button>)}
                   </div>
                 </>)}
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 3, paddingTop: 9, borderTop: `1px solid ${C.border}` }}>

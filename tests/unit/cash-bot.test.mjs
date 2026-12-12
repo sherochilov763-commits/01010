@@ -64,14 +64,12 @@ test("matn tahlili: +/− summa, izoh, ming/mln", () => {
   assert.deepEqual(guessCategory("non"), { category: "Boshqa", subcategory: "Boshqa" });
 });
 
-test("buyurtma raqami bilan to'lov: tasdiqlanmaguncha yozilmaydi, qarzdan ko'p bo'lmaydi", async () => {
+test("buyurtma raqami bilan to'lov: 183 — savolsiz darhol yoziladi («↩ Bekor» bilan), qarzdan ko'p bo'lmaydi", async () => {
   const t = setup({ orders: [ORDER] });
   await t.say("adm", "+900 000 UV-261205-003");
   assert.match(t.last().text, /qarzdan \(800 000\) ko'p/);
   await t.say("adm", "+500 000 uv-261205-003");
-  assert.match(t.last().text, /Saqlaymi/);
-  assert.equal(t.read("uvix:orders")[0].payments.length, 1, "tasdiqsiz yozilmadi");
-  await t.tap("adm", "✓ Saqlash");
+  assert.ok(t.btns().some((b) => b.text === "↩ Bekor"));
   const o = t.read("uvix:orders")[0];
   assert.equal(o.payments.length, 2);
   assert.deepEqual([o.payments[1].amount, o.payments[1].paymentType, o.payments[1].createdBy], [500000, "naqd", "Admin"]);
@@ -83,7 +81,6 @@ test("mijoz ismi / @telegram bilan qidirish → ochiq buyurtmaga to'lov", async 
   await t.say("adm", "+300 000 Aziz");
   assert.match(t.last().text, /Topildi \(1\)/);
   await t.tap("adm", "UV-261205-003");
-  await t.tap("adm", "✓ Saqlash");
   assert.equal(t.read("uvix:orders")[0].payments.length, 2);
   await t.say("adm", "+100 000 @aziz_mebel");
   assert.match(t.last().text, /Topildi \(1\)/);
@@ -116,19 +113,19 @@ test("chiqim → rasxod (naqd, yo'nalish), turkumni o'zgartirish; buyurtmasiz ki
   const t = setup({ settings: {} });
   t.kv.set("uvix:categories", JSON.stringify({ Logistika: ["Taxi", "Transport"], Material: ["Shisha", "Boshqa material"], Boshqa: ["Boshqa"] }));
   await t.say("adm", "-45 000 benzin");
-  await t.tap("adm", "UVIX naqd");
-  await t.tap("adm", "Turkumni o'zgartirish");
+  assert.match(t.last().text, /Yozildi: <b>−45 000[\s\S]*UVIX naqd/, "savolsiz — kassa so'ralmaydi");
+  await t.tap("adm", "Turkum");
   await t.tap("adm", "Material");
-  await t.tap("adm", "✓ Saqlash");
   const [tx] = t.read("uvix:transactions");
   assert.deepEqual([tx.type, tx.amount, tx.paymentType, tx.line, tx.category, tx.subcategory, tx.note], ["chiqim", 45000, "naqd", "UVIXPRINT", "Material", "Boshqa material", "benzin"]);
   await t.say("adm", "+300 000");
-  await t.tap("adm", "ONYX naqd");
-  await t.tap("adm", "✓ Saqlash");
+  await t.tap("adm", "⇄ ONYX");
   const [inc] = t.read("uvix:transfers");
   assert.deepEqual([inc.kind, inc.amount, inc.to.line, inc.to.type], ["income", 300000, "UVONYX", "naqd"]);
-  await t.say("adm", "-10 000 taksi"); await t.tap("adm", "Bekor");
-  assert.equal(t.read("uvix:transactions").length, 1, "bekor — yozilmadi");
+  await t.say("adm", "-10 000 taksi");
+  assert.match(t.last().text, /ONYX naqd/, "oxirgi tanlangan kassa eslab qolinadi");
+  await t.tap("adm", "↩ Bekor");
+  assert.equal(t.read("uvix:transactions").filter((x) => !x.deletedAt).length, 1, "bekor — o'chdi");
 });
 
 test("huquq: operator yoza olmaydi; katta menejer faqat o'z yo'nalishi (kassa tugmasi so'ralmaydi)", async () => {
@@ -139,8 +136,8 @@ test("huquq: operator yoza olmaydi; katta menejer faqat o'z yo'nalishi (kassa tu
   await t.cash.handle({ empId: null, chatId: "begona", message: { text: "-550 000" } });
   assert.match(t.last().text, /hech bir xodimga ulanmagan/);
   await t.say("mgr", "-10 000 taksi");
-  assert.match(t.last().text, /ONYX naqd · Chiqim/);
-  assert.ok(!t.btns().some((b) => /UVIX naqd/.test(b.text)));
+  assert.match(t.last().text, /Yozildi[\s\S]*ONYX naqd/);
+  assert.ok(!t.btns().some((b) => /⇄/.test(b.text)), "bitta yo'nalish — almashtirish tugmasi yo'q");
   assert.equal(await t.cash.handle({ empId: "adm", chatId: "x", message: { text: "salom" } }), false, "boshqa matn — boshqa ishlovchilarga");
 });
 
@@ -199,4 +196,51 @@ test("171: rasxod qaysi kassadan to'langani (paidFrom) har doim ustun — Naqd U
   const { computeKassa } = await import(pathToFileURL(path.resolve(here, "../../frontend/src/lib/kassa.js")).href);
   const f = computeKassa([], [{ id: "x", type: "chiqim", date: "2026-12-01", amount: 70000, paymentType: "naqd", category: "Material", line: "UVONYX", paidFrom: "UVIXPRINT" }], []);
   assert.equal(f.UVIXPRINT.naqd.out, 70000);
+});
+
+test("183: pastki tugmalar, shablon (1 bosish / summa so'raladi), prixod — qarzdorlar, katta summa tasdiq bilan, shablon taklifi", async () => {
+  const t = setup({ orders: [ORDER] });
+  t.kv.set("uvix:categories", JSON.stringify({ Logistika: ["Taxi", "Transport"], Ovqat: ["Obed"], Kommunal: ["Elektr"], Boshqa: ["Boshqa"] }));
+  await t.say("adm", "➖ Rasxod");
+  assert.deepEqual(t.msgs[0].reply_markup.keyboard[0].map((b) => b.text), ["➖ Rasxod", "➕ Prixod", "💵 Kassa"], "birinchi marta — pastki tugmalar");
+  assert.ok(t.btns().some((b) => /Taksi/.test(b.text)));
+  // admin shablon qo'shadi: Obed 60 000
+  const put = await t.call("PUT /api/kassa/templates", { body: { items: [{ id: "ob", emoji: "🍽", name: "Obed", kind: "out", category: "Ovqat", subcategory: "Obed", amount: 60000 }, { id: "tx", emoji: "🚕", name: "Taksi", kind: "out", category: "Logistika", subcategory: "Taxi" }], confirmOver: 1000000 } });
+  assert.equal(put.data.items.length, 2);
+  assert.equal((await t.call("PUT /api/kassa/templates", { body: {}, user: EMPS[1] })).code, 403, "faqat rahbar");
+  await t.say("adm", "➖ Rasxod");
+  await t.tap("adm", "Obed");
+  let [tx] = t.read("uvix:transactions");
+  assert.deepEqual([tx.amount, tx.category, tx.subcategory, tx.source], [60000, "Ovqat", "Obed", "bot"], "summali shablon — 1 bosish");
+  await t.say("adm", "➖ Rasxod");
+  await t.tap("adm", "Taksi");
+  assert.match(t.last().text, /summa/);
+  await t.say("adm", "45 000");
+  [tx] = t.read("uvix:transactions");
+  assert.deepEqual([tx.amount, tx.subcategory], [45000, "Taxi"]);
+  await t.say("adm", "➖ Rasxod"); await t.tap("adm", "Taksi");
+  assert.ok(t.btns().some((b) => b.text === "45 000"), "oxirgi summa tugma bo'lib chiqadi");
+  await t.tap("adm", "45 000");
+  await t.say("adm", "➖ Rasxod");
+  assert.match(t.btns()[0].text, /Taksi/, "ko'p ishlatilgani tepada");
+  // prixod: qarzdor → «To'liq»
+  await t.say("adm", "➕ Prixod");
+  await t.tap("adm", "UV-261205-003");
+  await t.tap("adm", "To'liq 800 000");
+  const o = t.read("uvix:orders")[0];
+  assert.deepEqual([o.payments.length, o.payments[1].amount, o.payments[1].fact.by], [2, 800000, "cash"]);
+  assert.match(t.last().text, /qarz yopildi/);
+  await t.tap("adm", "↩ Bekor");
+  assert.ok(t.read("uvix:orders")[0].payments[1].deletedAt, "to'lov bekor qilindi");
+  // katta summa — tasdiq bilan
+  await t.say("adm", "-1 500 000 material");
+  assert.match(t.last().text, /Saqlaymi/);
+  await t.tap("adm", "✓ Saqlash");
+  assert.equal(t.read("uvix:transactions")[0].amount, 1500000);
+  // bir xil xarajat 3 marta → shablon taklifi
+  for (let i = 0; i < 3; i++) await t.say("adm", "-150 000 svet");
+  assert.match(t.last().text, /Shablon qilaymi/);
+  await t.tap("adm", "Ha");
+  const cfg = await t.call("GET /api/kassa/templates");
+  assert.ok(cfg.data.items.some((x) => x.category === "Kommunal" && x.amount === 150000));
 });

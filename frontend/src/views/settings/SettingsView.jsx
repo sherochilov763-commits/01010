@@ -20,6 +20,7 @@ import { VoiceSettingsCard } from "../../components/VoiceAssistant.jsx";
 import { OrdersViewCard } from "./OrdersViewCard.jsx";
 import { TrashSection } from "./TrashSection.jsx";
 import { TgGroupCard } from "./TgGroupCard.jsx";
+import { CashTemplatesCard } from "./CashTemplatesCard.jsx";
 import { BackupRestoreSection } from "./BackupRestoreSection.jsx";
 import { TelegramAccountSection } from "./TelegramAccountSection.jsx";
 import { TelegramRoutesSection } from "./TelegramRoutesSection.jsx";
@@ -383,6 +384,7 @@ function useSettingsBody({ onOpenView, categories, notif, bgState, currentUser, 
     </>,
     integratsiya: isAdmin && <>
         {isAdmin && <TgGroupCard />}
+        {isAdmin && <CashTemplatesCard categories={categories} />}
         {isAdmin && (
           <Card data-testid="cash-count-settings">
             <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>Kechki naqd sanash (UVIX boti)</div>

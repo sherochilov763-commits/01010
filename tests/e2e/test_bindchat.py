@@ -21,7 +21,7 @@ async def main():
     adm = admin_token()
     avf = seed_avatar("777002")
     dbset("uvix:avatars", {"777002": {"f": avf, "at": int(time.time() * 1000)}, "777001": {"f": None, "at": int(time.time() * 1000)}, "777003": {"f": None, "at": int(time.time() * 1000)}})
-    dbset("uvix:cardTx", {"items": [it(1, "in", 1500000, "UZCARD P2P, UZ", 60), it(2, "in", 350000, "CLICK P2P, UZ", 30), it(3, "out", 780000, "STROYBAZA, UZ", 45)],
+    dbset("uvix:cardTx", {"items": [it(1, "in", 1500000, "UZCARD P2P, UZ", 60), it(2, "in", 350000, "CLICK P2P, UZ", 30), it(3, "out", 780000, "STROYBAZA, UZ", 45), it(5, "out", 500000, "P2P, UZ", 40)],
                           "meta": {"UVIXPRINT": {"chatId": "42", "name": "CardXabar", "found": True}}})
     dbset("uvix:telegramMessages", {
         "777002": [{"id": "j1", "tgId": 1, "text": "Avansni hozir tashlayman", "out": False, "date": iso(minutes=70)},
@@ -30,8 +30,13 @@ async def main():
                    {"id": "j2", "tgId": 2, "text": "1 500 000 tashladim", "out": False, "date": iso(minutes=58)}],
         "777001": [{"id": "m1", "tgId": 3, "text": "Salom, narxi qancha?", "out": False, "date": iso(minutes=55)}],
         "777003": [{"id": "n1", "tgId": 4, "text": "350 ming o'tkazdim", "out": False, "date": iso(minutes=28)}],
+        # 182: ta'minotchi — faktura rasmi va bizning «o'tkazdim» xabarimiz; usta — avans
+        "777004": [{"id": "s1", "tgId": 11, "text": "", "out": False, "date": iso(minutes=60), "mediaType": "photo", "mediaUrl": "/api/photos/faktura412.jpg"},
+                   {"id": "s2", "tgId": 12, "text": "780 000 o'tkazdim", "out": True, "date": iso(minutes=44)}],
+        "777005": [{"id": "u1", "tgId": 13, "text": "avans 500 ming tashladim", "out": True, "date": iso(minutes=39)}],
     })
-    dbset("uvix:telegramContacts", {"777001": {"name": "Malika Interior", "username": "malika_int"}, "777002": {"name": "Jahongir Tursunov", "username": "jahongir"}, "777003": {"name": "Yangi Mijoz", "username": "yangi_m"}})
+    dbset("uvix:telegramContacts", {"777001": {"name": "Malika Interior", "username": "malika_int"}, "777002": {"name": "Jahongir Tursunov", "username": "jahongir"}, "777004": {"name": "Shisha Sergeli"}, "777005": {"name": "Jasur (usta)"}, "777003": {"name": "Yangi Mijoz", "username": "yangi_m"}})
+    dbset("uvix:staffTg", {"jasur": {"chatId": "777005", "name": "Jasur"}})
     leads = json.loads(api("/api/kv/uvix:leads", token=adm)["value"])
     leads.append({"id": "lb2", "customer": "Jahongir Tursunov", "telegramChatId": "777002", "orderId": "o4", "stage": "won", "createdAt": iso(days=10), "createdBy": "Aziza Karimova"})
     dbset("uvix:leads", leads)
@@ -47,7 +52,7 @@ async def main():
         await d.locator("[data-testid=an-bind-chat]").click(); await d.wait_for_timeout(2000)
         m = d.locator("[data-testid=bind-chat]")
         ok("oyna: shu kunning 2 ta puli, birinchisi tanlangan (1 500 000)", await m.locator("[data-pay]").count() == 2)
-        ok("shu kuni yozishgan chatlar: 3 ta; summa yozgani (Jahongir) tepada va tanlangan", await m.locator("[data-testid=bind-chats] [data-chat]").count() == 3 and await m.locator("[data-testid=bind-chats] [data-chat]").first.get_attribute("data-chat") == "777002" and "Jahongir" in await m.locator("[data-testid=bind-chat-name]").inner_text())
+        ok("shu kuni yozishgan chatlar: 5 ta; summa yozgani (Jahongir) tepada va tanlangan", await m.locator("[data-testid=bind-chats] [data-chat]").count() == 5 and await m.locator("[data-testid=bind-chats] [data-chat]").first.get_attribute("data-chat") == "777002" and "Jahongir" in await m.locator("[data-testid=bind-chat-name]").inner_text())
         ok("suhbatda pul belgisi va summa yozilgan xabar ramkada", await m.locator("[data-paymark=on]").count() == 1 and await m.locator("[data-msg-hit]").count() == 1)
         ok("buyurtma oldindan tanlangan (UV-261012-001, qarz 1 750 000)", await m.locator("[data-pick-order=o4][aria-pressed=true]").count() == 1 and "250 000" in await m.locator("[data-testid=bind-summary]").inner_text(), await m.locator("[data-testid=bind-summary]").inner_text())
         await d.screenshot(path=OUT + "bind_day.png")
@@ -82,12 +87,29 @@ async def main():
         await d.locator("[role=tab][data-tab=rx]").click(); await d.wait_for_timeout(800)
         await d.locator("[data-testid=an-bind-chat]").click(); await d.wait_for_timeout(1500)
         m = d.locator("[data-testid=bind-chat]")
+        # 182: summa yozilgan ta'minotchi chati o'zi tanlanadi, faktura — dalil
+        ok("chiqim: ta'minotchi (o'z «o'tkazdim» xabarimiz) tanlandi, belgisi bor", "777004" in (await m.locator("[data-testid=bind-chats] [data-chat][data-amount-hit]").first.get_attribute("data-chat") or "") and await m.locator("[data-testid=bind-chat-name]").count() == 1 and await m.locator("[data-chat='777004'] [data-role=supplier]").count() == 1)
+        ok("faktura rasmi dalil sifatida biriktiriladi; «Chatsiz» yo'li ham bor", await m.locator("[data-testid=bind-proof]").count() == 1 and await m.locator("[data-testid=bind-nochat]").count() == 1)
+        ok("usta chati — «Usta» belgisi", await m.locator("[data-chat='777005'] [data-role=employee]").count() == 1)
+        await d.screenshot(path=OUT + "bind_out.png")
         await m.locator("[data-out-order=common]").click()
         cat = m.locator("[data-bind-cat]").first
         cname = await cat.get_attribute("data-bind-cat")
         await cat.click(); await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
         tx = [x for x in json.loads(api("/api/kv/uvix:transactions", token=adm)["value"]) if x.get("source") == "pul-chat"]
         ok("chiqim → rasxod (karta, Umumiy, kategoriya) va karta yozuvi bog'landi", len(tx) == 1 and tx[0]["amount"] == 780000 and tx[0]["paymentType"] == "karta" and tx[0]["category"] == cname and card(3).get("txId") == tx[0]["id"], tx)
+        ok("rasxodda: kimga (ta'minotchi chati) va dalil (faktura)", tx and tx[0].get("telegramChatId") == "777004" and tx[0].get("counterRole") == "supplier" and tx[0].get("proofUrl") == "/api/photos/faktura412.jpg" and card(3).get("proofUrl") == "/api/photos/faktura412.jpg", tx)
+        # keyingi chiqim — usta avansi: «Usta» va «Xodimlar» oldindan tanlanadi
+        await d.wait_for_timeout(600)
+        ok("usta: chat tanlandi, «Usta · Jasur» va ★ Xodimlar", await m.locator("[data-testid=bind-chat-name]").inner_text() != "" and await m.locator("[data-role=employee]").count() >= 1 and "★" in await m.locator("[data-bind-cat='Xodimlar']").inner_text())
+        await m.locator("[data-out-order=common]").click()
+        await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
+        tx = [x for x in json.loads(api("/api/kv/uvix:transactions", token=adm)["value"]) if x.get("source") == "pul-chat" and x["amount"] == 500000]
+        ok("usta avansi → Xodimlar / Avans, xodimga bog'langan", tx and tx[0]["category"] == "Xodimlar" and tx[0].get("subcategory") == "Avans" and tx[0].get("employeeId") == "jasur", tx)
+        await m.locator("[data-testid=bind-chat-name]").count()
+        await d.keyboard.press("Escape"); await d.wait_for_timeout(500)
+        await d.locator("[role=tab][data-tab=rx]").click(); await d.wait_for_timeout(600)
+        ok("Rasxodlar ro'yxatida 🧾 dalil belgisi", await d.locator("[data-testid=an-proof]").count() >= 1)
         await d.keyboard.press("Escape"); await d.wait_for_timeout(500)
         # 181: Chatlar bo'limi — ro'yxat, sarlavha va xabar yonida avatar
         await nav(d, "Chatlar"); await d.wait_for_timeout(1500)

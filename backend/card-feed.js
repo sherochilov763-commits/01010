@@ -320,6 +320,8 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
     if ("label" in b) it.label = str(b.label, 120);
     if ("note" in b) it.note = str(b.note, 300);
     if ("auto" in b) it.auto = str(b.auto);
+    // 182: dalil — chatdagi faktura / chek rasmi (faqat o'z serverimizdagi fayl)
+    if ("proofUrl" in b) it.proofUrl = /^\/api\/photos\/[A-Za-z0-9.]+$/.test(String(b.proofUrl || "")) ? String(b.proofUrl) : null;
     it.updatedAt = new Date().toISOString();
     it.updatedBy = user?.name || "";
   }

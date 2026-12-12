@@ -264,6 +264,8 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                     <LineTag line={r.korxona} /><span>{r.wallet}</span>{r.who && !isMobile ? <span>· {r.who}</span> : null}
                   </span>
                 </span>
+                {r.src?.proofUrl && <a href={r.src.proofUrl} target="_blank" rel="noreferrer" data-testid="an-proof" title={`Dalil${r.src.counterparty ? ` · ${r.src.counterparty}` : ""}`} onClick={(e) => e.stopPropagation()}
+                  style={{ fontSize: 15, textDecoration: "none", lineHeight: 1 }}>🧾</a>}
                 <b style={{ color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
                 {onBindChat && r.kind === "card" && <button type="button" data-testid="an-row-bind" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBindChat(r.card); }}
                   style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}

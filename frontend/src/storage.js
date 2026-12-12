@@ -877,7 +877,7 @@ export const testTgGroup = () => tgGroupReq("/test", { method: "POST" });
 
 // ---- 178: Pul → «Bog'lash» → chat oynasi ----
 const rangeQ = (r) => (r?.from && r?.to ? `&from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}` : "");
-export const fetchPayCandidates = (at, amount, span = 2, range = null) => ctReq(`/pay-candidates?at=${encodeURIComponent(at)}&amount=${Math.round(amount || 0)}&span=${span}${rangeQ(range)}`).then((d) => d.chats || []);
+export const fetchPayCandidates = (at, amount, span = 2, range = null, dir = "in") => ctReq(`/pay-candidates?at=${encodeURIComponent(at)}&amount=${Math.round(amount || 0)}&span=${span}${rangeQ(range)}${dir === "out" ? "&dir=out" : ""}`).then((d) => d.chats || []);
 export const fetchChatAround = (chatId, at, range = null) => ctReq(`/around?chatId=${encodeURIComponent(chatId)}&at=${encodeURIComponent(at)}${rangeQ(range)}`).then((d) => d.messages || []);
 
 // 181: mijozlarning Telegram profil rasmi — { avatars: {chatId: url|null}, pending: [chatId] }
@@ -887,3 +887,13 @@ export async function fetchChatAvatars(ids) {
   if (!res.ok) throw new Error(d.message || d.error || `Xato: ${res.status}`);
   return d;
 }
+
+// 183: kassa boti shablonlari — { items: [{ id, emoji, name, kind, category, subcategory, amount, who }], confirmOver, use }
+async function kassaTplReq(method = "GET", body) {
+  const res = await fetch(`${API_BASE}/kassa/templates`, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...authHeaders() }, body: body ? JSON.stringify(body) : undefined });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.message || d.error || `Xato: ${res.status}`);
+  return d;
+}
+export const fetchCashTemplates = () => kassaTplReq();
+export const saveCashTemplates = (cfg) => kassaTplReq("PUT", cfg);

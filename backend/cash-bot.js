@@ -7,6 +7,9 @@
 //    «+300 000» / «+300 000 izoh» — buyurtmasiz kirim («Boshqa kirim»)
 //    «-180 000 taksi»            — rasxod (turkum so'zdan taxmin qilinadi, o'zgartirsa bo'ladi)
 //    /kassa                      — bugungi naqd hisobi va sanash tugmalari
+//  183: pastdagi doimiy tugmalar «➖ Rasxod · ➕ Prixod · 💵 Kassa» + shablonlar (uvix:cashTemplates).
+//    Kichik summalar savolsiz darhol yoziladi, ostida «↩ Bekor» (5 daqiqa), «⇄» (kassani almashtirish), «Turkum».
+//    confirmOver (standart 2 mln) dan katta summa — hozirgidek «✓ Saqlash» bilan.
 //  Hech narsa tugma bilan tasdiqlanmaguncha saqlanmaydi; bot summani o'zi o'ylab topmaydi (faqat yozilgan raqam).
 //  Kechki sanash: har kuni settings.cashCountTime (standart 20:00, Toshkent) — «✓ Mos» yoki haqiqiy summa;
 //  farq uvix:transfers'ga { kind: "count", diff } bo'lib yoziladi («Hisobsiz farq»). Ilovadagi «Sanash» ham shu yerga.
@@ -17,6 +20,34 @@ const TZ = "Asia/Tashkent";
 const NAME = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
 const STAGES = [["design", "🎨 Dizayn"], ["printing", "🖨 Pechat"], ["ready", "✅ Tayyor"]];
 const SESSION_TTL = 30 * 60 * 1000;
+const UNDO_MS = 5 * 60 * 1000;
+const KEY_TPL = "uvix:cashTemplates";   // { items: [{ id, emoji, name, kind: "out"|"in", category, subcategory, amount|null, who? }], confirmOver }
+const KEY_STATE = "uvix:cashBotState";  // { use: {tplId: n}, amounts: {tplId: [..3]}, last: {empId: line}, menu: {empId: iso}, declined: {key: 1} }
+const DEFAULT_TEMPLATES = [
+  { id: "t-taksi", emoji: "🚕", name: "Taksi", kind: "out", category: "Logistika", subcategory: "Taxi", amount: null },
+  { id: "t-benzin", emoji: "⛽", name: "Benzin", kind: "out", category: "Logistika", subcategory: "Transport", amount: null },
+  { id: "t-material", emoji: "🧱", name: "Material", kind: "out", category: "Material", subcategory: "Boshqa material", amount: null },
+  { id: "t-kraska", emoji: "🎨", name: "Kraska", kind: "out", category: "Kraska", subcategory: "Boshqa", amount: null },
+  { id: "t-avans", emoji: "👷", name: "Avans", kind: "out", category: "Xodimlar", subcategory: "Avans", amount: null, who: true },
+  { id: "t-kirim", emoji: "💼", name: "Boshqa kirim", kind: "in", category: "", subcategory: "", amount: null },
+];
+const MENU = { out: "➖ Rasxod", in: "➕ Prixod", kassa: "💵 Kassa" };
+const MENU_KB = { keyboard: [[{ text: MENU.out }, { text: MENU.in }, { text: MENU.kassa }]], resize_keyboard: true, is_persistent: true };
+// Shablonlar ro'yxatini tekshirish (sozlamadan keladi)
+function cleanTemplates(v) {
+  const s = (x, n) => String(x == null ? "" : x).trim().slice(0, n);
+  const items = (Array.isArray(v?.items) ? v.items : []).slice(0, 24).map((t, i) => {
+    const amount = Math.round(Number(t?.amount) || 0);
+    return { id: s(t?.id, 24).replace(/[^\w-]/g, "") || `t${Date.now().toString(36)}${i}`, emoji: s(t?.emoji, 4) || "🔖", name: s(t?.name, 24), kind: t?.kind === "in" ? "in" : "out",
+      category: s(t?.category, 40), subcategory: s(t?.subcategory, 40), amount: amount > 0 && amount <= 10_000_000_000 ? amount : null, ...(t?.who ? { who: true } : {}) };
+  }).filter((t) => t.name && (t.kind === "in" || t.category));
+  const seen = new Set();
+  const uniq = items.filter((t) => (seen.has(t.id) ? false : seen.add(t.id)));
+  const co = Math.round(Number(v?.confirmOver));
+  return { items: uniq, confirmOver: co >= 0 && co <= 10_000_000_000 ? co : 2_000_000 };
+}
+const short = (n) => (n >= 1e6 && n % 1e5 === 0 ? `${n / 1e6} mln` : n >= 1000 && n % 1000 === 0 ? `${n / 1000} ming` : fmtN(n));
+function fmtN(n) { return Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
 const rid = () => crypto.randomBytes(6).toString("hex") + Date.now().toString(36).slice(-4);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 const fmt = (n) => Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -138,6 +169,21 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     } catch (e) { res.status(e.status || 500).json({ error: "bad_request", message: e.message }); }
   });
 
+  // ---- 183: shablonlar (Sozlamalar → Kassa boti) ----
+  app.get("/api/kassa/templates", requireAuth, (req, res) => {
+    if (!canCash(req.user)) return res.status(403).json({ error: "forbidden" });
+    const v = readJson(KEY_TPL, null);
+    const cfg = v && Array.isArray(v.items) ? cleanTemplates(v) : { items: DEFAULT_TEMPLATES, confirmOver: v ? cleanTemplates(v).confirmOver : 2_000_000 };
+    res.json({ ...cfg, use: state().use || {} });
+  });
+  app.put("/api/kassa/templates", requireAuth, (req, res) => {
+    if (req.user.role !== "admin") return res.status(403).json({ error: "forbidden", message: "Faqat rahbar o'zgartiradi" });
+    const cfg = cleanTemplates(req.body || {});
+    write(KEY_TPL, cfg);
+    audit(req.user.name, `Kassa boti shablonlari o'zgartirildi (${cfg.items.length} ta, tasdiq ${fmt(cfg.confirmOver)} dan)`);
+    res.json({ ...cfg, use: state().use || {} });
+  });
+
   // ---- bot ----
   const sessions = new Map(); // chatId → { step, draft, at }
   const sess = (chatId) => { const s = sessions.get(chatId); if (s && Date.now() - s.at > SESSION_TTL) { sessions.delete(chatId); return null; } return s || null; };
@@ -147,6 +193,205 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     try { await bot.api("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...(rows ? { reply_markup: { inline_keyboard: rows } } : {}) }); } catch (e) { console.error("Kassa boti:", e.message); }
   }
   const lineRows = (emp, prefix = "cb:l") => [linesOf(emp).map((l) => btn(`💵 ${NAME[l]} naqd`, `${prefix}:${l}`)), [btn("Bekor", "cb:no")]];
+
+  // ---- 183: shablonlar, savolsiz yozish, ↩ Bekor ----
+  const tplCfg = () => { const v = readJson(KEY_TPL, null); return v && Array.isArray(v.items) ? cleanTemplates(v) : { items: DEFAULT_TEMPLATES, confirmOver: v ? cleanTemplates(v).confirmOver : 2_000_000 }; };
+  const state = () => { const v = readJson(KEY_STATE, {}); return v && typeof v === "object" ? v : {}; };
+  const lineFor = (emp) => { const ls = linesOf(emp); const last = state().last?.[emp.id]; return ls.length === 1 ? ls[0] : ls.includes(last) ? last : ls[0]; };
+  function touch(emp, line, tplId, amount) {
+    const st = state();
+    if (line) st.last = { ...(st.last || {}), [emp.id]: line };
+    if (tplId) {
+      st.use = { ...(st.use || {}), [tplId]: (st.use?.[tplId] || 0) + 1 };
+      const a = [amount, ...((st.amounts || {})[tplId] || []).filter((x) => x !== amount)].slice(0, 3);
+      st.amounts = { ...(st.amounts || {}), [tplId]: a };
+    }
+    write(KEY_STATE, st);
+  }
+  const catsObj = () => { const c = readJson("uvix:categories", null); return c && typeof c === "object" && !Array.isArray(c) ? c : null; };
+  function catOf(t) {
+    const cats = catsObj();
+    if (!cats || Object.prototype.hasOwnProperty.call(cats, t.category)) return { category: t.category, subcategory: t.subcategory || t.category };
+    return guessCategory(`${t.name} ${t.subcategory}`, cats);
+  }
+  async function sendMenu(chatId, text) {
+    try { await bot.api("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", reply_markup: MENU_KB }); } catch (e) { console.error("Kassa boti:", e.message); }
+  }
+  async function ensureMenu(chatId, emp) {
+    const st = state();
+    if (st.menu?.[emp.id]) return;
+    st.menu = { ...(st.menu || {}), [emp.id]: now().toISOString() };
+    write(KEY_STATE, st);
+    await sendMenu(chatId, `Pastdagi tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b> — naqd pulni 1–2 bosishda yozing.`);
+  }
+  const recent = new Map(); // yozuv id → { kind, id, orderId, paymentId, line, at, empId }
+  const other = (l) => LINES.find((x) => x !== l);
+  function savedRows(emp, r) {
+    const row = [btn("↩ Bekor", `cb:u:${r.id}`)];
+    if (r.kind !== "pay" && linesOf(emp).length > 1) row.push(btn(`⇄ ${NAME[other(r.line)]}`, `cb:x:${r.id}`));
+    if (r.kind === "exp") row.push(btn("Turkum", `cb:k:${r.id}`));
+    return [row];
+  }
+  function savedText(r) {
+    const c = `\nKassada: <b>${fmt(day(r.line).expected)}</b>`;
+    if (r.kind === "exp") { const t = list("uvix:transactions").find((x) => x && x.id === r.id); return `✅ Yozildi: <b>−${fmt(r.amount)}</b> · ${esc(t?.category || "")}${t?.subcategory && t.subcategory !== t.category ? ` / ${esc(t.subcategory)}` : ""}${t?.note ? ` (${esc(t.note)})` : ""} · ${NAME[r.line]} naqd${c}`; }
+    if (r.kind === "inc") { const t = list("uvix:transfers").find((x) => x && x.id === r.id); return `✅ Yozildi: <b>+${fmt(r.amount)}</b> · ${esc(t?.note || "Boshqa kirim")} · ${NAME[r.line]} naqd${c}`; }
+    return `✅ <b>+${fmt(r.amount)}</b> naqd → ${esc(r.orderNumber)} · ${esc(r.customer)} · ${r.due > 0 ? `qarz qoldi ${fmt(r.due)}` : "qarz yopildi"} ✓ Fakt${c}`;
+  }
+  // d: { kind: "expense"|"income"|"pay", amount, note, category, subcategory, orderId, line, tplId }
+  async function quickSave(chatId, emp, d) {
+    sessions.delete(chatId);
+    if (d.kind !== "pay") d.line = d.line || lineFor(emp);
+    if (tplCfg().confirmOver > 0 && d.amount > tplCfg().confirmOver) return askConfirm(chatId, { draft: d });
+    let r;
+    try {
+      if (d.kind === "expense") { const tx = recordExpense({ line: d.line, amount: d.amount, note: d.note, category: d.category, subcategory: d.subcategory, user: emp }); r = { kind: "exp", id: tx.id, line: d.line, amount: d.amount }; }
+      else if (d.kind === "income") { const rec = recordIncome({ line: d.line, amount: d.amount, note: d.note, user: emp }); r = { kind: "inc", id: rec.id, line: d.line, amount: d.amount }; }
+      else { const x = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti"); r = { kind: "pay", id: x.payment.id, paymentId: x.payment.id, orderId: x.order.id, orderNumber: x.order.orderNumber, customer: x.order.customer, due: x.due, line: d.line, amount: d.amount }; }
+    } catch (err) { return say(chatId, `❌ Saqlanmadi: ${esc(err.message)}`); }
+    r.at = Date.now(); r.empId = emp.id;
+    recent.set(r.id, r);
+    touch(emp, r.kind === "pay" ? null : r.line, d.tplId, d.amount);
+    await say(chatId, savedText(r), savedRows(emp, r));
+    if (r.kind === "exp" && !d.tplId) await maybeSuggest(chatId, d);
+  }
+  // Bir xil xarajat 3 marta yozilsa — shablon taklifi
+  const suggests = new Map(); // chatId → { category, subcategory, amount }
+  async function maybeSuggest(chatId, d) {
+    const key = `${d.category}|${d.subcategory}`;
+    if (state().declined?.[key] || tplCfg().items.some((t) => t.category === d.category && (t.subcategory || t.category) === d.subcategory)) return;
+    const since = new Date(now().getTime() - 30 * 86400000).toISOString();
+    const same = list("uvix:transactions").filter((t) => t && !t.deletedAt && t.source === "bot" && t.category === d.category && t.subcategory === d.subcategory && String(t.createdAt || "") >= since);
+    if (same.length < 3) return;
+    const amts = same.slice(0, 3).map((t) => t.amount);
+    suggests.set(chatId, { category: d.category, subcategory: d.subcategory, amount: amts.every((a) => a === amts[0]) ? amts[0] : null, name: (d.subcategory && !/^Boshqa/i.test(d.subcategory) ? d.subcategory : d.category).slice(0, 24) });
+    const sg = suggests.get(chatId);
+    await say(chatId, `💡 «${esc(sg.name)}» xarajatini shu oy ${same.length} marta yozdingiz. <b>Shablon qilaymi?</b>${sg.amount ? ` (${fmt(sg.amount)})` : ""}`, [[btn("Ha", "cb:sy"), btn("Yo'q", "cb:sn")]]);
+  }
+  function tplButtons(kind) {
+    const use = state().use || {};
+    const items = tplCfg().items.filter((t) => t.kind === kind).sort((a, b) => (use[b.id] || 0) - (use[a.id] || 0));
+    const rows = [];
+    for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2).map((t) => btn(`${t.emoji} ${t.name}${t.amount ? ` · ${short(t.amount)}` : ""}`, `cb:t:${t.id}`)));
+    return rows;
+  }
+  async function showOut(chatId) {
+    sessions.delete(chatId);
+    await say(chatId, "Qaysi xarajat? Tugmani bosing yoki yozing, masalan: <b>-45 000 taksi</b>", [...tplButtons("out"), [btn("Boshqa…", "cb:tx")]]);
+  }
+  function debtors(emp) {
+    const ls = linesOf(emp);
+    const paid = (o) => (o.payments || []).filter((p) => p && !p.deletedAt).reduce((a, p) => a + (p.amount || 0), 0);
+    return list("uvix:orders").filter((o) => o && !o.deletedAt && ls.includes(o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT"))
+      .map((o) => ({ id: o.id, orderNumber: o.orderNumber, customer: o.customer, due: Math.max(0, (o.agreementUzs || 0) - paid(o)), line: o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT", date: String(o.date || "") }))
+      .filter((h) => h.due > 0).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  }
+  async function showIn(chatId, emp) {
+    const hits = debtors(emp);
+    setSess(chatId, { step: "pin", draft: { hits } });
+    const rows = hits.map((h, i) => [btn(`${String(h.customer).slice(0, 20)} · ${h.orderNumber} · qarz ${fmt(h.due)}`, `cb:pd:${i}`)]);
+    await say(chatId, hits.length ? "Kimdan? So'nggi qarzdorlar:" : "Qarzdor buyurtma yo'q. Boshqa kirim yoki qidiruv:", [...rows, ...tplButtons("in").map((r) => r.filter((b) => b.callback_data !== "cb:t:t-kirim")).filter((r) => r.length), [btn("🔎 Ism / raqam", "cb:ps"), btn("💼 Boshqa kirim", "cb:pi")]]);
+  }
+  async function askTplAmount(chatId, t, extra = {}) {
+    const last = (state().amounts || {})[t.id] || [];
+    setSess(chatId, { step: "tplamt", draft: { tplId: t.id, ...extra } });
+    await say(chatId, `${t.emoji} ${esc(t.name)}${extra.who ? ` · ${esc(extra.who)}` : ""} — summa?`, last.length ? [last.map((a) => btn(fmt(a), `cb:a:${a}`))] : undefined);
+  }
+  function tplDraft(t, amount, who) {
+    if (t.kind === "in") return { kind: "income", amount, note: t.name === "Boshqa kirim" ? "" : t.name, tplId: t.id };
+    return { kind: "expense", amount, note: who || "", ...catOf(t), tplId: t.id };
+  }
+  async function onQuick(chatId, emp, data) {
+    const s = sess(chatId);
+    if (data.startsWith("cb:u:") || data.startsWith("cb:x:") || data.startsWith("cb:k:") || data.startsWith("cb:kc:")) {
+      const parts = data.split(":"); const r = recent.get(parts[2]);
+      if (!r || r.empId !== emp.id || Date.now() - r.at > UNDO_MS) { await say(chatId, "Bu yozuvni endi bot orqali o'zgartirib bo'lmaydi (5 daqiqa o'tdi). Ilovadan o'zgartiring."); return true; }
+      if (parts[1] === "u") {
+        try {
+          if (r.kind === "exp") { const raw = getStmt.get("uvix:transactions")?.value || "[]"; const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; const next = write("uvix:transactions", txs); try { onExpensesWritten(raw, next); } catch { /* */ } } }
+          else if (r.kind === "inc") { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; write("uvix:transfers", all); } }
+          else quotes.undoCashPayment(r.orderId, r.paymentId, emp);
+        } catch (err) { await say(chatId, `❌ ${esc(err.message)}`); return true; }
+        recent.delete(r.id);
+        audit(emp.name, `Kassa boti: bekor qilindi ${fmt(r.amount)} so'm (${r.kind === "exp" ? "rasxod" : r.kind === "inc" ? "kirim" : "to'lov"})`);
+        await say(chatId, `↩ Bekor qilindi — ${fmt(r.amount)} so'm o'chirildi.\nKassada: <b>${fmt(day(r.line).expected)}</b>`);
+        return true;
+      }
+      if (parts[1] === "x" && r.kind !== "pay") {
+        const to = other(r.line);
+        if (!linesOf(emp).includes(to)) return true;
+        if (r.kind === "exp") { const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { t.line = to; write("uvix:transactions", txs); } }
+        else { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.to = { ...(t.to || {}), line: to }; write("uvix:transfers", all); } }
+        r.line = to; touch(emp, to);
+        await say(chatId, savedText(r), savedRows(emp, r));
+        return true;
+      }
+      if (parts[1] === "k" && r.kind === "exp") {
+        const names = catsObj() ? Object.keys(catsObj()).filter((c) => c !== "Shaxsiy").slice(0, 16) : ["Material", "Kraska", "Logistika", "Ijara", "Kommunal", "Xodimlar", "Marketing", "Ta'mirlash", "Boshqa"];
+        r.catNames = names;
+        const rows = []; for (let i = 0; i < names.length; i += 2) rows.push(names.slice(i, i + 2).map((c, j) => btn(c, `cb:kc:${r.id}:${i + j}`)));
+        await say(chatId, "Turkumni tanlang:", rows);
+        return true;
+      }
+      if (parts[1] === "kc" && r.kind === "exp") {
+        const c = (r.catNames || [])[Number(parts[3])]; if (!c) return true;
+        const subs = Array.isArray(catsObj()?.[c]) ? catsObj()[c] : [];
+        const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id);
+        if (t) { t.category = c; t.subcategory = subs.find((x) => /^Boshqa/i.test(x)) || subs[0] || c; write("uvix:transactions", txs); }
+        await say(chatId, savedText(r), savedRows(emp, r));
+        return true;
+      }
+      return true;
+    }
+    if (data === "cb:tx") { await say(chatId, "Yozing, masalan: <b>-45 000 taksi</b> yoki <b>-180000 plyonka</b>"); return true; }
+    if (data === "cb:ps") { await say(chatId, "Mijoz ismi yoki buyurtma raqami bilan yozing, masalan: <b>+500 000 Aziz</b>"); return true; }
+    if (data === "cb:pi") { setSess(chatId, { step: "inamt", draft: {} }); await say(chatId, "Summa va izoh, masalan: <b>300 000 sherikdan</b>"); return true; }
+    if (data.startsWith("cb:t:")) {
+      const t = tplCfg().items.find((x) => x.id === data.slice(5));
+      if (!t) { await say(chatId, "Bu shablon o'chirilgan."); return true; }
+      if (t.who) {
+        const ws = activeEmps().filter((e) => e.id !== emp.id).slice(0, 12).map((e) => e.name);
+        setSess(chatId, { step: "who", draft: { tplId: t.id, ws } });
+        const rows = []; for (let i = 0; i < ws.length; i += 2) rows.push(ws.slice(i, i + 2).map((n, j) => btn(n, `cb:w:${i + j}`)));
+        await say(chatId, `${t.emoji} ${esc(t.name)} — kimga?`, rows);
+        return true;
+      }
+      if (t.amount) { await quickSave(chatId, emp, tplDraft(t, t.amount)); return true; }
+      await askTplAmount(chatId, t);
+      return true;
+    }
+    if (data.startsWith("cb:w:") && s?.step === "who") {
+      const t = tplCfg().items.find((x) => x.id === s.draft.tplId); const who = s.draft.ws[Number(data.slice(5))];
+      if (!t || !who) return true;
+      if (t.amount) { await quickSave(chatId, emp, tplDraft(t, t.amount, who)); return true; }
+      await askTplAmount(chatId, t, { who });
+      return true;
+    }
+    if (data.startsWith("cb:a:") && s?.step === "tplamt") {
+      const t = tplCfg().items.find((x) => x.id === s.draft.tplId); const a = parseAmount(data.slice(5));
+      if (t && a) await quickSave(chatId, emp, tplDraft(t, a, s.draft.who));
+      return true;
+    }
+    if (data.startsWith("cb:pd:") && s?.step === "pin") {
+      const h = s.draft.hits[Number(data.slice(6))]; if (!h) return true;
+      setSess(chatId, { step: "payamt", draft: { hit: h } });
+      await say(chatId, `${esc(h.customer)} · ${esc(h.orderNumber)} — qancha oldingiz?`, [[btn(`To'liq ${fmt(h.due)}`, "cb:pf"), btn("Boshqa summa", "cb:pa")]]);
+      return true;
+    }
+    if (data === "cb:pf" && s?.step === "payamt") { const h = s.draft.hit; await quickSave(chatId, emp, { kind: "pay", amount: h.due, orderId: h.id, orderNumber: h.orderNumber, customer: h.customer, due: h.due, line: h.line }); return true; }
+    if (data === "cb:pa" && s?.step === "payamt") { setSess(chatId, s); await say(chatId, "Summani yozing 👇"); return true; }
+    if (data === "cb:sy" || data === "cb:sn") {
+      const sg = suggests.get(chatId); suggests.delete(chatId);
+      if (!sg) return true;
+      if (data === "cb:sn") { const st = state(); st.declined = { ...(st.declined || {}), [`${sg.category}|${sg.subcategory}`]: 1 }; write(KEY_STATE, st); await say(chatId, "Mayli, so'ramayman."); return true; }
+      const cfg = tplCfg();
+      const t = { id: `t${Date.now().toString(36)}`, emoji: "🔖", name: sg.name, kind: "out", category: sg.category, subcategory: sg.subcategory, amount: sg.amount };
+      write(KEY_TPL, cleanTemplates({ items: [...cfg.items, t], confirmOver: cfg.confirmOver }));
+      await say(chatId, `✅ Shablon qo'shildi: 🔖 ${esc(t.name)}${t.amount ? ` · ${fmt(t.amount)}` : ""}. «${MENU.out}» tugmasida chiqadi.`);
+      return true;
+    }
+    return false;
+  }
 
   function dayText(lines, date = today()) {
     const parts = lines.map((l) => {
@@ -199,7 +444,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
   async function startEntry(chatId, emp, e) {
     if (!e.in) {
       const g = guessCategory(e.note, readJson("uvix:categories", null));
-      return askLine(chatId, emp, { draft: { kind: "expense", amount: e.amount, note: e.note, ...g } }, `Chiqim <b>${fmt(e.amount)}</b> · ${esc(g.category)}${e.note ? ` (${esc(e.note)})` : ""}\nQaysi kassa?`);
+      return quickSave(chatId, emp, { kind: "expense", amount: e.amount, note: e.note, ...g });
     }
     const no = /\b([A-Z0-9]{2,4}-\d{6}-\d{3})\b/i.exec(e.note);
     if (no) {
@@ -208,9 +453,9 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       if (!hit || !linesOf(emp).includes(line)) return say(chatId, `${esc(no[1])} — buyurtma topilmadi.`);
       const due = Math.max(0, (hit.agreementUzs || 0) - (hit.payments || []).filter((p) => p && !p.deletedAt).reduce((s, p) => s + (p.amount || 0), 0));
       if (e.amount > due) return say(chatId, `${esc(hit.orderNumber)}: summa qarzdan (${fmt(due)}) ko'p. Qoldiq ${fmt(due)} so'm.`);
-      return askConfirm(chatId, { draft: { kind: "pay", amount: e.amount, orderId: hit.id, orderNumber: hit.orderNumber, customer: hit.customer, due, line } });
+      return quickSave(chatId, emp, { kind: "pay", amount: e.amount, orderId: hit.id, orderNumber: hit.orderNumber, customer: hit.customer, due, line });
     }
-    if (!e.note) return askLine(chatId, emp, { draft: { kind: "income", amount: e.amount, note: "" } }, `Kirim <b>${fmt(e.amount)}</b> · Boshqa kirim\nQaysi kassa?`);
+    if (!e.note) return quickSave(chatId, emp, { kind: "income", amount: e.amount, note: "" });
     const hits = findOrders(e.note, emp);
     const s = { step: "pick", draft: { kind: "pick", amount: e.amount, note: e.note, hits: hits.map((h) => ({ id: h.o.id, orderNumber: h.o.orderNumber, customer: h.o.customer, due: h.due, line: h.o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT" })) } };
     setSess(chatId, s);
@@ -227,6 +472,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       setSess(chatId, { step: "count", draft: { line } });
       return say(chatId, `${NAME[line]}: kassada qancha naqd bor? Summani yozing 👇`, [[btn("Bekor", "cb:no")]]);
     }
+    if (await onQuick(chatId, emp, data)) return;
     const s = sess(chatId);
     if (data === "cb:no") { sessions.delete(chatId); return say(chatId, "Bekor qilindi — hech narsa yozilmadi."); }
     if (data === "cb:skip") { sessions.delete(chatId); return say(chatId, "Mayli, sababsiz qoldi."); }
@@ -236,9 +482,9 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       const h = d.hits[Number(data.slice(5))];
       if (!h) return;
       if (d.amount > h.due) return say(chatId, `${esc(h.orderNumber)}: summa qarzdan (${fmt(h.due)}) ko'p.`);
-      return askConfirm(chatId, { draft: { kind: "pay", amount: d.amount, orderId: h.id, orderNumber: h.orderNumber, customer: h.customer, due: h.due, line: h.line } });
+      return quickSave(chatId, emp, { kind: "pay", amount: d.amount, orderId: h.id, orderNumber: h.orderNumber, customer: h.customer, due: h.due, line: h.line });
     }
-    if (data === "cb:other" && s.step === "pick") return askLine(chatId, emp, { draft: { kind: "income", amount: d.amount, note: d.note } }, `Kirim <b>${fmt(d.amount)}</b> · ${esc(d.note)}\nQaysi kassa?`);
+    if (data === "cb:other" && s.step === "pick") return quickSave(chatId, emp, { kind: "income", amount: d.amount, note: d.note });
     if (data === "cb:new" && s.step === "pick") {
       const tg = (/@([A-Za-z0-9_]{4,32})/.exec(d.note) || [])[1] || "";
       const name = d.note.replace(/@[A-Za-z0-9_]{4,32}/, "").trim() || tg;
@@ -299,8 +545,9 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const text = !isCb ? String(m.message?.text || "").trim() : "";
     const s = !isCb ? sess(chatId) : null;
     const entry = !isCb ? parseEntry(text) : null;
-    const isCmd = /^\/kassa\b/i.test(text);
-    if (!isCb && !entry && !isCmd && !(s && ["price", "count", "reason"].includes(s.step))) return false;
+    const isCmd = /^\/(kassa|menu)\b/i.test(text) || text === MENU.kassa;
+    const menu = text === MENU.out ? "out" : text === MENU.in ? "in" : null;
+    if (!isCb && !entry && !isCmd && !menu && !(s && ["price", "count", "reason", "tplamt", "payamt", "inamt"].includes(s.step))) return false;
     const emp = m.empId ? activeEmps().find((e) => e.id === m.empId) : null;
     if (isCb) {
       bot.api("answerCallbackQuery", { callback_query_id: m.callback.id }).catch(() => {});
@@ -308,7 +555,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       if (msg?.message_id) bot.api("editMessageReplyMarkup", { chat_id: chatId, message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     }
     if (!canCash(emp)) {
-      if (isCmd || entry || isCb) {
+      if (isCmd || entry || isCb || menu) {
         const ROLE = { manager: "menejer", operator: "operator", designer: "dizayner", printer: "pechatchi", installer: "montajchi" };
         const all = m.empId ? (readEmployees() || []).find((e) => e.id === m.empId) : null;
         await say(chatId, !m.empId
@@ -316,9 +563,30 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
           : !emp ? `Ulangan xodim (${esc(all?.name || m.empId)}) faol emas yoki o'chirilgan.`
           : `Siz <b>${esc(emp.name)}</b> (${ROLE[emp.role] || emp.role}) sifatida ulangansiz — kassa yozuvlari faqat rahbar va katta menejer uchun.`);
       }
-      return isCmd || !!entry || isCb;
+      return isCmd || !!entry || isCb || !!menu;
     }
+    await ensureMenu(chatId, emp);
     if (isCb) { await onCallback(chatId, emp, data); return true; }
+    if (/^\/menu\b/i.test(text)) { sessions.delete(chatId); await sendMenu(chatId, `Tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b>`); return true; }
+    if (menu === "out") { await showOut(chatId); return true; }
+    if (menu === "in") { await showIn(chatId, emp); return true; }
+    if (s && s.step === "tplamt" && !entry) {
+      const v = parseAmount(text); const t = tplCfg().items.find((x) => x.id === s.draft.tplId);
+      if (!v || !t) { await say(chatId, "Faqat summa yozing, masalan: 45 000"); return true; }
+      await quickSave(chatId, emp, tplDraft(t, v, s.draft.who)); return true;
+    }
+    if (s && s.step === "payamt" && !entry) {
+      const v = parseAmount(text); const h = s.draft.hit;
+      if (!v) { await say(chatId, "Faqat summa yozing, masalan: 500 000"); return true; }
+      if (v > h.due) { await say(chatId, `Summa qarzdan (${fmt(h.due)}) ko'p. Qaytadan yozing 👇`); return true; }
+      await quickSave(chatId, emp, { kind: "pay", amount: v, orderId: h.id, orderNumber: h.orderNumber, customer: h.customer, due: h.due, line: h.line }); return true;
+    }
+    if (s && s.step === "inamt" && !entry) {
+      const m2 = /^\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(k|ming|mln)?\b\s*(.*)$/i.exec(text);
+      const e2 = m2 && parseEntry(`+${m2[1]}${m2[2] ? ` ${m2[2]}` : ""}`);
+      if (!e2) { await say(chatId, "Summa va izoh yozing, masalan: 300 000 sherikdan"); return true; }
+      await quickSave(chatId, emp, { kind: "income", amount: e2.amount, note: (m2[3] || "").trim().slice(0, 200) }); return true;
+    }
     if (isCmd) { sessions.delete(chatId); await sendDaySummary(chatId, emp, `Naqd kassa · ${today().split("-").reverse().join(".")}`); return true; }
     if (s && s.step === "price" && !entry) {
       const v = parseAmount(text);
