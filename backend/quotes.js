@@ -534,7 +534,8 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     return { order, lead };
   }
   // Mavjud buyurtmaga naqd to'lov (qarzdan ko'p bo'lmasin)
-  function payOrderCash(orderId, amount, user, comment) {
+  // date — 187: kalendardan o'tgan kunga yozish (YYYY-MM-DD); bo'lmasa bugun
+  function payOrderCash(orderId, amount, user, comment, date) {
     amount = Math.round(Number(amount) || 0);
     if (!(amount > 0)) throw new Bad("Summani kiriting");
     const ordersRaw = raw("uvix:orders");
@@ -544,7 +545,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     const due = dueOf(o);
     if (amount > due) throw new Bad(`${o.orderNumber}: summa qarzdan (${money(due)}) ko'p`);
     const at = now().toISOString();
-    o.payments = [...(o.payments || []), { id: rid(), amount, date: localDate(now()), paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid(), fact: { by: "cash", via: "bot", at, who: user.name } }];
+    o.payments = [...(o.payments || []), { id: rid(), amount, date: /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? date : localDate(now()), paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid(), fact: { by: "cash", via: "bot", at, who: user.name } }];
     const nextOrders = write("uvix:orders", orders);
     audit(user.name, `Kassa boti: to'lov ${money(amount)} naqd — ${o.customer} (${o.orderNumber})`, at);
     try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("To'lov xabarnomasi:", e.message); }

@@ -27,7 +27,7 @@ function setup({ orders = [], settings = {}, link = null } = {}) {
   const app = { get: reg("GET"), put: reg("PUT"), post: reg("POST"), delete: reg("DELETE") };
   const msgs = []; const handlers = []; const dm = [];
   const bot = {
-    api: async (m, b) => { if (m === "sendMessage") msgs.push(b); return {}; },
+    api: async (m, b) => { if (m === "sendMessage" || m === "editMessageText") msgs.push(b); return {}; },
     onMessage: (fn, first) => (first ? handlers.unshift(fn) : handlers.push(fn)),
     sendToEmployee: async (id, text, extra) => { dm.push({ id, text, extra }); return true; },
     isLinked: (id) => id !== "op",
@@ -325,4 +325,46 @@ test("185: guruhdagi «💵 Naqd pul» mavzusi — rahbar yozadi, javob shu mavz
   await t.cash.handle({ group: true, chatId: "-100500", threadId: 77, empId: "adm", callback: { id: "q", data: "cb:pf", message: { message_id: 7 } } });
   assert.equal(t.read("uvix:orders")[0].payments.length, 2);
   assert.match(t.last().text, /qarz yopildi/);
+});
+
+test("187: «💵 Kassa» — oy kalendari (🟢/🔴/⚠), kun yozuvlari, o'tgan kunga yozuv → sanash farqi qayta hisoblanadi (🔴 → 🟢)", async () => {
+  const t = setup();
+  t.kv.set("uvix:transfers", JSON.stringify([
+    { id: "i7", kind: "income", date: "2026-12-07", to: { line: "UVIXPRINT", type: "naqd" }, amount: 100000, note: "sherikdan", createdBy: "Admin", createdAt: "2026-12-07T05:00:00Z" },
+    { id: "c7", kind: "count", date: "2026-12-07", line: "UVIXPRINT", type: "naqd", expected: 100000, counted: 100000, diff: 0, createdBy: "Admin", createdAt: "2026-12-07T15:00:00Z" },
+    { id: "i8", kind: "income", date: "2026-12-08", to: { line: "UVIXPRINT", type: "naqd" }, amount: 300000, note: "sherikdan", createdBy: "Admin", createdAt: "2026-12-08T06:12:00Z" },
+    { id: "c8", kind: "count", date: "2026-12-08", line: "UVIXPRINT", type: "naqd", expected: 400000, counted: 370000, diff: -30000, note: "sdacha", createdBy: "Admin", createdAt: "2026-12-08T15:00:00Z" },
+  ]));
+  await t.say("adm", "-45 000 taksi");
+  await t.say("adm", "/kassa");
+  assert.match(t.last().text, /UVIX naqd · bugun, 9-dekabr/);
+  const labels = t.btns().map((b) => b.text);
+  assert.ok(labels.includes("7🟢") && labels.includes("8🔴") && labels.includes("·9⚠"), labels.join(" "));
+  assert.ok(labels.includes("● UVIX naqd") && labels.includes("ONYX naqd"), "ikkala kassa almashtirgichi");
+  assert.ok(t.btns().find((b) => b.text === "10").callback_data === "cal:n", "kelajak kuni bosilmaydi");
+  await t.tap("adm", "8🔴");
+  assert.match(t.last().text, /8-dekabr, seshanba · UVIX naqd/);
+  assert.match(t.last().text, /sherikdan · Admin · <b>\+300 000/);
+  assert.match(t.last().text, /farq −30 000 🔴 \(izoh: «sdacha»\)/);
+  await t.tap("adm", "Rasxod shu kunga");
+  assert.match(t.last().text, /8-dekabr, seshanba<\/b> sanasiga/);
+  await t.say("adm", "-30 000 sdacha yo'qoldi");
+  const tx = t.read("uvix:transactions").find((x) => x.amount === 30000);
+  assert.equal(tx.date, "2026-12-08", "o'sha kun sanasiga");
+  assert.match(t.last().text, /8-dekabr, seshanba<\/b> sanasiga yozildi[\s\S]*mos 🟢/);
+  const c8 = t.read("uvix:transfers").find((x) => x.id === "c8");
+  assert.deepEqual([c8.expected, c8.diff], [370000, 0], "farq qayta hisoblandi");
+  // keyingi yozuv yana bugunga
+  await t.say("adm", "-10 000 taksi");
+  assert.equal(t.read("uvix:transactions")[0].date, "2026-12-09");
+  // ↩ Bekor — o'tgan kunga yozilgan yozuv o'chsa, farq qaytadi
+  await t.say("adm", "/kassa"); await t.tap("adm", "8🟢"); await t.tap("adm", "Rasxod shu kunga"); await t.say("adm", "-5 000 ruchka");
+  await t.tap("adm", "↩ Bekor");
+  assert.equal(t.read("uvix:transfers").find((x) => x.id === "c8").diff, 0);
+  // eski kun (31 kundan oldin) — qo'shish tugmasi yo'q
+  await t.say("adm", "/kassa"); await t.tap("adm", "‹");
+  assert.match(t.btns().map((b) => b.text).join(" "), /Noyabr 2026/);
+  await t.cash.handle({ empId: "adm", chatId: "c-adm", callback: { id: "q", data: "cal:d:UVIXPRINT:2026-11-01", message: { message_id: 1 } } });
+  assert.match(t.last().text, /Eski kun/);
+  assert.ok(!t.btns().some((b) => /shu kunga/.test(b.text)));
 });
