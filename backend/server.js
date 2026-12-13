@@ -68,7 +68,9 @@ app.set("trust proxy", 1); // Railway/Nginx ortida haqiqiy IP'ni olish uchun (ra
 app.disable("x-powered-by");
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "DENY");
+  // 188: Telegram mini-ilova sahifasi — Telegram Web ichida (iframe) ham ochiladi
+  if (req.path.startsWith("/tg/")) res.setHeader("Content-Security-Policy", "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org");
+  else res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "same-origin");
   next();
 });
@@ -390,6 +392,18 @@ const attPhotoStore = {
   },
 };
 const staffBot = require("./telegram-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin });
+// 188: Telegram mini-ilova (naqd kalendar) — Telegram imzosi bilan kirish (parolsiz). Faqat Telegram'i ulangan rahbar / katta menejer.
+app.post("/api/tg-webapp/auth", (req, res) => {
+  const ip = req.ip || "x";
+  if (!checkRateLimit(`tgwa:${ip}`)) return res.status(429).json({ error: "too_many", message: "Ko'p urinish — birozdan keyin" });
+  const v = staffBot.verifyWebApp(String(req.body?.initData || ""));
+  if (!v) return res.status(401).json({ error: "bad_init", message: "Telegram tasdig'i yaroqsiz — mini-ilovani bot orqali qayta oching" });
+  const empId = staffBot.empOfChat(v.userId);
+  const emp = empId && readEmployees().find((e) => e.id === empId && e.active !== false && !e.deletedAt);
+  if (!emp) return res.status(403).json({ error: "not_linked", message: "Bu Telegram UVIX xodimiga ulanmagan. Ilovada: Sozlamalar → Bildirishnomalar → «Telegram'ni ulash»" });
+  if (!(emp.role === "admin" || emp.role === "manager")) return res.status(403).json({ error: "forbidden", message: "Naqd kalendar faqat rahbar va katta menejer uchun" });
+  res.json(issueToken(emp));
+});
 require("./pin-recovery").registerPinRecovery(app, { getStmt, upsertStmt, deleteStmt, readEmployees, writeEmployees, requireAuth, requireAdmin: requirePerm("staff.manage"), staffBot, settingsLog });
 // Sozlamalar → «Tizim holati»: nima sozlangan, nima e'tibor talab qiladi (faqat admin)
 app.get("/api/system-status", requireAuth, requireAdmin, async (req, res) => {
@@ -691,7 +705,7 @@ const chatLink = require("./chat-link").createChatLink({
   },
 });
 require("./chat-link").registerChatLink(app, { chatLink, requireAuth, requireStaff, chatAllowed });
-require("./cash-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, onExpensesWritten: (a, b) => notifyExpensesDiff(a, b) });
+require("./cash-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, webAppUrl: () => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null), onExpensesWritten: (a, b) => notifyExpensesDiff(a, b) });
 
 // ==================== KV kirish huquqlari ====================
 // Sozlamalardagi maxfiy maydonlar — faqat admin ko'radi/o'zgartiradi

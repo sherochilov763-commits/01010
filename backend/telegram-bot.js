@@ -264,7 +264,28 @@ Bu siz bo'lmasangiz — darhol administratorga xabar bering.` }).catch(() => {})
     if (!r.ok) throw new Error(`Telegram fayl ${r.status}`);
     return Buffer.from(await r.arrayBuffer());
   }
-  return { onLocation: (fn) => { locHandler = fn; }, onGroup: (fn) => { groupHandler = fn; }, sendDocumentToChat, empOfChat, onMessage: (fn, first = false) => { if (first) msgHandlers.unshift(fn); else msgHandlers.push(fn); },
+  // 188: Telegram mini-ilova — initData imzosini tekshirish (core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app)
+  // Natija: { userId, user } yoki null. Imzo bot tokenidan; 24 soatdan eski — yaroqsiz.
+  function verifyWebApp(initData, maxAgeSec = 86400) {
+    const t = token();
+    if (!t || typeof initData !== "string" || initData.length > 4096) return null;
+    const params = new URLSearchParams(initData);
+    const hash = params.get("hash");
+    if (!hash || !/^[a-f0-9]{64}$/.test(hash)) return null;
+    params.delete("hash");
+    const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
+    const secret = crypto.createHmac("sha256", "WebAppData").update(t).digest();
+    const calc = crypto.createHmac("sha256", secret).update(check).digest("hex");
+    if (!crypto.timingSafeEqual(Buffer.from(calc, "hex"), Buffer.from(hash, "hex"))) return null;
+    const authDate = Number(params.get("auth_date")) || 0;
+    if (!authDate || Date.now() / 1000 - authDate > maxAgeSec) return null;
+    let user = null;
+    try { user = JSON.parse(params.get("user") || "null"); } catch { user = null; }
+    if (!user || !user.id) return null;
+    return { userId: String(user.id), user };
+  }
+
+  return { verifyWebApp, onLocation: (fn) => { locHandler = fn; }, onGroup: (fn) => { groupHandler = fn; }, sendDocumentToChat, empOfChat, onMessage: (fn, first = false) => { if (first) msgHandlers.unshift(fn); else msgHandlers.push(fn); },
     onGroupMessage: (fn) => { groupMsgHandlers.push(fn); }, onGroupCash: (fn) => { groupCash = fn; }, api: (method, body) => api(method, body), downloadFile, sendToEmployee, sendDocumentToEmployee, isLinked: (empId) => !!links()[empId], health: () => (token() ? health : { ok: null, problem: "", at: 0 }), stop: () => { stopped = true; } };
 };
 

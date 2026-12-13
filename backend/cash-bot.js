@@ -109,7 +109,7 @@ function localNow(d = new Date()) {
   return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
 }
 
-module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, chatLink = null, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true }) {
+module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, chatLink = null, webAppUrl = null, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
   const list = (k) => { const v = readJson(k, []); return Array.isArray(v) ? v : []; };
@@ -155,16 +155,16 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     write("uvix:transfers", all);
     return r;
   }
-  function recordIncome({ line, amount, note, user, date }) {
-    const rec = { id: rid(), kind: "income", date: date || today(), to: { line, type: "naqd" }, amount, note: note || "Boshqa kirim", via: "bot", createdBy: user.name, createdAt: now().toISOString() };
+  function recordIncome({ line, amount, note, user, date, via = "bot" }) {
+    const rec = { id: rid(), kind: "income", date: date || today(), to: { line, type: "naqd" }, amount, note: note || "Boshqa kirim", via, createdBy: user.name, createdAt: now().toISOString() };
     write("uvix:transfers", [rec, ...list("uvix:transfers")]);
     audit(user.name, `Kassa boti: boshqa kirim ${fmt(amount)} so'm naqd · ${NAME[line]}${note ? ` — ${note}` : ""}`);
     return rec;
   }
-  function recordExpense({ line, amount, note, category, subcategory, user, date }) {
+  function recordExpense({ line, amount, note, category, subcategory, user, date, via = "bot" }) {
     const raw = getStmt.get("uvix:transactions")?.value || "[]";
     const txs = list("uvix:transactions");
-    const tx = { id: rid(), type: "chiqim", date: date || today(), amount, paymentType: "naqd", note: note || "", category, subcategory, line, createdBy: user.name, createdAt: now().toISOString(), source: "bot" };
+    const tx = { id: rid(), type: "chiqim", date: date || today(), amount, paymentType: "naqd", note: note || "", category, subcategory, line, createdBy: user.name, createdAt: now().toISOString(), source: via };
     const next = write("uvix:transactions", [tx, ...txs]);
     audit(user.name, `Kassa boti: rasxod ${fmt(amount)} so'm naqd · ${NAME[line]} — ${category}${note ? ` (${note})` : ""}`);
     try { onExpensesWritten(raw, next); } catch (e) { console.error("Rasxod xabarnomasi:", e.message); }
@@ -188,6 +188,125 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       const rec = recordCount({ line, counted: req.body?.counted, note: req.body?.note, user: req.user, via: "app", confirm: Array.isArray(req.body?.confirm) ? req.body.confirm.map(String) : [] });
       res.json({ record: rec, transfers: list("uvix:transfers"), ...(rec.confirmed ? { orders: list("uvix:orders") } : {}) });
     } catch (e) { res.status(e.status || 500).json({ error: "bad_request", message: e.message }); }
+  });
+
+  // ---- 188: Telegram mini-ilova — naqd kalendar API ----
+  // Faqat rahbar (ikkala kassa) va menejer (o'z yo'nalishi); ko'rish rejimida (ro) — faqat o'qish.
+  const empOfReq = (req) => activeEmps().find((e) => e.id === req.user.id) || null;
+  const calLines = (req) => { const e = empOfReq(req); return canCash(e) ? linesOf(e) : []; };
+  const calGuard = (req, res, line) => {
+    const ls = calLines(req);
+    if (!ls.length) { res.status(403).json({ error: "forbidden", message: "Naqd kalendar faqat rahbar va menejer uchun" }); return null; }
+    const l = line && ls.includes(line) ? line : line ? null : ls[0];
+    if (!l) { res.status(403).json({ error: "forbidden", message: "Bu kassani ko'rish huquqi yo'q" }); return null; }
+    return l;
+  };
+  app.get("/api/kassa/calendar", requireAuth, (req, res) => {
+    const line = calGuard(req, res, req.query.line ? String(req.query.line) : null);
+    if (!line) return;
+    const t = today();
+    const ym = /^\d{4}-\d{2}$/.test(String(req.query.ym || "")) && String(req.query.ym) <= ymOf(t) ? String(req.query.ym) : ymOf(t);
+    const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
+    const start = pulStart(data.transfers);
+    const days = [];
+    let mIn = 0, mOut = 0, mDiffs = 0, uncounted = 0;
+    for (let dd = 1; dd <= daysIn(ym); dd++) {
+      const date = `${ym}-${String(dd).padStart(2, "0")}`;
+      if (date > t) { days.push({ date, future: true }); continue; }
+      if (start && date < start) { days.push({ date, before: true }); continue; }
+      const d = cashDay(data.orders, data.txs, data.transfers, line, date);
+      const mark = d.count ? (d.count.diff ? "diff" : "ok") : d.in || d.out || d.tr ? "wait" : "";
+      if (mark === "wait") uncounted++;
+      mIn += d.in; mOut += d.out; mDiffs += d.diffs;
+      days.push({ date, in: d.in, out: d.out, tr: d.tr, net: d.in - d.out + d.tr, open: d.open, close: d.expected, mark,
+        count: d.count ? { counted: d.count.counted, expected: d.count.expected, diff: d.count.diff, note: d.count.note || "", by: d.count.createdBy || "" } : null });
+    }
+    const now0 = day(line);
+    res.json({ line, lines: calLines(req), ym, today: t, start: start || null, days, month: { in: mIn, out: mOut, diffs: mDiffs, uncounted },
+      now: { open: now0.open, in: now0.in, out: now0.out, expected: now0.expected, counted: now0.count ? now0.count.counted : null }, ro: !!req.user.ro, backDays: BACK_DAYS,
+      categories: (() => { const c = readJson("uvix:categories", null); return c && typeof c === "object" && !Array.isArray(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "Shaxsiy").map(([k, v]) => [k, Array.isArray(v) ? v : []])) : {}; })(),
+      user: { name: req.user.name, role: req.user.role } });
+  });
+  app.get("/api/kassa/day", requireAuth, (req, res) => {
+    const line = calGuard(req, res, String(req.query.line || ""));
+    if (!line) return;
+    const date = String(req.query.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today()) return res.status(400).json({ error: "bad_date", message: "Sana noto'g'ri" });
+    const d = day(line, date);
+    let bal = d.open;
+    const entries = dayEntries(line, date).map((e) => { bal += e.a; return { at: e.at || null, hm: e.hm || "", kind: e.kind, label: e.label || e.t, amount: e.a, who: e.who || "", via: e.via || "", proof: e.proof || null, bal }; });
+    res.json({ line, date, label: dayLabel(date), open: d.open, in: d.in, out: d.out, tr: d.tr, expected: d.expected, canAdd: canBack(date) && !req.user.ro,
+      count: d.count ? { counted: d.count.counted, expected: d.count.expected, diff: d.count.diff, note: d.count.note || "", by: d.count.createdBy || "", at: d.count.createdAt } : null, entries });
+  });
+  // Bir qatorli yozuvni tushunish: «−45k taksi», «+250 000 Jahongir», «+300 000»
+  app.post("/api/kassa/parse", requireAuth, (req, res) => {
+    if (!calLines(req).length) return res.status(403).json({ error: "forbidden" });
+    let text = String(req.body?.text || "").trim().slice(0, 200).replace(/^[−–]/, "-");
+    if (/^\d/.test(text)) text = `-${text}`; // belgisiz — chiqim deb olinadi
+    const e = parseEntry(text);
+    if (!e) return res.json({ ok: false });
+    if (!e.in) return res.json({ ok: true, kind: "expense", amount: e.amount, note: e.note, ...guessCategory(e.note, readJson("uvix:categories", null), keywords()) });
+    const emp = empOfReq(req);
+    const hits = e.note ? findOrders(e.note, emp).map((h) => ({ id: h.o.id, orderNumber: h.o.orderNumber, customer: h.o.customer, due: h.due, line: lineOfOrder(h.o) })) : [];
+    res.json({ ok: true, kind: hits.length ? "pay" : "income", amount: e.amount, note: e.note, orders: hits });
+  });
+  app.get("/api/kassa/debtors", requireAuth, (req, res) => {
+    const emp = empOfReq(req);
+    if (!canCash(emp)) return res.status(403).json({ error: "forbidden" });
+    res.json({ debtors: debtors(emp) });
+  });
+  // Yozuv qo'shish (mini-ilova): { kind: expense|income|pay, amount, note, category, subcategory, line, date, orderId }
+  const appUndo = new Map(); // id → { kind, id, orderId, line, date, userId, at }
+  app.post("/api/kassa/entry", requireAuth, (req, res) => {
+    if (req.user.ro) return res.status(403).json({ error: "readonly", message: "Ko'rish rejimida saqlab bo'lmaydi" });
+    const b = req.body || {};
+    const emp = empOfReq(req);
+    if (!canCash(emp)) return res.status(403).json({ error: "forbidden", message: "Faqat rahbar va menejer" });
+    const amount = Math.round(Number(b.amount) || 0);
+    if (!(amount > 0) || amount > 10_000_000_000) return res.status(400).json({ error: "bad_amount", message: "Summani kiriting" });
+    const date = b.date ? String(b.date) : today();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !canBack(date)) return res.status(400).json({ error: "bad_date", message: `Faqat so'nggi ${BACK_DAYS} kunga yozish mumkin` });
+    const kind = ["expense", "income", "pay"].includes(b.kind) ? b.kind : null;
+    if (!kind) return res.status(400).json({ error: "bad_kind" });
+    try {
+      let r;
+      if (kind === "pay") {
+        const x = quotes.payOrderCash(String(b.orderId || ""), amount, emp, "Mini-ilova", date, "tgapp");
+        const line = lineOfOrder(x.order);
+        if (!linesOf(emp).includes(line)) throw Object.assign(new Error("Bu yo'nalish buyurtmasi emas"), { status: 403 });
+        r = { kind: "pay", id: x.payment.id, orderId: x.order.id, line, date, amount, label: `${x.order.customer} · ${x.order.orderNumber}`, due: x.due };
+      } else {
+        const line = linesOf(emp).includes(String(b.line)) ? String(b.line) : lineFor(emp);
+        const note = String(b.note || "").trim().slice(0, 200);
+        if (kind === "expense") {
+          const cats = readJson("uvix:categories", null);
+          const g = b.category && (!cats || Object.prototype.hasOwnProperty.call(cats, String(b.category))) ? { category: String(b.category), subcategory: String(b.subcategory || b.category) } : guessCategory(note, cats, keywords());
+          const tx = recordExpense({ line, amount, note, ...g, user: emp, date, via: "tgapp" });
+          r = { kind: "exp", id: tx.id, line, date, amount, label: g.subcategory || g.category };
+        } else {
+          const rec = recordIncome({ line, amount, note, user: emp, date, via: "tgapp" });
+          r = { kind: "inc", id: rec.id, line, date, amount, label: note || "Boshqa kirim" };
+        }
+      }
+      if (date !== today()) reconcile(r.line, date);
+      appUndo.set(r.id, { ...r, userId: emp.id, at: Date.now() });
+      touch(emp, r.kind === "pay" ? null : r.line);
+      res.json({ ok: true, record: r });
+    } catch (e) { res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
+  });
+  app.post("/api/kassa/entry/undo", requireAuth, (req, res) => {
+    const r = appUndo.get(String(req.body?.id || ""));
+    if (!r || r.userId !== req.user.id || Date.now() - r.at > UNDO_MS) return res.status(400).json({ error: "expired", message: "Bekor qilish vaqti o'tdi — ilovadan o'zgartiring" });
+    try {
+      const emp = empOfReq(req);
+      if (r.kind === "exp") { const raw = getStmt.get("uvix:transactions")?.value || "[]"; const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; const next = write("uvix:transactions", txs); try { onExpensesWritten(raw, next); } catch { /* */ } } }
+      else if (r.kind === "inc") { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; write("uvix:transfers", all); } }
+      else quotes.undoCashPayment(r.orderId, r.id, emp);
+      appUndo.delete(r.id);
+      if (r.date !== today()) reconcile(r.line, r.date);
+      audit(emp.name, `Mini-ilova: bekor qilindi ${fmt(r.amount)} so'm (${r.kind === "exp" ? "rasxod" : r.kind === "inc" ? "kirim" : "to'lov"})`);
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: "bad_request", message: e.message }); }
   });
 
   // ---- kalit so'zlar (Kategoriyalar bo'limi) ----
@@ -277,6 +396,15 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const st = d.count ? (d.count.diff ? `🔴 sanalgan: ${fmt(d.count.counted)} (farq ${sgn(d.count.diff)})` : `🟢 sanalgan: ${fmt(d.count.counted)} — mos`) : "⚠ bugun hali sanalmagan";
     return `💵 <b>${NAME[line]} naqd · bugun, ${dayLabel(today())}</b>\nErtalab: ${fmt(d.open)} · Kirim: <b>+${fmt(d.in)}</b> · Chiqim: <b>−${fmt(d.out)}</b>${d.tr ? ` · O'tkazma: ${sgn(d.tr)}` : ""}\nKassada bo'lishi kerak: <b>${fmt(d.expected)}</b>\n${st}\n<i>🟢 mos · 🔴 farq · ⚠ sanalmagan · kunni bosing</i>`;
   }
+  // 188: mini-ilova tugmasi — faqat shaxsiy chatda (Telegram guruhda web_app tugmasiga ruxsat bermaydi)
+  const appUrl = () => { const u = typeof webAppUrl === "function" ? webAppUrl() : webAppUrl; return u ? `${String(u).replace(/\/$/, "")}/tg/kalendar` : null; };
+  const appRow = (chatId) => (appUrl() && !String(chatId).startsWith("g:") ? [[{ text: "📅 Kalendarni ochish", web_app: { url: appUrl() } }]] : []);
+  const menuBtnSet = new Set();
+  const ensureAppMenu = (chatId) => {
+    if (!appUrl() || String(chatId).startsWith("g:") || menuBtnSet.has(chatId)) return;
+    menuBtnSet.add(chatId);
+    bot.api("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: "📅 Kalendar", web_app: { url: appUrl() } } }).catch(() => {});
+  };
   function kassaView(emp, line, ym) {
     line = linesOf(emp).includes(line) ? line : lineFor(emp);
     ym = /^\d{4}-\d{2}$/.test(String(ym || "")) && ym <= ymOf(today()) ? ym : ymOf(today());
@@ -292,17 +420,18 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const out = [];
     for (const o of orders) {
       if (!o || o.deletedAt || lineOfOrder(o) !== line) continue;
-      for (const p of o.payments || []) if (p && isFactPay(p) && p.date === date && payType(p.paymentType) === "naqd") out.push({ at: p.createdAt, t: `${o.customer} · ${o.orderNumber}`, a: Number(p.amount) || 0 });
+      for (const p of o.payments || []) if (p && isFactPay(p) && p.date === date && payType(p.paymentType) === "naqd") out.push({ at: p.createdAt, t: `${o.customer} · ${o.orderNumber}`, a: Number(p.amount) || 0, kind: "pay", label: `${o.customer} · ${o.orderNumber}`, who: p.createdBy || "", via: p.fact?.via === "bot" ? "bot" : p.fact?.via === "tgapp" ? "mini" : "ilova", id: p.id, orderId: o.id });
     }
     for (const x of txs) {
       if (!x || x.deletedAt || x.date !== date || payType(x.paymentType) !== "naqd") continue;
       let l = LINES.includes(x.paidFrom) ? x.paidFrom : LINES.includes(x.line) ? x.line : x.relatedOrderId && byId.has(x.relatedOrderId) ? byId.get(x.relatedOrderId) : "UVIXPRINT";
       if (l !== line) continue;
-      out.push({ at: x.createdAt, t: `${x.subcategory && x.subcategory !== x.category && !/^Boshqa/i.test(x.subcategory) ? x.subcategory : x.category || "Rasxod"}${x.note ? ` (${String(x.note).slice(0, 24)})` : ""} · ${x.createdBy || ""}`, a: -(Number(x.amount) || 0) });
+      const lb = `${x.subcategory && x.subcategory !== x.category && !/^Boshqa/i.test(x.subcategory) ? x.subcategory : x.category || "Rasxod"}${x.note ? ` (${String(x.note).slice(0, 24)})` : ""}`;
+      out.push({ at: x.createdAt, t: `${lb} · ${x.createdBy || ""}`, a: -(Number(x.amount) || 0), kind: "exp", label: lb, category: x.category || "", who: x.createdBy || "", via: x.source === "bot" ? "bot" : x.source === "tgapp" ? "mini" : "ilova", proof: x.proofUrl || null, id: x.id });
     }
     for (const r of transfers) {
       if (!r || r.deletedAt || r.date !== date) continue;
-      if (r.kind === "income" && r.to?.line === line && payType(r.to?.type) === "naqd") out.push({ at: r.createdAt, t: `${r.note || "Boshqa kirim"} · ${r.createdBy || ""}`, a: Number(r.amount) || 0 });
+      if (r.kind === "income" && r.to?.line === line && payType(r.to?.type) === "naqd") out.push({ at: r.createdAt, t: `${r.note || "Boshqa kirim"} · ${r.createdBy || ""}`, a: Number(r.amount) || 0, kind: "inc", label: r.note || "Boshqa kirim", who: r.createdBy || "", via: r.via === "bot" ? "bot" : r.via === "tgapp" ? "mini" : "ilova", id: r.id });
       else if (!r.kind && payType(r.from?.type) === "naqd" && r.from?.line === line) out.push({ at: r.createdAt, t: `O'tkazma → ${NAME[r.to?.line] || ""} ${r.to?.type || ""}`, a: -(Number(r.amount) || 0) });
       else if (!r.kind && payType(r.to?.type) === "naqd" && r.to?.line === line) out.push({ at: r.createdAt, t: `O'tkazma ← ${NAME[r.from?.line] || ""} ${r.from?.type || ""}`, a: Number(r.amount) || 0 });
     }
@@ -401,6 +530,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     st.menu = { ...(st.menu || {}), [mk]: now().toISOString() };
     write(KEY_STATE, st);
     await sendMenu(chatId, `Pastdagi tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b> — naqd pulni 1–2 bosishda yozing.`);
+    if (appUrl() && !String(chatId).startsWith("g:")) bot.api("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: "📅 Kalendar", web_app: { url: appUrl() } } }).catch(() => {});
   }
   const recent = new Map(); // yozuv id → { kind, id, orderId, paymentId, line, at, empId }
   const other = (l) => LINES.find((x) => x !== l);
@@ -800,7 +930,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const text = !isCb ? String(m.message?.text || "").trim() : "";
     const s = !isCb ? sess(chatId) : null;
     const entry = !isCb ? parseEntry(text) : null;
-    const isCmd = /^\/(kassa|menu)\b/i.test(text) || text === MENU.kassa;
+    const isCmd = /^\/(kassa|menu|kalendar)\b/i.test(text) || text === MENU.kassa;
     const menu = text === MENU.out ? "out" : text === MENU.in ? "in" : null;
     if (!isCb && !entry && !isCmd && !menu && !(s && ["price", "count", "reason", "tplamt", "payamt", "inamt", "linkphone"].includes(s.step))) return false;
     const emp = m.empId ? activeEmps().find((e) => e.id === m.empId) : null;
@@ -846,7 +976,15 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       if (!e2) { await say(chatId, "Summa va izoh yozing, masalan: 300 000 sherikdan"); return true; }
       await quickSave(chatId, emp, { kind: "income", amount: e2.amount, note: (m2[3] || "").trim().slice(0, 200) }); return true;
     }
-    if (isCmd) { sessions.delete(chatId); const v = kassaView(emp, lineFor(emp)); await say(chatId, v.text, v.rows); return true; }
+    if (/^\/kalendar\b/i.test(text)) {
+      sessions.delete(chatId);
+      ensureAppMenu(chatId);
+      if (!appUrl()) await say(chatId, "Mini-ilova hali sozlanmagan.");
+      else if (String(chatId).startsWith("g:")) await say(chatId, "📅 Mini-kalendar bot bilan <b>shaxsiy chatda</b> ochiladi: botni oching va /kalendar yozing (yoki «📅 Kalendar» tugmasi).");
+      else await say(chatId, "📅 Naqd kalendar — kirim, chiqim, sanash, yozuv qo'shish:", appRow(chatId));
+      return true;
+    }
+    if (isCmd) { sessions.delete(chatId); ensureAppMenu(chatId); const v = kassaView(emp, lineFor(emp)); await say(chatId, v.text, [...appRow(chatId), ...v.rows]); return true; }
     if (s && s.step === "price" && !entry) {
       const v = parseAmount(text);
       if (!v) { await say(chatId, "Faqat summa yozing, masalan: 3 000 000"); return true; }
