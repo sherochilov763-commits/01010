@@ -44,7 +44,8 @@ test("/ulash: faqat rahbar, Mavzular yoqilgan bo'lsa — 6 ta mavzu yaratiladi",
   await groupMsg("/ulash@uvix_bot", "111");
   const cfg = JSON.parse(kv.get("uvix:tgGroup"));
   assert.equal(cfg.chatId, "-100500");
-  assert.equal(Object.keys(cfg.topics).length, TOPICS.length);
+  assert.equal(Object.keys(cfg.topics).length, TOPICS.length + 1, "6 ta mavzu + «💵 Naqd pul»");
+  assert.ok(cfg.topics.naqd && g.isCashThread("-100500", cfg.topics.naqd) && !g.isCashThread("-100500", cfg.topics.pul));
   assert.match(sent.at(-1).text, /ulandi/);
   assert.equal(g.takes("payments"), true);
   assert.equal(g.state().topics.find((t) => t.key === "pul").mode, "hourly");
@@ -107,4 +108,17 @@ test("Sozlama: rejim o'chiq — guruhga ham, shaxsiyga ham yo'q; zaxira fayli gu
   assert.ok(!sent.some((m) => m.doc));
   assert.equal(await g.postDoc("dailyReport", Buffer.from("x"), "h.xlsx", "📊 Kunlik hisobot"), true);
   assert.equal(sent.at(-1).doc, "h.xlsx");
+});
+
+test("185: ulangan guruhda «💵 Naqd pul» mavzusi bo'lmasa — o'zi yaratiladi (bir marta), yo'riqnoma bilan", async () => {
+  const { g, kv, sent } = setup();
+  kv.set("uvix:tgGroup", JSON.stringify({ chatId: "-100500", title: "UVIX Ish", enabled: true, topics: { pul: 5, orders: 6 } }));
+  assert.equal(g.isCashThread("-100500", 5), false);
+  assert.equal(await g.ensureCashTopic(), true);
+  const th = thread(kv, "naqd");
+  assert.ok(th && g.isCashThread("-100500", th));
+  assert.match(sent.at(-1).text, /Naqd pul[\s\S]*\+250 000 Jahongir/);
+  assert.equal(sent.at(-1).message_thread_id, th);
+  assert.equal(await g.ensureCashTopic(), false, "qayta yaratilmaydi");
+  assert.equal(g.state().cash, true);
 });

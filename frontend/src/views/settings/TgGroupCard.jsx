@@ -52,6 +52,12 @@ export function TgGroupCard() {
             </span>
           </div>
         ))}
+        {g.connected && (
+          <div data-topic="naqd" data-ready={g.cash ? "1" : "0"} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ minWidth: 130, fontSize: 13 }}>💵 Naqd pul</span>
+            <span style={{ fontSize: 12, color: THEME.muted }}>{g.cash ? "naqd kirim/chiqim shu mavzuda yoziladi (rahbar, katta menejer): «+250 000 Jahongir», «-45 000 taksi», /menu" : "mavzu bir daqiqada o'zi yaratiladi"}</span>
+          </div>
+        )}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
         <Moon size={14} /><span style={{ fontSize: 13 }}>Jim vaqt</span>

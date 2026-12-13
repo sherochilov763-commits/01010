@@ -221,8 +221,15 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
   const sess = (chatId) => { const s = sessions.get(chatId); if (s && Date.now() - s.at > SESSION_TTL) { sessions.delete(chatId); return null; } return s || null; };
   const setSess = (chatId, s) => sessions.set(chatId, { ...s, at: Date.now() });
   const btn = (text, data) => ({ text, callback_data: data });
+  // 185: guruhdagi «💵 Naqd pul» mavzusi — kalit «g:<guruh>:<mavzu>:<xodim>» (har xodimning o'z suhbati), javob shu mavzuga
+  const dest = (key) => {
+    const k = String(key);
+    if (!k.startsWith("g:")) return { chat_id: k };
+    const [, chat, thread] = k.split(":");
+    return { chat_id: chat, ...(thread && thread !== "0" ? { message_thread_id: Number(thread) } : {}) };
+  };
   async function say(chatId, text, rows) {
-    try { await bot.api("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...(rows ? { reply_markup: { inline_keyboard: rows } } : {}) }); } catch (e) { console.error("Kassa boti:", e.message); }
+    try { await bot.api("sendMessage", { ...dest(chatId), text, parse_mode: "HTML", disable_web_page_preview: true, ...(rows ? { reply_markup: { inline_keyboard: rows } } : {}) }); } catch (e) { console.error("Kassa boti:", e.message); }
   }
   const lineRows = (emp, prefix = "cb:l") => [linesOf(emp).map((l) => btn(`💵 ${NAME[l]} naqd`, `${prefix}:${l}`)), [btn("Bekor", "cb:no")]];
 
@@ -260,12 +267,13 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     return guessCategory(`${t.name} ${t.subcategory}`, cats);
   }
   async function sendMenu(chatId, text) {
-    try { await bot.api("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", reply_markup: MENU_KB }); } catch (e) { console.error("Kassa boti:", e.message); }
+    try { await bot.api("sendMessage", { ...dest(chatId), text, parse_mode: "HTML", reply_markup: MENU_KB }); } catch (e) { console.error("Kassa boti:", e.message); }
   }
   async function ensureMenu(chatId, emp) {
     const st = state();
-    if (st.menu?.[emp.id]) return;
-    st.menu = { ...(st.menu || {}), [emp.id]: now().toISOString() };
+    const mk = String(chatId).startsWith("g:") ? String(chatId).split(":").slice(0, 3).join(":") : emp.id;
+    if (st.menu?.[mk]) return;
+    st.menu = { ...(st.menu || {}), [mk]: now().toISOString() };
     write(KEY_STATE, st);
     await sendMenu(chatId, `Pastdagi tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b> — naqd pulni 1–2 bosishda yozing.`);
   }
@@ -648,7 +656,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
   }
 
   async function handle(m) {
-    const chatId = String(m.chatId || "");
+    const chatId = m.group ? `g:${m.chatId}:${m.threadId || 0}:${m.empId || "x"}` : String(m.chatId || "");
     const isCb = !!m.callback;
     const data = isCb ? String(m.callback.data || "") : "";
     if (isCb && !/^(cb|cnt):/.test(data)) return false;
@@ -662,9 +670,10 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (isCb) {
       bot.api("answerCallbackQuery", { callback_query_id: m.callback.id }).catch(() => {});
       const msg = m.callback.message;
-      if (msg?.message_id) bot.api("editMessageReplyMarkup", { chat_id: chatId, message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      if (msg?.message_id && (!m.group || canCash(emp))) bot.api("editMessageReplyMarkup", { ...dest(chatId), message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     }
     if (!canCash(emp)) {
+      if (m.group) return true; // guruhda — begona yozuvga javob bermaymiz (guruhni to'ldirmaslik uchun)
       if (isCmd || entry || isCb || menu) {
         const ROLE = { manager: "menejer", operator: "operator", designer: "dizayner", printer: "pechatchi", installer: "montajchi" };
         const all = m.empId ? (readEmployees() || []).find((e) => e.id === m.empId) : null;
@@ -719,6 +728,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     return true;
   }
   bot?.onMessage?.((m) => handle(m), true);
+  bot?.onGroupMessage?.((m) => handle(m));
 
   // ---- kechki eslatma ----
   async function eveningTick() {

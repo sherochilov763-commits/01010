@@ -13,6 +13,11 @@ const TOPICS = [
   { key: "sys", icon: "⚙", name: "Tizim", cats: ["system", "backup"] },
 ];
 const MODES = ["instant", "hourly", "3x", "2x", "off"];
+// 185: «💵 Naqd pul» — bildirishnoma emas: rahbar / katta menejer shu mavzuda naqd kirim-chiqim yozadi (cash-bot.js)
+const CASH_TOPIC = { key: "naqd", icon: "💵", name: "Naqd pul" };
+const CASH_INTRO = "💵 <b>Naqd pul</b> — naqd kirim va chiqim shu yerda yoziladi (rahbar va katta menejer):\n"
+  + "• <b>+250 000 Jahongir</b> yoki <b>+250 000 UV-…</b> — buyurtmaga to'lov\n• <b>-45 000 taksi</b> — rasxod\n• <b>+300 000</b> — boshqa kirim\n"
+  + "• /menu — tugmalar: ➖ Rasxod · ➕ Prixod · 💵 Kassa\nYozuv darhol saqlanadi, ostida «↩ Bekor».";
 const DEFAULT_MODES = { pul: "hourly", orders: "instant", tasks: "instant", att: "2x", reports: "instant", sys: "instant" };
 const SLOTS = { "3x": ["09:00", "14:00", "19:00"], "2x": ["09:00", "18:00"] };
 const CAT_TAG = { payments: "tolov", expenses: "rasxod", debts: "qarz", orders: "buyurtma", paint: "boyoq", attendanceDaily: "davomat", attendanceAbsent: "davomat", attendanceReports: "davomat", dailyReport: "hisobot", monthlyReport: "hisobot", system: "tizim", backup: "tizim", tasks: "vazifa" };
@@ -152,9 +157,25 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     if (ok) { const sent = new Set(list.map((x) => `${x.at}|${x.text}`)); const q2 = queue(); q2[topicKey] = (q2[topicKey] || []).filter((x) => !sent.has(`${x.at}|${x.text}`)); saveQueue(q2); }
     return ok ? list.length : 0;
   }
+  // Ulangan guruhda «Naqd pul» mavzusi bo'lmasa — o'zi yaratadi (soatiga bir urinish)
+  let cashTry = 0;
+  async function ensureCashTopic() {
+    const g = cfg();
+    if (!active() || g.topics?.[CASH_TOPIC.key] || Date.now() - cashTry < 3600000) return false;
+    cashTry = Date.now();
+    try {
+      const r = await staffBot.api("createForumTopic", { chat_id: g.chatId, name: `${CASH_TOPIC.icon} ${CASH_TOPIC.name}` });
+      saveCfg({ topics: { ...(cfg().topics || {}), [CASH_TOPIC.key]: r.message_thread_id } });
+      await sendTo(CASH_TOPIC.key, CASH_INTRO);
+      return true;
+    } catch (e) { console.error("«Naqd pul» mavzusini yaratib bo'lmadi:", e.message); return false; }
+  }
+  const isCashThread = (chatId, thread) => { const g = cfg(); return active() && String(g.chatId) === String(chatId) && !!thread && Number(g.topics?.[CASH_TOPIC.key]) === Number(thread); };
+
   let lastTick = "";
   async function tick() {
     if (!active()) return;
+    ensureCashTopic().catch(() => {});
     const { date, hm } = now();
     const key = `${date} ${hm}`;
     if (key === lastTick) return;
@@ -189,7 +210,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     if (!msg.chat.is_forum) return reply("Avval guruhda <b>Mavzular</b>ni yoqing: Guruh sozlamalari → Topics. Keyin /ulash ni qayta yozing.");
     const topics = { ...(cfg().chatId === chatId ? cfg().topics || {} : {}) };
     try {
-      for (const t of TOPICS) {
+      for (const t of [...TOPICS, CASH_TOPIC]) {
         if (topics[t.key]) continue;
         const r = await staffBot.api("createForumTopic", { chat_id: chatId, name: `${t.icon} ${t.name}` });
         topics[t.key] = r.message_thread_id;
@@ -199,6 +220,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     }
     saveCfg({ chatId, title: msg.chat.title || "", topics, enabled: true, problem: "", linkedAt: new Date().toISOString(), linkedBy: emp.name });
     for (const t of TOPICS) await sendTo(t.key, `${t.icon} <b>${t.name}</b> — UVIX xabarlari shu yerga keladi.`);
+    await sendTo(CASH_TOPIC.key, CASH_INTRO);
     return reply(`✅ <b>${escHtml(msg.chat.title || "Guruh")}</b> UVIX'ga ulandi — ${TOPICS.length} ta mavzu. Tartibni UVIX'da sozlang: Sozlamalar → Integratsiyalar → Telegram guruh.`);
   }
   staffBot.onGroup?.(onGroup);
@@ -211,6 +233,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
       quietFrom: g.quietFrom, quietTo: g.quietTo,
       topics: TOPICS.map((t) => ({ key: t.key, icon: t.icon, name: t.name, mode: g.modes[t.key], thread: g.topics?.[t.key] || null, queued: (q[t.key] || []).length })),
       modes: MODES,
+      cash: !!g.topics?.[CASH_TOPIC.key],
     };
   };
   function register(app, { requireAuth, requireAdmin }) {
@@ -233,7 +256,8 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     });
   }
 
-  return { takes, post, postDoc, tick, flush, register, state, onGroup, cfg };
+  staffBot.onGroupCash?.(isCashThread);
+  return { takes, post, postDoc, tick, flush, register, state, onGroup, cfg, ensureCashTopic, isCashThread };
 }
 
-module.exports = { createTgGroup, TOPICS, DEFAULT_MODES, maxAmount, tagsFor, tagify, digestText, inQuiet, topicOfCat };
+module.exports = { createTgGroup, CASH_TOPIC, TOPICS, DEFAULT_MODES, maxAmount, tagsFor, tagify, digestText, inQuiet, topicOfCat };

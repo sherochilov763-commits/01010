@@ -52,12 +52,22 @@ module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmplo
   let groupHandler = null; // jonli lokatsiya (geo.js) — ish vaqtidagi kuzatuv
   // Xabar/tugma ishlovchilari (ketma-ket; birinchi «true» qaytargani oladi): smeta tasdig'i (quotes.js), ovozli ish jurnali (voice-log.js)
   const msgHandlers = [];
+  // 185: guruhdagi «💵 Naqd pul» mavzusi — kassa yozuvlari (kim yozgani — shaxsiy ulanishi orqali, from.id)
+  let groupCash = null; // (chatId, threadId) => true — shu mavzu kassa uchunmi
+  const groupMsgHandlers = [];
+  const runGroupHandlers = async (m) => { for (const h of groupMsgHandlers) { try { if (await h(m)) return true; } catch (e) { console.error("Guruh kassa:", e.message); } } return false; };
   const runHandlers = async (m) => { for (const h of msgHandlers) { try { if (await h(m)) return true; } catch (e) { console.error("Bot ishlovchisi:", e.message); } } return false; };
   const empOfChat = (chatId) => { const all = links(); return Object.keys(all).find((k) => all[k].chatId === String(chatId)) || null; };
   async function handleUpdate(u) {
     if (u.callback_query) {
       const cq = u.callback_query;
       const chatId = String(cq.message?.chat?.id || cq.from?.id || "");
+      const ct = cq.message?.chat?.type;
+      if ((ct === "group" || ct === "supergroup") && groupCash?.(chatId, cq.message?.message_thread_id)) {
+        if (await runGroupHandlers({ empId: empOfChat(String(cq.from?.id || "")), chatId, threadId: cq.message.message_thread_id, callback: cq, group: true })) return;
+        await api("answerCallbackQuery", { callback_query_id: cq.id }).catch(() => {});
+        return;
+      }
       if (chatId && (await runHandlers({ empId: empOfChat(chatId), chatId, callback: cq }))) return;
       await api("answerCallbackQuery", { callback_query_id: cq.id }).catch(() => {});
       return;
@@ -65,6 +75,11 @@ module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmplo
     const msg = u.message || u.edited_message;
     // 172: guruh («UVIX Ish» mavzuli guruh) — faqat buyruqlar (/ulash, /uzish); kim yozgani — shaxsiy chati orqali
     if (msg?.chat?.id && (msg.chat.type === "group" || msg.chat.type === "supergroup")) {
+      const isCmd = /^\/(ulash|uzish|holat)\b/.test(String(msg.text || ""));
+      if (u.message && !isCmd && groupCash?.(String(msg.chat.id), msg.message_thread_id)) {
+        await runGroupHandlers({ empId: empOfChat(String(msg.from?.id || "")), chatId: String(msg.chat.id), threadId: msg.message_thread_id, message: msg, group: true });
+        return;
+      }
       if (u.message && groupHandler) { try { await groupHandler({ msg, empId: empOfChat(String(msg.from?.id || "")) }); } catch (e) { console.error("Guruh ishlovchisi:", e.message); } }
       return;
     }
@@ -249,7 +264,8 @@ Bu siz bo'lmasangiz — darhol administratorga xabar bering.` }).catch(() => {})
     if (!r.ok) throw new Error(`Telegram fayl ${r.status}`);
     return Buffer.from(await r.arrayBuffer());
   }
-  return { onLocation: (fn) => { locHandler = fn; }, onGroup: (fn) => { groupHandler = fn; }, sendDocumentToChat, empOfChat, onMessage: (fn, first = false) => { if (first) msgHandlers.unshift(fn); else msgHandlers.push(fn); }, api: (method, body) => api(method, body), downloadFile, sendToEmployee, sendDocumentToEmployee, isLinked: (empId) => !!links()[empId], health: () => (token() ? health : { ok: null, problem: "", at: 0 }), stop: () => { stopped = true; } };
+  return { onLocation: (fn) => { locHandler = fn; }, onGroup: (fn) => { groupHandler = fn; }, sendDocumentToChat, empOfChat, onMessage: (fn, first = false) => { if (first) msgHandlers.unshift(fn); else msgHandlers.push(fn); },
+    onGroupMessage: (fn) => { groupMsgHandlers.push(fn); }, onGroupCash: (fn) => { groupCash = fn; }, api: (method, body) => api(method, body), downloadFile, sendToEmployee, sendDocumentToEmployee, isLinked: (empId) => !!links()[empId], health: () => (token() ? health : { ok: null, problem: "", at: 0 }), stop: () => { stopped = true; } };
 };
 
 // Birinchi kirishda «Telegram'ni ulang» oynasi ko'rsatilsinmi.

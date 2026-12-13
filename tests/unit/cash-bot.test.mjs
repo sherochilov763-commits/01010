@@ -298,3 +298,31 @@ test("kalit so'zlar: rahbar kategoriyaga so'z beradi, bot erkin yozuvda topadi; 
   const kw = await t.call("GET /api/kassa/keywords");
   assert.ok(Object.values(kw.data.keywords).flat().includes("choyxona"));
 });
+
+test("185: guruhdagi «💵 Naqd pul» mavzusi — rahbar yozadi, javob shu mavzuga; begonaga jim; har xodimning o'z tugmalari", async () => {
+  const t = setup({ orders: [ORDER] });
+  const g = (empId, text) => t.cash.handle({ group: true, chatId: "-100500", threadId: 77, empId, message: { text } });
+  await g("adm", "-45 000 taksi");
+  const r = t.last();
+  assert.deepEqual([r.chat_id, r.message_thread_id], ["-100500", 77], "javob guruhning shu mavzusiga");
+  assert.match(r.text, /Yozildi: <b>−45 000/);
+  assert.equal(t.read("uvix:transactions").length, 1);
+  const n = t.msgs.length;
+  assert.equal(await g("op", "-10 000 taksi"), true);
+  assert.equal(await g(null, "+100 000"), true);
+  assert.equal(t.msgs.length, n, "operator va ulanmagan odamga guruhda javob yo'q");
+  assert.equal(t.read("uvix:transactions").length, 1);
+  // operator rahbarning «↩ Bekor» tugmasini bossa — hech narsa bo'lmaydi
+  const undo = t.btns(r).find((b) => b.text === "↩ Bekor").callback_data;
+  await t.cash.handle({ group: true, chatId: "-100500", threadId: 77, empId: "op", callback: { id: "q", data: undo, message: { message_id: 5 } } });
+  assert.ok(!t.read("uvix:transactions")[0].deletedAt);
+  await t.cash.handle({ group: true, chatId: "-100500", threadId: 77, empId: "adm", callback: { id: "q", data: undo, message: { message_id: 5 } } });
+  assert.ok(t.read("uvix:transactions")[0].deletedAt, "o'zi bosganda bekor bo'ldi");
+  assert.equal(t.last().message_thread_id, 77);
+  // prixod: qarzdorlar → To'liq (sessiya shu xodimniki)
+  await g("adm", "➕ Prixod");
+  await t.cash.handle({ group: true, chatId: "-100500", threadId: 77, empId: "adm", callback: { id: "q", data: "cb:pd:0", message: { message_id: 6 } } });
+  await t.cash.handle({ group: true, chatId: "-100500", threadId: 77, empId: "adm", callback: { id: "q", data: "cb:pf", message: { message_id: 7 } } });
+  assert.equal(t.read("uvix:orders")[0].payments.length, 2);
+  assert.match(t.last().text, /qarz yopildi/);
+});
