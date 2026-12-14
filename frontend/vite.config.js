@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
+      // 188: /tg/* — Telegram mini-ilova alohida sahifa (CRM bundle'siz)
+      input: { main: "index.html", tg: "tg.html" },
       output: {
         // Kutubxonalar alohida bo'laklarda: ilova kodi yangilanganda brauzer ularni qayta yuklamaydi
         manualChunks(id) {

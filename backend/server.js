@@ -1559,7 +1559,9 @@ app.use(express.static(FRONTEND_DIST, {
 app.get("*", (req, res, next) => {
   if (req.path.startsWith("/api/")) return next();
   res.setHeader("Cache-Control", "no-cache");
-  res.sendFile(path.join(FRONTEND_DIST, "index.html"), (err) => {
+  // 188: Telegram mini-ilova — alohida yengil sahifa (CRM bundle'siz)
+  const page = req.path.startsWith("/tg/") ? "tg.html" : "index.html";
+  res.sendFile(path.join(FRONTEND_DIST, page), (err) => {
     if (err) res.status(404).send("Frontend build topilmadi. Avval `npm run build` qiling.");
   });
 });

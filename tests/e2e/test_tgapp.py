@@ -75,6 +75,7 @@ async def main():
         ctx = await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, timezone_id="Asia/Tashkent")
         await ctx.route("https://telegram.org/**", lambda route: route.abort())
         pg = await ctx.new_page(); pg.on("pageerror", lambda x: errs.append(str(x)))
+        reqs = []; pg.on("request", lambda r: reqs.append(r.url))
         # initData'siz — darvoza
         resp = await pg.goto(B + "/tg/kalendar")
         hdr = resp.headers
@@ -84,6 +85,7 @@ async def main():
         await pg.goto(B + "/tg/kalendar#tgWebAppData=" + urllib.parse.quote(good) + "&tgWebAppVersion=8.0&tgWebAppPlatform=ios")
         await pg.reload()  # faqat hash o'zgardi — sahifa qayta yuklanmaydi
         await pg.wait_for_selector("[data-testid=tk-now]", timeout=8000)
+        ok("yengil sahifa: CRM bundle (main-*.js) yuklanmaydi", not any("/assets/main-" in u for u in reqs), [u for u in reqs if "/assets/" in u])
         ok("kalendar ochildi: hero (hozir kassada)", await pg.locator("[data-testid=tk-now]").count() == 1)
         ok("kalendar: bugungi katak bor", await pg.locator(f"[data-day='{TODAY}']").count() == 1)
         await pg.wait_for_timeout(400)

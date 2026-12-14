@@ -24,11 +24,8 @@ window.addEventListener("vite:preloadError", (event) => {
   const t = setInterval(() => { if (!hasUnsaved()) { clearInterval(t); reload(); } }, 500);
 });
 
-// 188: Telegram mini-ilova (/tg/kalendar) — alohida, yengil sahifa (asosiy ilovani yuklamaydi)
-const TgKalendar = React.lazy(() => import("./tg/TgKalendar.jsx"));
-const isTg = window.location.pathname.startsWith("/tg/");
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    {isTg ? <React.Suspense fallback={null}><TgKalendar /></React.Suspense> : <App />}
+    <App />
   </React.StrictMode>
 );

@@ -17,11 +17,11 @@ const tg = () => (typeof window !== "undefined" ? window.Telegram?.WebApp : null
 function loadTgScript() {
   return new Promise((resolve) => {
     if (tg()) return resolve(tg());
-    const s = document.createElement("script");
-    s.src = "https://telegram.org/js/telegram-web-app.js";
-    s.onload = () => resolve(tg());
-    s.onerror = () => resolve(null);
-    document.head.appendChild(s);
+    // tg.html skriptni o'zi (async) yuklaydi — borini kutamiz, bo'lmasa qo'shamiz
+    let s = document.querySelector('script[src*="telegram-web-app.js"]');
+    if (!s) { s = document.createElement("script"); s.src = "https://telegram.org/js/telegram-web-app.js"; document.head.appendChild(s); }
+    s.addEventListener("load", () => resolve(tg()));
+    s.addEventListener("error", () => resolve(null));
     setTimeout(() => resolve(tg()), 2500);
   });
 }
@@ -334,10 +334,11 @@ export default function TgKalendar() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const w = await loadTgScript();
-      try { w?.ready(); w?.expand(); } catch { /* */ }
-      setLight((w?.colorScheme || "dark") === "light");
-      const init = w?.initData || initDataFromHash();
+      // initData URL fragmentida darhol bor — Telegram skriptini kutmasdan kiramiz (telegram.org sekin bo'lsa ham)
+      const ui = (w) => { try { w?.ready(); w?.expand(); } catch { /* */ } if (alive && w) setLight((w.colorScheme || "dark") === "light"); };
+      let init = tg()?.initData || initDataFromHash();
+      if (init) loadTgScript().then(ui);
+      else { const w = await loadTgScript(); ui(w); init = w?.initData; }
       if (!init) { if (alive) setSt({ phase: "out", msg: "Bu sahifa Telegram'da, UVIX boti orqali ochiladi: botda /kalendar yoki «📅 Kalendar» tugmasi." }); return; }
       try {
         const a = await call("/tg-webapp/auth", { method: "POST", body: { initData: init } });
