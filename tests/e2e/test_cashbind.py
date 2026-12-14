@@ -108,12 +108,19 @@ async def split_part():
     async with async_playwright() as p:
         b = await p.chromium.launch()
         d = await (await b.new_context(viewport={"width": 1440, "height": 950}, timezone_id="Asia/Tashkent")).new_page(); d.on("pageerror", lambda e: errs.append(str(e)))
+        await d.route("**/api/telegram-user/folders", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"connected": True, "folders": [{"id": 0, "kind": "all", "title": "Barchasi", "chatIds": ["779901", "779902"]}, {"id": 5, "kind": "filter", "title": "Dekabr", "emoticon": "", "chatIds": ["779902", "779901"]}]})))
         await dlogin(d, "Administrator", "0000")
         await d.evaluate("localStorage.setItem('uvix:pulTab','in'); localStorage.setItem('uvix:pulInSub','an')")
         await nav(d, "Pul"); await d.wait_for_timeout(1500)
         await d.locator("[data-an-row='i:e2e-inc3'] [data-testid=an-row-bind]").click(); await d.wait_for_timeout(300)
         await d.locator("[data-testid=an-bind-menu] [data-bind-opt=split]").click(); await d.wait_for_timeout(1800)
         m = d.locator("[data-testid=bind-chat]")
+        # 195: Telegram papkasi («Dekabr» mijozlari) — chatlar ro'yxatida chip
+        ok("📁 «Dekabr» papkasi chip sifatida", await m.locator("[data-folder='5']").count() == 1 and "Dekabr · 2" in await m.locator("[data-folder='5']").inner_text())
+        await m.locator("[data-folder='5']").click(); await d.wait_for_timeout(400)
+        ids = [await x.get_attribute("data-chat") for x in await m.locator("[data-testid=bind-chats] [data-chat]").all()]
+        ok("papka tanlansa — faqat uning chatlari (Behruz, Nodira)", ids == ["779902", "779901"], ids)
+        await d.screenshot(path=OUT + "bind_folder.png")
         ok("taqsimlash — chat oynasining ichida (➗ rejim yoqilgan)", await m.locator("[data-testid=bind-mode] [data-mode=split][aria-pressed=true]").count() == 1 and await m.locator("[data-testid=split-panel]").count() == 1)
         ok("eski naqd tanlangan (3 000 000)", "3 000 000" in await m.locator("[data-testid=split-panel]").inner_text())
         # 1) chatsiz — qarzdor buyurtma

@@ -10,7 +10,7 @@ import { buildCustomers, custKey } from "../../lib/customers.js";
 import { orderDebt } from "../../lib/finance.js";
 import { lineOfOrder } from "../../lib/lines.js";
 import { fmt, localDateStr, uid } from "../../lib/format.js";
-import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, fetchTgMedia, linkCashIncome, searchChatMessages, splitCashIncome, unlinkCashIncome } from "../../storage.js";
+import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, fetchTelegramFolders, fetchTgMedia, linkCashIncome, searchChatMessages, splitCashIncome, unlinkCashIncome } from "../../storage.js";
 import Avatar from "../../components/Avatar.jsx";
 import { Lightbox } from "../crm/ChatConversation.jsx";
 import { recentCats } from "./QuickExpense.jsx";
@@ -44,7 +44,9 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   const daysWith = useMemo(() => [...new Set(itemsIn.filter((x) => !done.has(x.id)).map(dayOf))].sort(), [itemsIn, done]);
   const [chats, setChats] = useState([]);
   const [cands, setCands] = useState(null);
-  const [filter, setFilter] = useState("day");
+  // 195: Telegram papkalari (masalan «Dekabr» mijozlari) — oxirgi tanlangan papka eslab qolinadi
+  const [filter, setFilter] = useState(() => { try { const f = localStorage.getItem("uvix:bindFolder"); return f ? `f:${f}` : "day"; } catch { return "day"; } });
+  const [folders, setFolders] = useState([]);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState([]);
   const [sel, setSel] = useState(null);
@@ -67,6 +69,10 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   const convRef = useRef(null);
 
   useEffect(() => { fetchTelegramChats().then(setChats).catch(() => setChats([])); }, []);
+  useEffect(() => { fetchTelegramFolders().then((f) => setFolders((f || []).filter((x) => x.kind !== "all" && (x.chatIds || []).length))).catch(() => {}).finally(() => setFoldersLoaded(true)); }, []);
+  const [foldersLoaded, setFoldersLoaded] = useState(false);
+  useEffect(() => { if (foldersLoaded && filter.startsWith("f:") && !folders.some((x) => `f:${x.id}` === filter)) setFilter("day"); }, [foldersLoaded, folders]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickFilter = (k) => { setFilter(k); setQ(""); try { if (k.startsWith("f:")) localStorage.setItem("uvix:bindFolder", k.slice(2)); else localStorage.removeItem("uvix:bindFolder"); } catch { /* */ } };
   const leadByChat = useMemo(() => { const m = new Map(); (leads || []).forEach((l) => { if (l.telegramChatId && !m.has(String(l.telegramChatId))) m.set(String(l.telegramChatId), l); }); return m; }, [leads]);
   const customers = useMemo(() => buildCustomers(orders || [], leads || [], customerProfiles || []), [orders, leads, customerProfiles]);
   const chatInfo = (chatId) => {
@@ -174,10 +180,16 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
       const byMsg = hits.filter((h) => !byName.some((x) => x.chatId === String(h.chatId))).map((h) => ({ chatId: String(h.chatId), sub: `💬 ${h.text}`, date: h.date }));
       return [...byName, ...byMsg];
     }
+    if (filter.startsWith("f:")) {
+      const f = folders.find((x) => String(x.id) === filter.slice(2));
+      const byId = new Map(chats.map((c) => [String(c.chatId), c]));
+      const cmap = new Map((cands || []).map((c) => [String(c.chatId), c]));
+      return (f?.chatIds || []).map(String).map((id) => { const c = byId.get(id) || {}, k = cmap.get(id); return { chatId: id, sub: c.lastText || "", date: c.lastDate, amountHit: k?.amountHit, role: k?.role }; });
+    }
     if (filter === "all") return [...chats].sort((a, b) => String(b.lastDate || "").localeCompare(String(a.lastDate || ""))).slice(0, 100).map((c) => ({ chatId: String(c.chatId), sub: c.lastText || "", date: c.lastDate }));
     const l = (cands || []).filter((c) => (filter === "amount" ? c.amountHit : filter === "photo" ? c.photo : true));
     return l.map((c) => { const h = c.hits[c.hits.length - 1] || c.last || {}; return { chatId: String(c.chatId), sub: `${h.out ? "Siz: " : ""}${h.text || ""}`, date: h.date, amountHit: c.amountHit, role: c.role }; });
-  }, [q, hits, filter, cands, chats, leadByChat]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, hits, filter, cands, chats, leadByChat, folders]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lastCat = sel ? (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })() : "";
   const recent = recentCats(transactions, 4);
@@ -390,10 +402,11 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
                 style={{ width: "100%", boxSizing: "border-box", border: 0, outline: "none", borderRadius: 20, padding: "8px 12px 8px 30px", background: C.bg, color: C.text, fontSize: 12.5, fontFamily: "inherit" }} />
             </div>
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap", padding: "4px 10px 7px" }}>
-              {FILTERS.map(([k, l]) => <button key={k} type="button" data-f={k} onClick={() => { setFilter(k); setQ(""); }} style={{ border: 0, borderRadius: 999, padding: "3px 8px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", background: filter === k && !q ? C.selected : C.hover, color: filter === k && !q ? C.link : C.muted }}>{l}</button>)}
+              {FILTERS.map(([k, l]) => <button key={k} type="button" data-f={k} onClick={() => pickFilter(k)} style={{ border: 0, borderRadius: 999, padding: "3px 8px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", background: filter === k && !q ? C.selected : C.hover, color: filter === k && !q ? C.link : C.muted }}>{l}</button>)}
+              {folders.map((f) => { const k = `f:${f.id}`, on = filter === k && !q; return <button key={k} type="button" data-folder={f.id} onClick={() => pickFilter(k)} title={`Telegram papkasi · ${f.chatIds.length} ta chat`} style={{ border: 0, borderRadius: 999, padding: "3px 8px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", background: on ? C.selected : C.hover, color: on ? C.link : C.muted }}>📁 {f.emoticon ? `${f.emoticon} ` : ""}{f.title} · {f.chatIds.length}</button>; })}
             </div>
             <div className="uvix-scroll" style={{ flex: 1, overflowY: "auto" }} data-testid="bind-chats">
-              {cands === null && !q && filter !== "all" && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Qidirilmoqda…</div>}
+              {cands === null && !q && filter !== "all" && !filter.startsWith("f:") && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Qidirilmoqda…</div>}
               {cands && !list.length && <div style={{ padding: 13, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Bu kunda hech kim yozmagan. Qidiring yoki «Hammasi».</div>}
               {!isIn && !q.trim() && (
                 <button type="button" data-testid="bind-nochat" aria-pressed={!sel} onClick={() => setSel(null)}
