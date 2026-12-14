@@ -116,8 +116,8 @@ async def split_part():
         await d.locator("[data-testid=an-bind-menu] [data-bind-opt=split]").click(); await d.wait_for_timeout(1800)
         m = d.locator("[data-testid=bind-chat]")
         # 195: Telegram papkasi («Dekabr» mijozlari) — chatlar ro'yxatida chip
-        ok("📁 «Dekabr» papkasi chip sifatida", await m.locator("[data-folder='5']").count() == 1 and "Dekabr · 2" in await m.locator("[data-folder='5']").inner_text())
-        await m.locator("[data-folder='5']").click(); await d.wait_for_timeout(400)
+        ok("📁 papkalar ustuni (Telegram'dagidek): Barchasi, Dekabr", await m.locator("[data-testid=bind-folders] [data-folder]").count() == 2 and "Dekabr" in await m.locator("[data-testid=bind-folders] [data-folder='5']").inner_text())
+        await m.locator("[data-testid=bind-folders] [data-folder='5']").click(); await d.wait_for_timeout(400)
         ids = [await x.get_attribute("data-chat") for x in await m.locator("[data-testid=bind-chats] [data-chat]").all()]
         ok("papka tanlansa — faqat uning chatlari (Behruz, Nodira)", ids == ["779902", "779901"], ids)
         await d.screenshot(path=OUT + "bind_folder.png")
