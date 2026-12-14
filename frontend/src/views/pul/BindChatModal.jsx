@@ -153,10 +153,10 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
       setCat(chatCats[0] || (cand?.role === "employee" ? empCat : "") || ls || "");
     }
     if (!t) return;
-    if (isIn && t.src === "cash") setOrderSel((debtOrders[0] && (sel || Math.round(orderDebt(debtOrders[0])) === Math.round(t.amount) || pendingSame(debtOrders[0])) ? debtOrders[0].id : null));
+    if (isIn && t.src === "cash") setOrderSel((debtOrders[0] && (sel || Math.round(orderDebt(debtOrders[0])) === Math.round(t.amount) || pendingSame(debtOrders[0])) ? debtOrders[0].id : sel ? "new" : null));
     else if (isIn) setOrderSel(debtOrders[0]?.id || (cust || sel ? "new" : null));
     else setOrderSel(outOrders.find((o) => o.prodStage !== "delivered")?.id || "common");
-    setNf((f) => ({ ...f, title: "", price: "", line: cust?.orders?.[0] ? lineOfOrder(cust.orders[0]) : "UVIXPRINT" }));
+    setNf((f) => ({ ...f, title: "", price: "", line: t.src === "cash" ? t.line : cust?.orders?.[0] ? lineOfOrder(cust.orders[0]) : "UVIXPRINT" }));
   }, [sel, t?.id, cust?.orders?.length, cand?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // O'rtadagi ro'yxat
@@ -193,7 +193,13 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
     const cur = t;
     try {
       if (cur.src === "cash") { // 191: naqd «Boshqa kirim» → buyurtma to'lovi (server bitta yozuvda)
-        const o = chosen;
+        let o = chosen;
+        if (orderSel === "new") { // 192: yangi mijoz — avval buyurtma (to'lovsiz), keyin shu naqd unga to'lov bo'ladi
+          const c = await convertQuote({ customer: info?.lead?.customer || info?.name || "Mijoz", ...(info?.lead ? { leadId: info.lead.id } : {}), telegramChatId: info?.chatId, telegramUsername: info?.username, phone: info?.phone,
+            subcategory: cur.line, title: nf.title.trim(), items: [{ id: "i1", unit: "lump", title: nf.title.trim(), price: priceN }], payments: [], force: true });
+          o = c.order;
+          onServerChange?.({ lead: c.lead, orders: [o] });
+        }
         const r = await linkCashIncome(cur.cashId, o.id);
         if (r.order) onServerChange?.({ orders: [r.order] });
         if (r.transfers) onTransfers?.(r.transfers);
@@ -403,7 +409,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {debtOrders.slice(0, 4).map((o) => <button key={o.id} type="button" data-pick-order={o.id} aria-pressed={orderSel === o.id} onClick={() => setOrderSel(o.id)} style={radio(orderSel === o.id)}>{orderSel === o.id ? "◉" : "○"} {o.orderNumber} · {o.title || o.materialType || "buyurtma"} · {pendingSame(o) ? "CRM'da yozilgan" : `qarz ${fmt(orderDebt(o))}`}</button>)}
                     <button type="button" data-pick-order="other" aria-pressed={orderSel === "other"} onClick={() => setOrderSel("other")} style={radio(orderSel === "other")}>{orderSel === "other" ? "◉" : "○"} Boshqa…</button>
-                    {t.src !== "cash" && <button type="button" data-pick-order="new" aria-pressed={orderSel === "new"} onClick={() => setOrderSel("new")} style={radio(orderSel === "new", { borderStyle: "dashed" })}>{orderSel === "new" ? "◉" : "○"} ＋ Yangi buyurtma (shu puldan)</button>}
+                    {(t.src !== "cash" || sel) && <button type="button" data-pick-order="new" aria-pressed={orderSel === "new"} onClick={() => setOrderSel("new")} style={radio(orderSel === "new", { borderStyle: "dashed" })}>{orderSel === "new" ? "◉" : "○"} ＋ Yangi buyurtma (shu puldan)</button>}
                   </div>
                   {orderSel === "other" && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
@@ -415,7 +421,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, orders, lea
                     <div data-testid="bind-new" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(110px, 0.8fr) auto", gap: 6, alignItems: "center" }}>
                       <input value={nf.title} onChange={(e) => setNf({ ...nf, title: e.target.value })} placeholder="Nima? masalan: Shisha fartuk 3 m" style={inp} data-testid="bind-new-title" />
                       <input value={nf.price} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setNf({ ...nf, price: x ? fmt(Number(x)) : "" }); }} inputMode="numeric" placeholder="Narx" style={{ ...inp, textAlign: "right", fontWeight: 700 }} data-testid="bind-new-price" />
-                      <span style={{ display: "inline-flex", gap: 4 }}>{[["UVIXPRINT", "UVIX"], ["UVONYX", "ONYX"]].map(([k, l]) => <button key={k} type="button" data-line={k} onClick={() => setNf({ ...nf, line: k })} style={radio(nf.line === k)}>{l}</button>)}</span>
+                      <span style={{ display: "inline-flex", gap: 4 }}>{[["UVIXPRINT", "UVIX"], ["UVONYX", "ONYX"]].filter(([k]) => t.src !== "cash" || k === t.line).map(([k, l]) => <button key={k} type="button" data-line={k} onClick={() => setNf({ ...nf, line: k })} style={radio(nf.line === k)}>{l}</button>)}</span>
                       <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: C.muted }}>Mijoz: <b style={{ color: C.text }}>{info?.lead?.customer || info?.name}</b> · to'langan {fmt(t.amount)} 🔒 ✓ Fakt{priceN && priceN < t.amount ? <span style={{ color: C.red }}> · narx to'langandan kam bo'lmasin</span> : null}</div>
                     </div>
                   )}

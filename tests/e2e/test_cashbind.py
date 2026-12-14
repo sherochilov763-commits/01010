@@ -13,7 +13,16 @@ async def main():
     o2 = {"id": "e2e-cb2", "orderNumber": "UV-261214-902", "customer": "Onyx Mijoz", "subcategory": "UVONYX", "date": TODAY, "agreementUzs": 550000, "payments": [], "createdAt": TODAY + "T05:00:00Z"}
     dbset("uvix:orders", [o, o2] + orders)
     inc = {"id": "e2e-inc1", "kind": "income", "date": TODAY, "to": {"line": "UVIXPRINT", "type": "naqd"}, "amount": 550000, "note": "Boshqa kirim", "via": "bot", "createdBy": "Sherzod", "createdAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
-    dbset("uvix:transfers", [inc] + (kv("uvix:transfers", adm) or []))
+    inc2 = {**inc, "id": "e2e-inc2", "amount": 420000, "note": "Boshqa kirim"}
+    dbset("uvix:transfers", [inc, inc2] + (kv("uvix:transfers", adm) or []))
+    # 192: yangi mijoz — Telegram'da yozishgan, CRM'da buyurtmasi yo'q
+    nowiso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    msgs = kv("uvix:telegramMessages", adm) or {}
+    msgs["779900"] = [{"id": "rz1", "tgId": 1, "text": "420 000 naqd olib keldim", "out": False, "date": nowiso}]
+    dbset("uvix:telegramMessages", msgs)
+    ct = kv("uvix:telegramContacts", adm) or {}
+    ct["779900"] = {"name": "Ramiz Brauf", "username": "ramizbrrauf"}
+    dbset("uvix:telegramContacts", ct)
     errs = []
     async with async_playwright() as p:
         b = await p.chromium.launch()
@@ -48,11 +57,29 @@ async def main():
         ok("«Bekor qilish» → to'lov o'chdi, kirim qaytdi", all(x.get("deletedAt") for x in oo.get("payments") or []) and not tr.get("deletedAt"), (oo.get("payments"), tr))
         # qayta bog'lab, oynani yopamiz — ro'yxatda buyurtma to'lovi
         await m.locator("[data-pay='cash:e2e-inc1']").click(); await d.wait_for_timeout(800)
-        await m.locator("[data-pick-order='e2e-cb1']").click(); await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
+        # «Boshqa…» — buyurtma raqami bilan qidirib bog'lash (chat tanlangan bo'lsa ham)
+        await m.locator("[data-pick-order=other]").click(); await m.locator("[data-testid=bind-other-q]").fill("261214-901"); await d.wait_for_timeout(400)
+        await m.locator("[data-other-order='e2e-cb1']").click(); await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
+        ok("«Boshqa…» qidiruvi orqali bog'landi", (next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc1").get("linked") or {}).get("orderId") == "e2e-cb1")
         await d.keyboard.press("Escape"); await d.wait_for_timeout(800)
         payrows = " ".join(await d.locator("[data-kind=pay]").all_inner_texts())
         ok("ro'yxatda: «UV-261214-901 · Dilnoza Naqd» buyurtma to'lovi, «Boshqa kirim» yo'q", await d.locator("[data-an-row='i:e2e-inc1']").count() == 0 and "UV-261214-901" in payrows)
         await d.screenshot(path=OUT + "cashbind_after.png")
+        # 192: chatda CRM buyurtmasi yo'q → «＋ Yangi buyurtma (shu puldan)»
+        await d.locator("[data-an-row='i:e2e-inc2'] [data-testid=an-row-bind]").click(); await d.wait_for_timeout(2000)
+        m = d.locator("[data-testid=bind-chat]")
+        ok("yangi mijoz chati (summa yozgan) tanlandi", "Ramiz" in await m.inner_text())
+        ok("chatda buyurtma yo'q → «Yangi buyurtma» tanlangan", await m.locator("[data-pick-order=new][aria-pressed=true]").count() == 1)
+        ok("yangi buyurtma — faqat shu kassa (UVIX)", await m.locator("[data-testid=bind-new] [data-line=UVONYX]").count() == 0)
+        await m.locator("[data-testid=bind-new-title]").fill("Banner 2×1")
+        await m.locator("[data-testid=bind-new-price]").fill("600000")
+        await d.screenshot(path=OUT + "cashbind_new.png")
+        await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(2000)
+        no = next((x for x in kv("uvix:orders", adm) if x.get("customer") == "Ramiz Brauf"), None)
+        pay = (no or {}).get("payments") or []
+        ok("yangi buyurtma: Ramiz Brauf, 600 000, naqd to'lov 420 000 (fakt)", no and no.get("agreementUzs") == 600000 and len(pay) == 1 and pay[0]["amount"] == 420000 and pay[0]["paymentType"] == "naqd" and pay[0].get("fact", {}).get("by") == "cash", no)
+        tr2 = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc2")
+        ok("ikkinchi «Boshqa kirim» ham bog'landi", tr2.get("deletedAt") and tr2.get("linked", {}).get("orderId") == (no or {}).get("id"))
         await b.close()
     ok("sahifa xatolarsiz", not errs, errs)
     finish()
