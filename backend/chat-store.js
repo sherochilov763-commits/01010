@@ -65,6 +65,7 @@ function createChatStore({ db, upsertStmt, now = () => Date.now() }) {
     oldCount: db.prepare("SELECT chat_id, COUNT(*) AS n FROM chat_messages WHERE date < ? GROUP BY chat_id"),
     perChat: db.prepare("SELECT chat_id, COUNT(*) AS n FROM chat_messages GROUP BY chat_id"),
     win: db.prepare("SELECT chat_id, data FROM chat_messages WHERE date BETWEEN ? AND ? ORDER BY date LIMIT 5000"),
+    active: db.prepare("SELECT chat_id, MAX(date) AS last, COUNT(*) AS n FROM chat_messages WHERE date BETWEEN ? AND ? GROUP BY chat_id"),
     around: db.prepare("SELECT data FROM chat_messages WHERE chat_id = ? AND date BETWEEN ? AND ? ORDER BY date, id LIMIT ?"),
   };
 
@@ -170,6 +171,8 @@ function createChatStore({ db, upsertStmt, now = () => Date.now() }) {
   }
   /** 178: vaqt oralig'idagi barcha xabarlar (pul kelgan paytda kim yozgan) — [{ chatId, msg }] */
   function windowMsgs(fromIso, toIso) { return q.win.all(isoOf(fromIso), isoOf(toIso)).map((r) => ({ chatId: r.chat_id, msg: parse(r.data) })).filter((x) => x.msg); }
+  /** 197: davrda yozishgan chatlar — { chatId, last, n } */
+  function activeChats(fromIso, toIso) { return q.active.all(isoOf(fromIso), isoOf(toIso)).map((r) => ({ chatId: r.chat_id, last: r.last, n: r.n })); }
   /** 178: bitta chatning shu vaqt atrofidagi xabarlari */
   function around(chatId, fromIso, toIso, limit = 80) { return q.around.all(String(chatId), isoOf(fromIso), isoOf(toIso), limit).map((r) => parse(r.data)).filter(Boolean); }
   /** Fayl bog'langan xabarlar: cb(chatId, msg) */
@@ -255,7 +258,7 @@ function createChatStore({ db, upsertStmt, now = () => Date.now() }) {
     update: S(update), updateByTg: S(updateByTg), summaries: S(summaries), recentOut: S(recentOut), scanDesc: S(scanDesc),
     eachMedia: S(eachMedia), markGone: S(markGone), chatIds: S(chatIds), all: S(all), count: S(count), perChat: S(perChat),
     oldPerChat: S(oldPerChat), pruneBefore: S(pruneBefore), removeChats: S(removeChats), replaceAll, dropBackup, mediaOf,
-    windowMsgs: S(windowMsgs), around: S(around),
+    windowMsgs: S(windowMsgs), around: S(around), activeChats: S(activeChats),
   };
 }
 

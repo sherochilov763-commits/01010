@@ -649,6 +649,8 @@ export const saveQuote = (leadId, body) => apiReq(`/quotes/${encodeURIComponent(
 export const createQuote = (body) => apiReq("/quotes", "POST", body);
 export const convertQuote = (body) => apiReq("/quotes/convert", "POST", body);
 // 191: naqd «Boshqa kirim» → buyurtma to'lovi (va bekor qilish)
+// 197: davrda yozishgan chatlar — [{ chatId, last, n }]
+export const fetchActiveChats = (from, to) => apiReq(`/chat-tools/active?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((d) => d.chats || []);
 export const linkCashIncome = (incomeId, orderId) => apiReq("/kassa/income/link", "POST", { incomeId, orderId });
 export const unlinkCashIncome = (incomeId) => apiReq("/kassa/income/unlink", "POST", { incomeId });
 // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash

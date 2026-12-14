@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
 import { C } from "../crm/chatPalette.js";
 import { FolderRail } from "../crm/TgFolders.jsx";
+import { PeriodPicker, useChatPeriod } from "../crm/ChatPeriod.jsx";
 import { buildCustomers, custKey } from "../../lib/customers.js";
 import { orderDebt } from "../../lib/finance.js";
 import { lineOfOrder } from "../../lib/lines.js";
@@ -76,7 +77,8 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   const folder = fid ? folders.find((x) => x.id === fid && x.kind !== "all") || null : null;
   useEffect(() => { if (folders.length && fid && !folder) pickFolder(0); }, [folders.length]); // eslint-disable-line react-hooks/exhaustive-deps
   function pickFolder(id) { setFid(id); setQ(""); try { if (id) localStorage.setItem("uvix:bindFolder", String(id)); else localStorage.removeItem("uvix:bindFolder"); } catch { /* */ } }
-  const pickFilter = (k) => { setFilter(k); setQ(""); if (fid) pickFolder(0); };
+  const per = useChatPeriod("uvix:bindPeriod"); // 197: davr filtri
+  const pickFilter = (k) => { setFilter(k); setQ(""); if (fid) pickFolder(0); if (per.range) per.setPeriod("all"); };
   const leadByChat = useMemo(() => { const m = new Map(); (leads || []).forEach((l) => { if (l.telegramChatId && !m.has(String(l.telegramChatId))) m.set(String(l.telegramChatId), l); }); return m; }, [leads]);
   const customers = useMemo(() => buildCustomers(orders || [], leads || [], customerProfiles || []), [orders, leads, customerProfiles]);
   const chatInfo = (chatId) => {
@@ -177,7 +179,7 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   }, [sel, t?.id, cust?.orders?.length, cand?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // O'rtadagi ro'yxat
-  const list = useMemo(() => {
+  const list0 = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (s.length >= 2) {
       const byName = chats.filter((c) => { const i = chatInfo(c.chatId); return `${i.name} ${i.username}`.toLowerCase().includes(s); }).slice(0, 30).map((c) => ({ chatId: String(c.chatId), sub: c.lastText || "", date: c.lastDate }));
@@ -193,7 +195,15 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
     if (filter === "all") return [...chats].sort((a, b) => String(b.lastDate || "").localeCompare(String(a.lastDate || ""))).slice(0, 100).map((c) => ({ chatId: String(c.chatId), sub: c.lastText || "", date: c.lastDate }));
     const l = (cands || []).filter((c) => (filter === "amount" ? c.amountHit : filter === "photo" ? c.photo : true));
     return l.map((c) => { const h = c.hits[c.hits.length - 1] || c.last || {}; return { chatId: String(c.chatId), sub: `${h.out ? "Siz: " : ""}${h.text || ""}`, date: h.date, amountHit: c.amountHit, role: c.role }; });
-  }, [q, hits, filter, cands, chats, leadByChat, folder]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, hits, filter, cands, chats, leadByChat, folder]);
+  const list = useMemo(() => {
+    if (!per.range || !per.active) return list0;
+    if (q.trim().length >= 2 || folder) return list0.filter((x) => per.active.has(String(x.chatId)));
+    const byId = new Map(chats.map((c) => [String(c.chatId), c]));
+    const cmap = new Map((cands || []).map((c) => [String(c.chatId), c]));
+    return [...per.active.values()].sort((a, b) => String(b.last).localeCompare(String(a.last))).slice(0, 300)
+      .map((a) => { const id = String(a.chatId), c = byId.get(id) || {}, k = cmap.get(id); return { chatId: id, sub: c.lastText || `${a.n} ta xabar`, date: a.last, amountHit: k?.amountHit, role: k?.role }; });
+  }, [list0, per.range, per.active, q, folder, chats, cands]); // eslint-disable-line react-hooks/exhaustive-deps // eslint-disable-line react-hooks/exhaustive-deps
 
   const lastCat = sel ? (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })() : "";
   const recent = recentCats(transactions, 4);
@@ -406,11 +416,16 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ism, @username, «1 500», «tashladim»" data-testid="bind-q"
                 style={{ width: "100%", boxSizing: "border-box", border: 0, outline: "none", borderRadius: 20, padding: "8px 12px 8px 30px", background: C.bg, color: C.text, fontSize: 12.5, fontFamily: "inherit" }} />
             </div>
+            <div style={{ padding: "2px 10px 2px" }}>
+              <PeriodPicker value={per.period} onChange={per.setPeriod} count={per.active ? per.active.size : null} testid="bind-period"
+                palette={{ text: C.text, muted: C.muted, border: C.border, bg: C.panel, hover: C.hover, blue: C.blue }} />
+            </div>
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap", padding: "4px 10px 7px" }}>
-              {FILTERS.map(([k, l]) => <button key={k} type="button" data-f={k} onClick={() => pickFilter(k)} style={{ border: 0, borderRadius: 999, padding: "3px 8px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", background: filter === k && !q && !folder ? C.selected : C.hover, color: filter === k && !q && !folder ? C.link : C.muted }}>{l}</button>)}
+              {FILTERS.map(([k, l]) => <button key={k} type="button" data-f={k} onClick={() => pickFilter(k)} style={{ border: 0, borderRadius: 999, padding: "3px 8px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", background: filter === k && !q && !folder && !per.range ? C.selected : C.hover, color: filter === k && !q && !folder && !per.range ? C.link : C.muted }}>{l}</button>)}
             </div>
             <div className="uvix-scroll" style={{ flex: 1, overflowY: "auto" }} data-testid="bind-chats">
-              {cands === null && !q && filter !== "all" && !folder && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Qidirilmoqda…</div>}
+              {per.loading && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Davr bo'yicha qidirilmoqda…</div>}
+              {cands === null && !q && filter !== "all" && !folder && !per.range && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Qidirilmoqda…</div>}
               {cands && !list.length && <div style={{ padding: 13, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Bu kunda hech kim yozmagan. Qidiring yoki «Hammasi».</div>}
               {!isIn && !q.trim() && (
                 <button type="button" data-testid="bind-nochat" aria-pressed={!sel} onClick={() => setSel(null)}

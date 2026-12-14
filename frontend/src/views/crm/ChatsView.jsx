@@ -12,6 +12,7 @@ import { useLine } from "../../lib/lines.js";
 import { THEME } from "../../theme.js";
 import { AssigneePicker, CustomerBox, RowMenu, useChatCustomer, useChatTools, waitLabel, waitingMinutes } from "./chatExtras.jsx";
 import { FolderRail, FolderTabs, useTgFolders } from "./TgFolders.jsx";
+import { PeriodPicker, useChatPeriod } from "./ChatPeriod.jsx";
 import { PROD_LABEL, prodColors } from "../../lib/production.js";
 import { initials } from "../../components/ui.jsx";
 import Avatar from "../../components/Avatar.jsx";
@@ -312,17 +313,18 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
   }, [search]);
   const sla = ct.config?.slaMinutes || 0;
   const me = currentUser?.id || ct.me;
+  const per = useChatPeriod("uvix:chatPeriod"); // 197: davr filtri
   const counts = useMemo(() => {
-    const live = chats.filter((c) => !ct.meta[c.chatId]?.archived);
+    const live = chats.filter((c) => !ct.meta[c.chatId]?.archived && per.inPeriod(c.chatId));
     return {
       all: live.length,
       unread: live.filter((c) => c.unread).length,
       waiting: live.filter((c) => waitingMinutes(c, sla, nowMs, ct.meta[c.chatId] || {}) > 0).length,
       mine: live.filter((c) => ct.meta[c.chatId]?.assignee === me).length,
       nocrm: live.filter((c) => !leadForChat(c.chatId)).length,
-      archive: chats.length - live.length,
+      archive: chats.filter((c) => ct.meta[c.chatId]?.archived && per.inPeriod(c.chatId)).length,
     };
-  }, [chats, ct.meta, sla, nowMs, me, leads]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chats, ct.meta, sla, nowMs, me, leads, per.active]); // eslint-disable-line react-hooks/exhaustive-deps
   const filteredChats = useMemo(() => {
     const q = search.trim().toLowerCase();
     const hitMap = new Map(msgHits.map((h) => [String(h.chatId), h]));
@@ -330,6 +332,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
       const meta = ct.meta[c.chatId] || {};
       if (filter === "archive" ? !meta.archived : meta.archived) return false;
       if (!tgf.inFolder(c.chatId)) return false;
+      if (!per.inPeriod(c.chatId)) return false;
       if (chanF !== "all" && (c.channel || "telegram") !== chanF) return false;
       if (filter === "unread" && !c.unread) return false;
       if (filter === "waiting" && !waitingMinutes(c, sla, nowMs, meta)) return false;
@@ -343,7 +346,7 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
     const pinned = list.filter((c) => ct.meta[c.chatId]?.pinned).sort((a, b) => String(ct.meta[a.chatId].pinned).localeCompare(String(ct.meta[b.chatId].pinned)));
     const rest = list.filter((c) => !ct.meta[c.chatId]?.pinned);
     return filter === "archive" ? list : [...pinned.map((c) => ({ ...c, pinned: true })), ...rest];
-  }, [chats, search, leads, msgHits, ct.meta, filter, sla, nowMs, me, tgf.active, tgf.folders, chanF]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chats, search, leads, msgHits, ct.meta, filter, sla, nowMs, me, tgf.active, tgf.folders, chanF, per.active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ochiq suhbatning ichki izohlari
   const noteCount = selectedChatId ? ct.noteCount?.[selectedChatId] || 0 : 0;
@@ -596,6 +599,10 @@ export function ChatsView({ leads, onFetchChats, onSendMessage, onMarkRead, onMo
           <div role="group" aria-label="Kanal" data-testid="chan-filters" className={isMobile ? "uvix-noscrollbar" : undefined}
             style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: isMobile ? "nowrap" : "wrap", overflowX: isMobile ? "auto" : "visible", alignItems: "center" }}>
             <Seg testid="chan-seg" value={chanF} onChange={setChanF} isMobile={isMobile} items={[["all", "Barcha kanal"], ["telegram", "Telegram", "#229ED9"], ["instagram", "Instagram", "linear-gradient(45deg,#F59E0B,#DB2777,#7C3AED)"]]} />
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <PeriodPicker value={per.period} onChange={per.setPeriod} count={per.active ? filteredChats.length : null} testid="chat-period"
+              palette={{ text: C.text, muted: C.muted, border: C.border, bg: C.panel, hover: C.hover, blue: C.blue }} />
           </div>
           <div role="group" aria-label="Filtr" className={isMobile ? "uvix-noscrollbar" : undefined}
             style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: isMobile ? "nowrap" : "wrap", overflowX: isMobile ? "auto" : "visible" }}>

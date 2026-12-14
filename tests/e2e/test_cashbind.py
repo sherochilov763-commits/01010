@@ -121,6 +121,16 @@ async def split_part():
         ids = [await x.get_attribute("data-chat") for x in await m.locator("[data-testid=bind-chats] [data-chat]").all()]
         ok("papka tanlansa — faqat uning chatlari (Behruz, Nodira)", ids == ["779902", "779901"], ids)
         await d.screenshot(path=OUT + "bind_folder.png")
+        # 197: davr filtri — kecha yozishganlar (faqat Nodira)
+        yday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        await m.locator("[data-testid=bind-period-btn]").click()
+        await m.locator("[data-testid=bind-period-from]").fill(yday); await m.locator("[data-testid=bind-period-to]").fill(yday)
+        await m.locator("[data-testid=bind-period-apply]").click(); await d.wait_for_timeout(800)
+        ids = [await x.get_attribute("data-chat") for x in await m.locator("[data-testid=bind-chats] [data-chat]").all()]
+        ok("📅 davr (kecha) + «Dekabr» papkasi — faqat kecha yozishgan Nodira", ids == ["779901"], ids)
+        await d.screenshot(path=OUT + "bind_period.png")
+        await m.locator("[data-testid=bind-period-clear]").click(); await d.wait_for_timeout(500)
+        ok("davr olib tashlandi — papkaning ikkala chati qaytdi", await m.locator("[data-testid=bind-chats] [data-chat]").count() == 2)
         ok("taqsimlash — chat oynasining ichida (➗ rejim yoqilgan)", await m.locator("[data-testid=bind-mode] [data-mode=split][aria-pressed=true]").count() == 1 and await m.locator("[data-testid=split-panel]").count() == 1)
         ok("eski naqd tanlangan (3 000 000)", "3 000 000" in await m.locator("[data-testid=split-panel]").inner_text())
         # 1) chatsiz — qarzdor buyurtma
@@ -158,6 +168,30 @@ async def split_part():
         await m.locator("[data-testid=bind-undo] button").click(); await d.wait_for_timeout(1500)
         tr = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc3")
         ok("↩ Bekor — kirim qaytdi", not tr.get("deletedAt"))
+        await b.close()
+    # 197: Chatlar bo'limida davr filtri + API
+    yday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+    tz = datetime.timezone(datetime.timedelta(hours=5))
+    fr = datetime.datetime.fromisoformat(yday).replace(tzinfo=tz).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    to = (datetime.datetime.fromisoformat(yday).replace(tzinfo=tz) + datetime.timedelta(days=1)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    act = api(f"/api/chat-tools/active?from={fr}&to={to}", token=adm).get("chats") or []
+    ok("API: kecha yozishgan chatlar ichida Nodira bor, Behruz yo'q", any(c["chatId"] == "779901" for c in act) and not any(c["chatId"] == "779902" for c in act), act)
+    ok("API: noto'g'ri davr → 400", api("/api/chat-tools/active?from=x&to=y", token=adm).get("_code") == 400)
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        d = await (await b.new_context(viewport={"width": 1440, "height": 950}, timezone_id="Asia/Tashkent")).new_page(); d.on("pageerror", lambda e: errs.append(str(e)))
+        await dlogin(d, "Administrator", "0000")
+        await nav(d, "Chatlar"); await d.wait_for_timeout(1800)
+        n0 = await d.locator("[data-chat]").count()
+        await d.locator("[data-testid=chat-period-btn]").click()
+        await d.locator("[data-testid=chat-period-from]").fill(yday); await d.locator("[data-testid=chat-period-to]").fill(yday)
+        await d.locator("[data-testid=chat-period-apply]").click(); await d.wait_for_timeout(900)
+        ids = [await x.get_attribute("data-chat") for x in await d.locator("[data-chat]").all()]
+        ok("Chatlar: davr (kecha) — Nodira bor, Behruz yo'q, ro'yxat qisqardi", "779901" in ids and "779902" not in ids and len(ids) < n0, (len(ids), n0))
+        ok("Chatlar: davrda «Arxiv» soni to'g'ri (arxivlanmagan chatlar sanalmaydi)", await d.locator("[data-filter=archive]").count() == 0)
+        await d.screenshot(path=OUT + "chats_period.png")
+        await d.locator("[data-testid=chat-period-clear]").click(); await d.wait_for_timeout(600)
+        ok("Chatlar: davr olib tashlandi", await d.locator("[data-chat]").count() == n0)
         await b.close()
     ok("taqsimlash: sahifa xatolarsiz", not errs, errs)
 

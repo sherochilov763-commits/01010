@@ -236,6 +236,13 @@ module.exports = function registerChatTools(app, { getStmt, upsertStmt, readEmpl
     }
     res.json({ chats });
   });
+  // 197: davr filtri — shu oraliqda kamida bitta xabar bo'lgan chatlar (Chatlar bo'limi va bog'lash oynasi)
+  app.get("/api/chat-tools/active", requireAuth, staffOnly, (req, res) => {
+    if (!chatStore?.activeChats) return res.json({ chats: [] });
+    const f = Date.parse(String(req.query.from || "")), to = Date.parse(String(req.query.to || ""));
+    if (!Number.isFinite(f) || !Number.isFinite(to) || to <= f || to - f > 400 * 86400000) return res.status(400).json({ error: "bad_range", message: "Davr noto'g'ri" });
+    res.json({ chats: chatStore.activeChats(new Date(f).toISOString(), new Date(to).toISOString()).filter((c) => chatOk(req, c.chatId)) });
+  });
   // 178: bitta chat — shu vaqt atrofidagi xabarlar (oldidan 1 kun, keyin 6 soat)
   app.get("/api/chat-tools/around", requireAuth, adminOnly, (req, res) => {
     const chatId = String(req.query.chatId || "");
