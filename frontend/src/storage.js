@@ -648,6 +648,9 @@ export const saveSalesConfig = (cfg) => apiReq("/sales/config", "PUT", cfg).then
 export const saveQuote = (leadId, body) => apiReq(`/quotes/${encodeURIComponent(leadId)}`, "PUT", body);
 export const createQuote = (body) => apiReq("/quotes", "POST", body);
 export const convertQuote = (body) => apiReq("/quotes/convert", "POST", body);
+// 191: naqd «Boshqa kirim» → buyurtma to'lovi (va bekor qilish)
+export const linkCashIncome = (incomeId, orderId) => apiReq("/kassa/income/link", "POST", { incomeId, orderId });
+export const unlinkCashIncome = (incomeId) => apiReq("/kassa/income/unlink", "POST", { incomeId });
 // 142-eskiz: Buyurtmalar ko'rinishi (har xodim o'zi uchun)
 export const fetchOrdersView = () => apiReq("/me/orders-view");
 export const putOrdersView = (prefs) => apiReq("/me/orders-view", "PUT", { prefs });

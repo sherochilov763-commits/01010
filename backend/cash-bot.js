@@ -378,6 +378,66 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     audit(emp.name, `Va'da bekor qilindi: ${p.customer} (${p.orderNumber}) ${fmt(p.amount)} so'm`);
     res.json({ ok: true });
   });
+  // ---- 191: naqd «Boshqa kirim»ni buyurtmaga bog'lash (Pul → Kirimlar → «Bog'lash») ----
+  // Kirim o'chiriladi (deletedAt + linked), o'rniga shu sanada buyurtmaning naqd to'lovi (fakt) — kassa summasi o'zgarmaydi.
+  // Buyurtmada shu summada tasdiqlanmagan naqd to'lov bo'lsa — yangisi yozilmaydi, o'sha tasdiqlanadi.
+  const adminOnly = (req, res) => {
+    if (req.user.role !== "admin") { res.status(403).json({ error: "forbidden", message: "Faqat rahbar" }); return null; }
+    return activeEmps().find((e) => e.id === req.user.id) || { id: req.user.id, name: req.user.name, role: "admin" };
+  };
+  app.post("/api/kassa/income/link", requireAuth, (req, res) => {
+    const emp = adminOnly(req, res); if (!emp) return;
+    const all = list("uvix:transfers");
+    const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && !x.deletedAt);
+    if (!r) return res.status(404).json({ error: "not_found", message: "Kirim topilmadi yoki allaqachon bog'langan" });
+    if (payType(r.to?.type) !== "naqd") return res.status(400).json({ error: "not_cash", message: "Faqat naqd kirim" });
+    const orders = list("uvix:orders");
+    const o = orders.find((x) => x && x.id === String(req.body?.orderId || "") && !x.deletedAt);
+    if (!o) return res.status(404).json({ error: "not_found", message: "Buyurtma topilmadi" });
+    const line = r.to?.line || "UVIXPRINT";
+    if (lineOfOrder(o) !== line) return res.status(400).json({ error: "other_line", message: `${o.orderNumber} — ${NAME[lineOfOrder(o)]} buyurtmasi, kirim esa ${NAME[line]} kassasida` });
+    const amount = Math.round(Number(r.amount) || 0);
+    const at = now().toISOString();
+    const pend = (o.payments || []).find((p) => p && !p.deletedAt && !p.fact && payType(p.paymentType) === "naqd" && Math.round(Number(p.amount)) === amount);
+    let paymentId, confirmed = false;
+    try {
+      if (pend) {
+        const prev = { date: pend.date };
+        pend.fact = { by: "cash", ref: r.id, at, who: emp.name };
+        pend.date = r.date;
+        write("uvix:orders", orders);
+        paymentId = pend.id; confirmed = prev;
+      } else {
+        const x = quotes.payOrderCash(o.id, amount, emp, `Naqd · ${String(r.note || "Boshqa kirim").slice(0, 60)}`, r.date, "link");
+        paymentId = x.payment.id;
+      }
+    } catch (e) { return res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
+    const all2 = list("uvix:transfers");
+    const r2 = all2.find((x) => x && x.id === r.id);
+    r2.deletedAt = at; r2.deletedBy = emp.name; r2.linked = { orderId: o.id, orderNumber: o.orderNumber, customer: o.customer, paymentId, ...(confirmed ? { confirmed: true, prevDate: confirmed.date } : {}), at };
+    write("uvix:transfers", all2);
+    audit(emp.name, `Naqd kirim bog'landi: +${fmt(amount)} so'm (${r.date}, ${NAME[line]}) → ${o.orderNumber} · ${o.customer}${confirmed ? " — CRM'dagi to'lov tasdiqlandi" : ""}`);
+    res.json({ ok: true, paymentId, confirmed: !!confirmed, order: list("uvix:orders").find((x) => x && x.id === o.id), transfers: all2 });
+  });
+  app.post("/api/kassa/income/unlink", requireAuth, (req, res) => {
+    const emp = adminOnly(req, res); if (!emp) return;
+    const all = list("uvix:transfers");
+    const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && x.linked);
+    if (!r) return res.status(404).json({ error: "not_found", message: "Bog'langan kirim topilmadi" });
+    const l = r.linked;
+    try {
+      if (l.confirmed) {
+        const orders = list("uvix:orders");
+        const o = orders.find((x) => x && x.id === l.orderId);
+        const p = o && (o.payments || []).find((x) => x && x.id === l.paymentId);
+        if (p && p.fact?.ref === r.id) { delete p.fact; if (l.prevDate) p.date = l.prevDate; write("uvix:orders", orders); }
+      } else quotes.undoCashPayment(l.orderId, l.paymentId, emp);
+    } catch (e) { if (e.status !== 404) return res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
+    delete r.deletedAt; delete r.deletedBy; delete r.linked;
+    write("uvix:transfers", all);
+    audit(emp.name, `Naqd kirim bog'lanishi bekor qilindi: +${fmt(r.amount)} so'm ← ${l.orderNumber}`);
+    res.json({ ok: true, order: list("uvix:orders").find((x) => x && x.id === l.orderId) || null, transfers: all });
+  });
   app.get("/api/kassa/calendar", requireAuth, (req, res) => {
     const line = calGuard(req, res, req.query.line ? String(req.query.line) : null);
     if (!line) return;

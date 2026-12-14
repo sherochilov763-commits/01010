@@ -1,0 +1,60 @@
+# 191: Pul → Kirimlar: naqd «Boshqa kirim» qatorida «Bog'lash» → kartadagi chat oynasi → buyurtmaning naqd to'loviga aylanadi
+import asyncio, datetime, json
+from common import *  # noqa: F401,F403
+
+TODAY = datetime.date.today().isoformat()
+
+def kv(key, tok): return json.loads(api("/api/kv/" + key, token=tok).get("value") or "null")
+
+async def main():
+    adm = admin_token()
+    orders = kv("uvix:orders", adm)
+    o = {"id": "e2e-cb1", "orderNumber": "UV-261214-901", "customer": "Dilnoza Naqd", "subcategory": "UVIXPRINT", "date": TODAY, "agreementUzs": 550000, "payments": [], "createdAt": TODAY + "T05:00:00Z"}
+    o2 = {"id": "e2e-cb2", "orderNumber": "UV-261214-902", "customer": "Onyx Mijoz", "subcategory": "UVONYX", "date": TODAY, "agreementUzs": 550000, "payments": [], "createdAt": TODAY + "T05:00:00Z"}
+    dbset("uvix:orders", [o, o2] + orders)
+    inc = {"id": "e2e-inc1", "kind": "income", "date": TODAY, "to": {"line": "UVIXPRINT", "type": "naqd"}, "amount": 550000, "note": "Boshqa kirim", "via": "bot", "createdBy": "Sherzod", "createdAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+    dbset("uvix:transfers", [inc] + (kv("uvix:transfers", adm) or []))
+    errs = []
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        d = await (await b.new_context(viewport={"width": 1440, "height": 950}, timezone_id="Asia/Tashkent")).new_page(); d.on("pageerror", lambda e: errs.append(str(e)))
+        await dlogin(d, "Administrator", "0000")
+        await d.evaluate("localStorage.setItem('uvix:pulTab','in'); localStorage.setItem('uvix:pulInSub','an')")
+        await nav(d, "Pul"); await d.wait_for_timeout(1500)
+        row = d.locator("[data-an-row='i:e2e-inc1']")
+        ok("Kirimlar: naqd «Boshqa kirim» qatori bor", await row.count() == 1)
+        ok("qatorda «Bog'lash» tugmasi", await row.locator("[data-testid=an-row-bind]").count() == 1)
+        ok("buyurtma to'lovi qatorida tugma yo'q", await d.locator("[data-kind=pay] [data-testid=an-row-bind]").count() == 0)
+        await row.scroll_into_view_if_needed(); await d.screenshot(path=OUT + "cashbind_row.png")
+        await row.locator("[data-testid=an-row-bind]").click(); await d.wait_for_timeout(1500)
+        m = d.locator("[data-testid=bind-chat]")
+        ok("oyna ochildi, naqd pul tanlangan", await m.count() == 1 and await m.locator("[data-pay='cash:e2e-inc1']").count() == 1)
+        ok("ro'yxatda 💵 belgisi", "💵" in await m.locator("[data-pay='cash:e2e-inc1']").inner_text())
+        ok("chatsiz — summasi mos qarzdor buyurtma oldindan tanlangan", await m.locator("[data-pick-order='e2e-cb1'][aria-pressed=true]").count() == 1)
+        ok("boshqa kassa (ONYX) buyurtmasi ko'rsatilmaydi", await m.locator("[data-pick-order='e2e-cb2']").count() == 0)
+        ok("naqdda «Yangi buyurtma» va «Shaxsiy» yo'q", await m.locator("[data-pick-order=new]").count() == 0 and await m.locator("[data-testid=bind-personal]").count() == 0)
+        await d.screenshot(path=OUT + "cashbind_modal.png")
+        await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
+        ok("bog'landi — «Bekor qilish» paneli", "UV-261214-901" in await m.locator("[data-testid=bind-undo]").inner_text())
+        oo = next(x for x in kv("uvix:orders", adm) if x["id"] == "e2e-cb1")
+        pay = (oo.get("payments") or [None])[0]
+        ok("buyurtmaga naqd to'lov (fakt) yozildi", pay and pay["amount"] == 550000 and pay["paymentType"] == "naqd" and pay.get("fact", {}).get("by") == "cash", pay)
+        tr = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc1")
+        ok("«Boshqa kirim» o'chirildi va bog'lanish yozildi", tr.get("deletedAt") and tr.get("linked", {}).get("orderId") == "e2e-cb1", tr)
+        await d.screenshot(path=OUT + "cashbind_done.png")
+        await m.locator("[data-testid=bind-undo] button").click(); await d.wait_for_timeout(1200)
+        oo = next(x for x in kv("uvix:orders", adm) if x["id"] == "e2e-cb1")
+        tr = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc1")
+        ok("«Bekor qilish» → to'lov o'chdi, kirim qaytdi", all(x.get("deletedAt") for x in oo.get("payments") or []) and not tr.get("deletedAt"), (oo.get("payments"), tr))
+        # qayta bog'lab, oynani yopamiz — ro'yxatda buyurtma to'lovi
+        await m.locator("[data-pay='cash:e2e-inc1']").click(); await d.wait_for_timeout(800)
+        await m.locator("[data-pick-order='e2e-cb1']").click(); await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
+        await d.keyboard.press("Escape"); await d.wait_for_timeout(800)
+        payrows = " ".join(await d.locator("[data-kind=pay]").all_inner_texts())
+        ok("ro'yxatda: «UV-261214-901 · Dilnoza Naqd» buyurtma to'lovi, «Boshqa kirim» yo'q", await d.locator("[data-an-row='i:e2e-inc1']").count() == 0 and "UV-261214-901" in payrows)
+        await d.screenshot(path=OUT + "cashbind_after.png")
+        await b.close()
+    ok("sahifa xatolarsiz", not errs, errs)
+    finish()
+
+asyncio.run(main())

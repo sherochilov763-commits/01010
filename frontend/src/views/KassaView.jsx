@@ -197,8 +197,14 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     try { mergeCard(await bulkMarkCardTx(pairs.map((x) => ({ id: x.card.id, patch: { orderId: x.orderId, paymentId: x.paymentId, label: `${x.order?.orderNumber || ""} · ${x.order?.customer || ""}`.trim(), personal: false } })))); } catch (e) { showToast?.(e.message); }
   }
   // 178: bog'lanmagan karta pullari (yashirilgan kartalarsiz), yangisi birinchi
-  const openCard = (dir) => cardItems.filter((t) => t.dir === dir && !t.personal && !t.orderId && !t.txId).sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const openBind = (dir, item, day) => { const q = openCard(dir); if (q.length) setBind({ dir, id: item?.id || null, day: day || (item ? localDateStr(new Date(item.at)) : null) }); };
+  // 191: naqd «Boshqa kirim»lar ham bog'lash oynasiga (kartadagidek) — faqat kirimda
+  const cashIn = useMemo(() => active.filter((r) => r.kind === "income" && (r.to?.type || "naqd") === "naqd").map((r) => {
+    const c = r.createdAt ? new Date(r.createdAt) : null;
+    const at = c && localDateStr(c) === r.date ? r.createdAt : new Date(`${r.date}T12:00:00`).toISOString();
+    return { id: `cash:${r.id}`, cashId: r.id, src: "cash", dir: "in", amount: Number(r.amount) || 0, at, merchant: r.note || "Boshqa kirim", kind: "Naqd", line: r.to?.line || "UVIXPRINT", who: r.createdBy || "", card: "" };
+  }), [active]);
+  const openCard = (dir) => [...cardItems.filter((t) => t.dir === dir && !t.personal && !t.orderId && !t.txId), ...(dir === "in" ? cashIn : [])].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const openBind = (dir, item0, day) => { const q = openCard(dir); const item = item0?.id ? q.find((x) => x.id === item0.id) || item0 : item0; if (q.length) setBind({ dir, id: item?.id || null, day: day || (item?.at ? localDateStr(new Date(item.at)) : null) }); };
   const rxFlag = transactions.filter((t) => !t.deletedAt && (t.type || "chiqim") === "chiqim" && (!t.category || t.category === "Kategoriyasiz") && String(t.date).startsWith(curMonth)).length;
   const seg = (on, l, v, go) => (
     <button key={v} type="button" onClick={go} aria-pressed={on} data-moves={v}
@@ -268,7 +274,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} />}
       {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}
         onLinkPay={(oid, pays) => onAddPayment?.(oid, pays)} onConfirmCard={confirmCard} onSaveTx={(tx) => onSaveTx?.(tx)} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)} onDeleteTxIds={(ids) => onDeleteTxIds?.(ids)}
-        onConfirmPayments={(items) => onConfirmPayments?.(items)} onCardItems={mergeCard} onClose={() => setBind(null)} />}
+        onConfirmPayments={(items) => onConfirmPayments?.(items)} onCardItems={mergeCard} onTransfers={(list) => setTransfersLocal(list)} onOrdersFromServer={(os) => onOrdersFromServer?.(os)} onClose={() => setBind(null)} />}
       {cur === "cards" && isAdmin && <CardsManager settings={settings} data={cardData} onData={setCardData} />}
 
       {cur === "bal" && curW?.kind === "cash" && <>

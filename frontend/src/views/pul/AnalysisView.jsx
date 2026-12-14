@@ -44,7 +44,7 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   }
   for (const r of transfers) {
     if (!r || r.deletedAt || r.kind !== "income") continue;
-    out.push({ id: `i:${r.id}`, kind: "income", date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "Boshqa kirim", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.createdBy || "" });
+    out.push({ id: `i:${r.id}`, kind: "income", src: r, cashBind: PAY(r.to?.type) === "naqd", date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "Boshqa kirim", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.createdBy || "" });
   }
   for (const t of cardItems) {
     if (!t || t.dir !== "in" || t.personal || t.orderId || t.txId) continue;
@@ -267,7 +267,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                 {r.src?.proofUrl && <a href={r.src.proofUrl} target="_blank" rel="noreferrer" data-testid="an-proof" title={`Dalil${r.src.counterparty ? ` · ${r.src.counterparty}` : ""}`} onClick={(e) => e.stopPropagation()}
                   style={{ fontSize: 15, textDecoration: "none", lineHeight: 1 }}>🧾</a>}
                 <b style={{ color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
-                {onBindChat && r.kind === "card" && <button type="button" data-testid="an-row-bind" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBindChat(r.card); }}
+                {onBindChat && (r.kind === "card" || (r.kind === "income" && r.cashBind)) && <button type="button" data-testid="an-row-bind" data-bind-kind={r.kind} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBindChat(r.kind === "card" ? r.card : { id: `cash:${r.src.id}` }); }}
                   style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}
               </label>
             );
