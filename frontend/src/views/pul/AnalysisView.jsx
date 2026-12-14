@@ -55,7 +55,8 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   return out;
 }
 
-export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0 }) {
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, onSplitCash = null }) {
+  const [bindMenu, setBindMenu] = useState(null); // 193: naqd kirim — «Bitta buyurtmaga» / «Taqsimlash»
   const isMobile = useIsMobile();
   const wide = !useIsMobile(1099);
   const isIn = mode === "in";
@@ -254,7 +255,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
             const can = isIn ? r.kind === "card" : r.kind === "tx";
             const warn = isIn ? r.cat === UNLINKED : isUncat(r);
             return (
-              <label key={r.id} data-an-row={r.id} data-kind={r.kind} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
+              <label key={r.id} data-an-row={r.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
                 <input type="checkbox" checked={sel.has(r.id)} disabled={!can} onChange={() => toggle(r.id)} style={{ width: 16, height: 16, flexShrink: 0, opacity: can ? 1 : 0.3 }} aria-label="Tanlash" />
                 <span style={{ width: 46, fontSize: 12, color: THEME.muted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Number(String(r.date).slice(8))}-{MONTHS[Number(String(r.date).slice(5, 7)) - 1]?.slice(0, 3).toLowerCase()}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -267,8 +268,14 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                 {r.src?.proofUrl && <a href={r.src.proofUrl} target="_blank" rel="noreferrer" data-testid="an-proof" title={`Dalil${r.src.counterparty ? ` · ${r.src.counterparty}` : ""}`} onClick={(e) => e.stopPropagation()}
                   style={{ fontSize: 15, textDecoration: "none", lineHeight: 1 }}>🧾</a>}
                 <b style={{ color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
-                {onBindChat && (r.kind === "card" || (r.kind === "income" && r.cashBind)) && <button type="button" data-testid="an-row-bind" data-bind-kind={r.kind} onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBindChat(r.kind === "card" ? r.card : { id: `cash:${r.src.id}` }); }}
+                {onBindChat && (r.kind === "card" || (r.kind === "income" && r.cashBind)) && <button type="button" data-testid="an-row-bind" data-bind-kind={r.kind} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (r.kind === "card") onBindChat(r.card); else if (onSplitCash) setBindMenu(bindMenu === r.id ? null : r.id); else onBindChat({ id: `cash:${r.src.id}` }); }}
                   style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}
+                {bindMenu === r.id && (
+                  <span data-testid="an-bind-menu" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} style={{ position: "absolute", right: 14, top: "100%", marginTop: -4, zIndex: 20, width: 270, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 5, boxShadow: "0 16px 36px rgba(0,0,0,.28)" }}>
+                    <button type="button" data-bind-opt="one" onClick={() => { setBindMenu(null); onBindChat({ id: `cash:${r.src.id}` }); }} style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit" }}><b style={{ fontSize: 13 }}>🔗 Bitta buyurtmaga</b><span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>chat orqali, mos qarzdor yoki yangi buyurtma</span></button>
+                    <button type="button" data-bind-opt="split" onClick={() => { setBindMenu(null); onSplitCash(r.src); }} style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit" }}><b style={{ fontSize: 13 }}>➗ Bir nechta buyurtmaga taqsimlash</b><span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>bor buyurtmalar yoki eslab yangi ochib</span></button>
+                  </span>
+                )}
               </label>
             );
           })}

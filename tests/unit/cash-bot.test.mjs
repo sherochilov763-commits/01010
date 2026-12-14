@@ -573,3 +573,33 @@ test("naqd kirimni bog'lash: buyurtmada shu summada tasdiqlanmagan naqd to'lov b
   const p2 = t.read("uvix:orders")[0].payments[1];
   assert.deepEqual([p2.fact, p2.date], [undefined, "2026-12-07"], "bekor — tasdiq olindi, sana qaytdi");
 });
+
+// ---- 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash ----
+test("taqsimlash: bor buyurtmalar + yangi (eslab ochilgan) buyurtma, qolgani «Boshqa kirim»; kassa o'zgarmaydi; bekor qilish", async () => {
+  const o2 = { ...ORDER, id: "o2", orderNumber: "UV-261201-002", customer: "Nodira", agreementUzs: 2000000, payments: [] };
+  const t = setup({ orders: [ORDER, o2] });
+  const inc = { id: "inc1", kind: "income", date: "2026-12-08", to: { line: "UVIXPRINT", type: "naqd" }, amount: 3000000, note: "Eski naqd", createdAt: "2026-12-08T09:00:00Z" };
+  t.kv.set("uvix:transfers", JSON.stringify([inc]));
+  const before = t.cash.day("UVIXPRINT", "2026-12-08").in;
+  const bad = await t.call("POST /api/kassa/income/split", { body: { incomeId: "inc1", parts: [{ orderId: "o1", amount: 900000 }] } });
+  assert.equal(bad.code, 400, "qarzdan (800 000) ko'p");
+  assert.equal((await t.call("POST /api/kassa/income/split", { body: { incomeId: "inc1", parts: [{ orderId: "o2", amount: 2000000 }, { orderId: "o1", amount: 800000 }, { new: { customer: "X", price: 500000 }, amount: 400000 }] } })).code, 400, "jami kirimdan ko'p");
+  const r = await t.call("POST /api/kassa/income/split", { body: { incomeId: "inc1", parts: [
+    { orderId: "o1", amount: 800000 }, { orderId: "o2", amount: 900000 }, { new: { customer: "Behruz", title: "Banner 3×2", price: 1100000, date: "2026-11-18" }, amount: 900000 }] } });
+  assert.ok(r.data.ok, JSON.stringify(r.data));
+  assert.equal(r.data.rest.amount, 400000);
+  const os = t.read("uvix:orders");
+  const nb = os.find((o) => o.customer === "Behruz");
+  assert.deepEqual([nb.date, nb.title, nb.agreementUzs, nb.payments[0].amount, nb.payments[0].date, nb.payments[0].fact.by], ["2026-11-18", "Banner 3×2", 1100000, 900000, "2026-12-08", "cash"]);
+  assert.equal(os.find((o) => o.id === "o2").payments[0].amount, 900000);
+  assert.equal(t.cash.day("UVIXPRINT", "2026-12-08").in, before, "kassa kirimi o'zgarmadi");
+  const tr = t.read("uvix:transfers");
+  assert.ok(tr.find((x) => x.id === "inc1").deletedAt);
+  assert.equal(tr.find((x) => x.id === r.data.rest.id).amount, 400000);
+  const u = await t.call("POST /api/kassa/income/unlink", { body: { incomeId: "inc1" } });
+  assert.ok(u.data.ok);
+  const tr2 = t.read("uvix:transfers");
+  assert.ok(!tr2.find((x) => x.id === "inc1").deletedAt && tr2.find((x) => x.id === r.data.rest.id).deletedAt);
+  assert.equal(t.cash.day("UVIXPRINT", "2026-12-08").in, before);
+  assert.ok(t.read("uvix:orders").every((o) => (o.payments || []).filter((p) => p.comment?.includes("taqsimlangan") && !p.deletedAt).length === 0), "to'lovlar o'chdi");
+});

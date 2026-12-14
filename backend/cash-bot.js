@@ -419,12 +419,93 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     audit(emp.name, `Naqd kirim bog'landi: +${fmt(amount)} so'm (${r.date}, ${NAME[line]}) → ${o.orderNumber} · ${o.customer}${confirmed ? " — CRM'dagi to'lov tasdiqlandi" : ""}`);
     res.json({ ok: true, paymentId, confirmed: !!confirmed, order: list("uvix:orders").find((x) => x && x.id === o.id), transfers: all2 });
   });
+  // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash (bor buyurtmalar + eslab ochilgan yangilari).
+  // parts: [{ orderId, amount } | { new: { customer, title, price, date }, amount }]. Qolgani — yangi «Boshqa kirim» bo'lib qoladi.
+  app.post("/api/kassa/income/split", requireAuth, (req, res) => {
+    const emp = adminOnly(req, res); if (!emp) return;
+    const all = list("uvix:transfers");
+    const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && !x.deletedAt);
+    if (!r) return res.status(404).json({ error: "not_found", message: "Kirim topilmadi yoki allaqachon bog'langan" });
+    if (payType(r.to?.type) !== "naqd") return res.status(400).json({ error: "not_cash", message: "Faqat naqd kirim" });
+    const line = r.to?.line || "UVIXPRINT";
+    const total = Math.round(Number(r.amount) || 0);
+    const raw = Array.isArray(req.body?.parts) ? req.body.parts.slice(0, 40) : [];
+    const orders = list("uvix:orders");
+    const dueOf = (o) => Math.max(0, (o.agreementUzs || 0) - (o.payments || []).filter((p) => p && !p.deletedAt).reduce((a, p) => a + (p.amount || 0), 0));
+    const parts = [];
+    const used = new Map();
+    for (const [i, p] of raw.entries()) {
+      const amount = Math.round(Number(p?.amount) || 0);
+      if (!(amount > 0)) return res.status(400).json({ error: "bad_amount", message: `${i + 1}-qator: summani kiriting` });
+      if (p?.new) {
+        const n = p.new;
+        const customer = String(n.customer || "").trim().slice(0, 120), title = String(n.title || "").trim().slice(0, 160), price = Math.round(Number(n.price) || 0);
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(n.date || "")) && String(n.date) <= today() ? String(n.date) : today();
+        if (!customer) return res.status(400).json({ error: "bad_new", message: `${i + 1}-qator: mijoz nomini yozing` });
+        if (!(price > 0) || amount > price) return res.status(400).json({ error: "bad_new", message: `${i + 1}-qator: narx to'lovdan (${fmt(amount)}) kam bo'lmasin` });
+        parts.push({ kind: "new", customer, title, price, date, amount });
+      } else {
+        const o = orders.find((x) => x && x.id === String(p?.orderId || "") && !x.deletedAt);
+        if (!o) return res.status(404).json({ error: "not_found", message: `${i + 1}-qator: buyurtma topilmadi` });
+        if (lineOfOrder(o) !== line) return res.status(400).json({ error: "other_line", message: `${o.orderNumber} — ${NAME[lineOfOrder(o)]} buyurtmasi, kirim esa ${NAME[line]} kassasida` });
+        const u = (used.get(o.id) || 0) + amount;
+        if (u > dueOf(o)) return res.status(400).json({ error: "over_due", message: `${o.orderNumber}: summa qarzdan (${fmt(dueOf(o))}) ko'p` });
+        used.set(o.id, u);
+        parts.push({ kind: "order", orderId: o.id, amount });
+      }
+    }
+    if (!parts.length) return res.status(400).json({ error: "empty", message: "Kamida bitta buyurtma qo'shing" });
+    const sum = parts.reduce((a, p) => a + p.amount, 0);
+    if (sum > total) return res.status(400).json({ error: "over_total", message: `Taqsimlangan (${fmt(sum)}) kirimdan (${fmt(total)}) ko'p` });
+    const at = now().toISOString();
+    const done = [];
+    try {
+      for (const p of parts) {
+        let orderId = p.orderId, created = false;
+        if (p.kind === "new") {
+          const x = quotes.createBareOrder({ customer: p.customer, price: p.price, paid: 0, line, user: emp, comment: "Taqsimlash" });
+          const os = list("uvix:orders");
+          const o = os.find((y) => y && y.id === x.order.id);
+          if (o) { o.date = p.date; o.title = p.title; o.source = "split"; write("uvix:orders", os); }
+          orderId = x.order.id; created = true;
+        }
+        const y = quotes.payOrderCash(orderId, p.amount, emp, `Naqd · taqsimlangan (${String(r.note || "Boshqa kirim").slice(0, 40)})`, r.date, "split");
+        done.push({ orderId, orderNumber: y.order.orderNumber, customer: y.order.customer, paymentId: y.payment.id, amount: p.amount, ...(created ? { created: true } : {}) });
+      }
+    } catch (e) {
+      for (const d of done) { try { quotes.undoCashPayment(d.orderId, d.paymentId, emp); } catch { /* */ } }
+      return res.status(e.status || 400).json({ error: "bad_request", message: e.message });
+    }
+    const all2 = list("uvix:transfers");
+    const r2 = all2.find((x) => x && x.id === r.id);
+    let rest = null;
+    if (sum < total) {
+      rest = { id: rid(), kind: "income", date: r.date, to: { ...r.to }, amount: total - sum, note: r.note || "Boshqa kirim", via: r.via || "split", createdBy: r.createdBy || emp.name, createdAt: r.createdAt || at, splitFrom: r.id };
+      all2.unshift(rest);
+    }
+    r2.deletedAt = at; r2.deletedBy = emp.name; r2.linked = { split: done, restId: rest?.id || null, at };
+    write("uvix:transfers", all2);
+    audit(emp.name, `Naqd kirim taqsimlandi: ${fmt(sum)} / ${fmt(total)} so'm (${r.date}, ${NAME[line]}) → ${done.map((d) => d.orderNumber).join(", ")}${rest ? ` · qoldi ${fmt(rest.amount)}` : ""}`);
+    const ids = new Set(done.map((d) => d.orderId));
+    res.json({ ok: true, split: done, rest, orders: list("uvix:orders").filter((o) => o && ids.has(o.id)), transfers: all2 });
+  });
   app.post("/api/kassa/income/unlink", requireAuth, (req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const all = list("uvix:transfers");
     const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && x.linked);
     if (!r) return res.status(404).json({ error: "not_found", message: "Bog'langan kirim topilmadi" });
     const l = r.linked;
+    if (l.split) { // 193: taqsimlashni bekor qilish — to'lovlar o'chadi, qoldiq kirim o'chadi, asl kirim qaytadi (yangi buyurtmalar to'lovsiz qoladi)
+      const rest = l.restId && all.find((x) => x && x.id === l.restId);
+      if (rest && rest.linked) return res.status(400).json({ error: "rest_linked", message: "Qolgan qism allaqachon bog'langan — avval uni bekor qiling" });
+      for (const d of l.split) { try { quotes.undoCashPayment(d.orderId, d.paymentId, emp); } catch (e) { if (e.status !== 404) return res.status(e.status || 400).json({ error: "bad_request", message: e.message }); } }
+      if (rest && !rest.deletedAt) { rest.deletedAt = now().toISOString(); rest.deletedBy = emp.name; }
+      delete r.deletedAt; delete r.deletedBy; delete r.linked;
+      write("uvix:transfers", all);
+      audit(emp.name, `Naqd kirim taqsimlanishi bekor qilindi: +${fmt(r.amount)} so'm`);
+      const ids = new Set(l.split.map((d) => d.orderId));
+      return res.json({ ok: true, orders: list("uvix:orders").filter((o) => o && ids.has(o.id)), transfers: all });
+    }
     try {
       if (l.confirmed) {
         const orders = list("uvix:orders");

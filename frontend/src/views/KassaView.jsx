@@ -5,6 +5,7 @@ import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CreditCard, Fi
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
+import { SplitCashModal } from "./pul/SplitCashModal.jsx";
 import { bulkMarkCardTx, fetchCardTx, fetchCashDay, markCardTx, saveCashCount } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
 import { BindChatModal } from "./pul/BindChatModal.jsx";
@@ -78,6 +79,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const setInSub = (v) => { setInSubRaw(v); try { localStorage.setItem("uvix:pulInSub", v); } catch { /* */ } };
   const [opening, setOpening] = useState(false);
   const [bind, setBind] = useState(null); // 178: { dir, id } — chat orqali bog'lash oynasi
+  const [splitInc, setSplitInc] = useState(null); // 193: naqd kirimni taqsimlash
   useEffect(() => { if (isAdmin) fetchCardTx().then(setCardData).catch(() => {}); }, [isAdmin]);
   const [wsel, setWselRaw] = useState(() => { try { return localStorage.getItem("uvix:pulWallet") || ""; } catch { return ""; } });
   const setWsel = (v) => { setWselRaw(v); try { localStorage.setItem("uvix:pulWallet", v); } catch { /* */ } };
@@ -269,7 +271,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={confirmCard} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
         onLinkCard={linkCards} onBindChat={(t) => openBind("in", t)} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
       {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
-        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} />}
+        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => setSplitInc(inc) : null} />}
+      {splitInc && <SplitCashModal income={splitInc} orders={orders} onClose={() => setSplitInc(null)} onDone={(r) => { if (r.orders?.length) onServerChange?.({ orders: r.orders }); if (r.transfers) setTransfersLocal(r.transfers); }} />}
       {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} />}
       {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}
