@@ -2,6 +2,7 @@
 // Kirish: Telegram initData → /api/tg-webapp/auth (parolsiz; token faqat xotirada). Faqat rahbar va menejer.
 // Ekranlar (192-eskiz): oy kalendari (▲ kirim / ▼ chiqim ustunchalari, issiqlik foni, holat belgisi, haftalik jami),
 // kun oynasi (vaqt chizig'i va har yozuvdan keyingi qoldiq), bir qatorli aqlli forma («−45k taksi»), «↩ Bekor».
+// 190 (193-eskiz): ⚡ g'ayrioddiy kun, 🔁 takroriy farq, 📌 doimiy xarajatlar, 💰 va'dalar («Qolgani qachon?»).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const API = import.meta.env.VITE_API_BASE || "/api";
@@ -98,6 +99,22 @@ const CSS = `
 .tk-err{color:var(--n);font-size:12.5px;margin-top:8px}
 .tk-center{min-height:70vh;display:grid;place-items:center;text-align:center;color:var(--muted);padding:20px}
 .tk-sel{background:var(--card2);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font:inherit;font-size:12.5px;max-width:100%}
+.tk-ic{font-size:10px;line-height:1;display:inline-flex;gap:1px;align-items:center}
+.tk-tag{font-size:9px;font-weight:700;border-radius:4px;padding:0 3px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tk-tag.pin{background:rgba(201,181,255,.16);color:var(--v)}.tk-tag.vd{background:rgba(127,224,168,.16);color:var(--p)}.tk-tag.late{background:rgba(255,194,102,.16);color:var(--y)}
+.tk-alert{display:flex;gap:8px;align-items:flex-start;margin-top:8px;border-radius:12px;padding:9px 11px;font-size:12.5px;background:rgba(255,194,102,.1);border:1px solid rgba(255,194,102,.35)}
+.tk-alert b{color:var(--y)}.tk .tk-alert button{margin-left:auto;color:var(--blue);font-weight:700;white-space:nowrap}
+.tk-card{border-radius:12px;padding:10px 11px;margin-top:8px;background:var(--card);border:1px solid var(--line);font-size:12.5px}
+.tk-card>b{display:block;font-size:13px;margin-bottom:2px}.tk-card .why{color:var(--muted);font-size:11.5px}
+.tk-card.v{background:rgba(201,181,255,.08);border-color:rgba(201,181,255,.3)}.tk-card.v>b{color:var(--v)}
+.tk-card.r{background:rgba(255,107,91,.08);border-color:rgba(255,107,91,.3)}.tk-card.r>b{color:var(--n)}
+.tk-btns{display:flex;gap:6px;margin-top:9px}.tk .tk-btns button{flex:1;padding:10px;border-radius:11px;background:var(--card2);font-weight:700;font-size:12.5px}.tk .tk-btns button.pr{background:#2f9c5f;color:#fff}
+.tk-cmp{height:7px;border-radius:4px;background:var(--card2);margin-top:6px;overflow:hidden}.tk-cmp i{display:block;height:100%;border-radius:4px}
+.tk-li{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px}.tk-li:first-of-type{border-top:0}
+.tk-li .a{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.tk .tk-li button{color:var(--blue);font-weight:700;font-size:12px;white-space:nowrap}
+.tk-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.tk .tk-chips button,.tk-chips label{padding:8px 11px;border-radius:10px;background:var(--card2);font-size:12.5px;font-weight:600}
+.tk .tk-chips button[aria-pressed=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--blue)}
+.tk-in{background:var(--card2);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font:inherit;font-size:13px;width:150px;max-width:100%}
 @media (prefers-reduced-motion:reduce){.tk-cl:active{transform:none}}
 `;
 
@@ -132,13 +149,24 @@ function Month({ cal, onDay }) {
           ...w.map((d, di) => {
             if (!d) return <div key={`e${wi}${di}`} className="tk-cl e" />;
             const n = Number(d.date.slice(8));
-            if (d.future || d.before) return <div key={d.date} className="tk-cl fut" aria-disabled="true"><div className="tk-dn">{n}</div></div>;
+            const tags = (
+              <>
+                {(d.pins || []).slice(0, 1).map((x) => <span key={x.id} className={`tk-tag ${x.late ? "late" : "pin"}`} title={x.name}>📌{d.future ? ` ${short(x.amount)}` : ""}</span>)}
+                {(d.proms || []).slice(0, 1).map((x) => <span key={x.id} className={`tk-tag ${x.late ? "late" : "vd"}`} title={x.customer}>💰 {short((d.proms || []).reduce((a, y) => a + y.amount, 0))}</span>)}
+              </>
+            );
+            if (d.before) return <div key={d.date} className="tk-cl fut" aria-disabled="true"><div className="tk-dn">{n}</div></div>;
+            if (d.future) {
+              if (!d.pins && !d.proms) return <div key={d.date} className="tk-cl fut" aria-disabled="true"><div className="tk-dn">{n}</div></div>;
+              return <button key={d.date} type="button" className="tk-cl fut" style={{ cursor: "pointer" }} data-day={d.date} onClick={() => { haptic(); onDay(d.date); }} aria-label={`${n}: rejalashtirilgan`}><div className="tk-dn">{n}</div><div style={{ marginTop: "auto", display: "flex", flexDirection: "column" }}>{tags}</div></button>;
+            }
             const net = d.net || 0, t = d.in || d.out ? Math.min(1, Math.abs(net) / Math.max(max * 0.8, 1)) : 0;
             const bg = t ? `linear-gradient(180deg, ${net >= 0 ? "rgba(79,203,122," : "rgba(255,107,91,"}${(0.06 + 0.24 * t).toFixed(2)}), transparent 85%), var(--card)` : undefined;
             return (
-              <button key={d.date} type="button" className={`tk-cl${d.date === cal.today ? " today" : ""}`} style={{ background: bg }} data-day={d.date} data-mark={d.mark || ""}
-                onClick={() => { haptic(); onDay(d.date); }} aria-label={`${n}: kirim ${fmt(d.in)}, chiqim ${fmt(d.out)}${MARK[d.mark] ? `, ${MARK[d.mark][1]}` : ""}`}>
-                <div className="tk-dn">{n}{MARK[d.mark] && <span className="tk-st" style={{ background: MARK[d.mark][0] }} />}</div>
+              <button key={d.date} type="button" className={`tk-cl${d.date === cal.today ? " today" : ""}`} style={{ background: bg }} data-day={d.date} data-mark={d.mark || ""} data-ax={d.ax ? "1" : undefined} data-rep={d.rep ? "1" : undefined}
+                onClick={() => { haptic(); onDay(d.date); }} aria-label={`${n}: kirim ${fmt(d.in)}, chiqim ${fmt(d.out)}${MARK[d.mark] ? `, ${MARK[d.mark][1]}` : ""}${d.ax ? ", g'ayrioddiy chiqim" : ""}${d.rep ? ", takroriy farq" : ""}`}>
+                <div className="tk-dn">{n}<span className="tk-ic">{d.ax ? "⚡" : ""}{d.rep ? "🔁" : ""}{MARK[d.mark] && !d.ax && !d.rep && <span className="tk-st" style={{ background: MARK[d.mark][0] }} />}</span></div>
+                {(d.pins || d.proms) && tags}
                 {(d.in || d.out) ? (
                   <>
                     <div className="tk-bars"><i style={{ height: Math.max(d.in ? 2 : 0, (d.in / max) * 22), background: "var(--p)" }} /><i style={{ height: Math.max(d.out ? 2 : 0, (d.out / max) * 22), background: "var(--n)" }} /></div>
@@ -155,43 +183,163 @@ function Month({ cal, onDay }) {
   );
 }
 
-function DaySheet({ line, date, onClose, onAdd }) {
+function DaySheet({ line, date, today, onClose, onAdd, onChanged, onToast }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState("");
-  useEffect(() => { call(`/kassa/day?line=${line}&date=${date}`).then(setD).catch((e) => setErr(e.message)); }, [line, date]);
+  const [ver, setVer] = useState(0);
+  useEffect(() => { call(`/kassa/day?line=${line}&date=${date}`).then(setD).catch((e) => setErr(e.message)); }, [line, date, ver]);
   const l = dLabel(date);
+  const act = async (path, body, after) => {
+    try { const r = await call(path, { method: "POST", body }); haptic(); setVer((v) => v + 1); onChanged(); if (after) after(r); } catch (e) { setErr(e.message); }
+  };
   return (
     <>
       <div className="tk-back" onClick={onClose} />
       <div className="tk-sheet" role="dialog" aria-label={`${l.d} yozuvlari`} data-testid="tk-day">
         <div className="tk-grab" />
         <div className="tk-lab">{l.w} · {NAME[line]} naqd</div>
-        <div className="tk-dt">{l.d}</div>
+        <div className="tk-dt">{l.d}{d?.ax ? " ⚡" : ""}{d?.rep ? " 🔁" : ""}</div>
         {err && <div className="tk-err">{err}</div>}
         {!d ? <div className="tk-lab" style={{ padding: 20 }}>Yuklanmoqda…</div> : (
           <>
-            <div className="tk-ds"><div><span>Ertalab</span><b>{fmt(d.open)}</b></div><div><span>▲ Kirim</span><b style={{ color: "var(--p)" }}>+{fmt(d.in)}</b></div><div><span>▼ Chiqim</span><b style={{ color: "var(--n)" }}>−{fmt(d.out)}</b></div></div>
-            {d.entries.length === 0 && <div className="tk-lab" style={{ padding: "8px 0" }}>Bu kunda naqd harakat yo'q.</div>}
-            <div className="tk-tl">
-              {d.entries.map((e, i) => (
-                <div key={i} className="tk-tr" data-entry={e.kind}>
-                  <span className="tk-tt">{e.hm || "--:--"}</span>
-                  <span className="tk-tn" style={{ background: e.amount >= 0 ? "var(--p)" : "var(--n)" }} />
-                  <div className="tk-tx"><b>{e.label}</b><small>{[e.via === "mini" ? "mini-ilova" : e.via, e.who].filter(Boolean).join(" · ")}{e.proof ? " · 🧾" : ""}</small></div>
-                  <div className="tk-ta" style={{ color: e.amount >= 0 ? "var(--p)" : "var(--n)" }}>{e.amount >= 0 ? "+" : "−"}{fmt(Math.abs(e.amount))}<small>{fmt(e.bal)}</small></div>
-                </div>
-              ))}
-            </div>
-            {d.count ? (
-              <div className="tk-count" style={d.count.diff ? { borderColor: "rgba(255,107,91,.4)" } : { borderColor: "rgba(79,203,122,.4)" }}>
-                <div><b>Sanaldi {fmt(d.count.counted)}</b><span>kerak {fmt(d.count.expected)}{d.count.note ? ` · «${d.count.note}»` : ""}{d.count.by ? ` · ${d.count.by}` : ""}</span></div>
-                <b style={{ color: d.count.diff ? "var(--n)" : "var(--p)" }}>{d.count.diff ? `${d.count.diff > 0 ? "+" : "−"}${fmt(Math.abs(d.count.diff))}` : "mos ✓"}</b>
+            {d.ax && (
+              <div className="tk-card r" data-testid="tk-ax">
+                <b>Chiqim odatdagidan {String(d.ax.ratio).replace(".", ",")}× ko'p</b>
+                <span className="why">Bu kun −{fmt(d.ax.out)} · 30 kunlik o'rtacha −{fmt(d.ax.avg)}</span>
+                <div className="tk-cmp"><i style={{ width: "100%", background: "var(--n)" }} /></div>
+                <div className="tk-cmp"><i style={{ width: `${Math.max(4, Math.min(100, (d.ax.avg / d.ax.out) * 100))}%`, background: "var(--muted)" }} /></div>
+                {d.ax.top && <div className="why" style={{ marginTop: 6 }}>Asosiy sabab: <b style={{ color: "var(--fg)" }}>{d.ax.top.label} · {fmt(d.ax.top.amount)}</b> ({d.ax.top.share}%)</div>}
+                {!d.future && <div className="tk-btns"><button type="button" data-testid="tk-ax-ok" onClick={() => act("/kassa/insight/dismiss", { line, date })}>✓ Normal, belgini olib tashla</button></div>}
               </div>
-            ) : d.entries.length ? <div className="tk-count"><div><b>Kerak {fmt(d.expected)}</b><span>hali sanalmagan</span></div><span className="tk-st" style={{ background: "var(--y)" }} /></div> : null}
-            {d.canAdd ? (
-              <div className="tk-acts"><button type="button" data-testid="tk-add-out" onClick={() => onAdd(date, "out")}>▼ Chiqim shu kunga</button><button type="button" data-testid="tk-add-in" onClick={() => onAdd(date, "in")}>▲ Kirim shu kunga</button></div>
-            ) : <div className="tk-note">Eski kun — yozuvni UVIX ilovasidan qo'shasiz.</div>}
+            )}
+            {d.rep && <div className="tk-alert" data-testid="tk-rep">🔁<div><b>Takroriy farq</b><div style={{ whiteSpace: "pre-line", fontSize: 11.5, color: "var(--muted)" }}>{d.rep}</div></div></div>}
+            {d.pins.length > 0 && (
+              <div className="tk-card v" data-testid="tk-pins">
+                <b>📌 Doimiy xarajat</b>
+                {d.pins.map((x) => (
+                  <div key={x.id} className="tk-li">
+                    <span>{x.name}{x.stale ? <small style={{ color: "var(--y)", display: "block", fontSize: 10.5 }}>2 oy to'lanmadi — hali kerakmi?</small> : null}</span>
+                    <span className="a">{fmt(x.amount)}</span>
+                    {!d.future && d.canAdd && <button type="button" data-testid="tk-pin-pay" onClick={() => act("/kassa/recurring/pay", { id: x.id, date }, (r) => onToast(r.record))}>✓ To'landi</button>}
+                  </div>
+                ))}
+              </div>
+            )}
+            {d.proms.length > 0 && (
+              <div className="tk-card" data-testid="tk-proms">
+                <b style={{ color: "var(--p)" }}>💰 Va'dalar</b>
+                {d.proms.map((x) => (
+                  <div key={x.id} className="tk-li">
+                    <span>{x.customer}<small style={{ display: "block", fontSize: 10.5, color: x.late ? "var(--y)" : "var(--muted)" }}>{x.orderNumber}{x.late ? " · muddati o'tdi" : ""}</small></span>
+                    <span className="a" style={{ color: "var(--p)" }}>{fmt(x.amount)}</span>
+                    <button type="button" style={{ color: "var(--muted)" }} onClick={() => act("/kassa/promise/drop", { id: x.id })}>Bekor</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {d.future ? <div className="tk-note">Kelajak kuni — bu yerda faqat rejalashtirilganlar.</div> : (
+              <>
+                <div className="tk-ds"><div><span>Ertalab</span><b>{fmt(d.open)}</b></div><div><span>▲ Kirim</span><b style={{ color: "var(--p)" }}>+{fmt(d.in)}</b></div><div><span>▼ Chiqim</span><b style={{ color: "var(--n)" }}>−{fmt(d.out)}</b></div></div>
+                {d.entries.length === 0 && <div className="tk-lab" style={{ padding: "8px 0" }}>Bu kunda naqd harakat yo'q.</div>}
+                <div className="tk-tl">
+                  {d.entries.map((e, i) => (
+                    <div key={i} className="tk-tr" data-entry={e.kind}>
+                      <span className="tk-tt">{e.hm || "--:--"}</span>
+                      <span className="tk-tn" style={{ background: e.amount >= 0 ? "var(--p)" : "var(--n)" }} />
+                      <div className="tk-tx"><b>{e.label}</b><small>{[e.via === "mini" ? "mini-ilova" : e.via, e.who].filter(Boolean).join(" · ")}{e.proof ? " · 🧾" : ""}</small></div>
+                      <div className="tk-ta" style={{ color: e.amount >= 0 ? "var(--p)" : "var(--n)" }}>{e.amount >= 0 ? "+" : "−"}{fmt(Math.abs(e.amount))}<small>{fmt(e.bal)}</small></div>
+                    </div>
+                  ))}
+                </div>
+                {d.count ? (
+                  <div className="tk-count" style={d.count.diff ? { borderColor: "rgba(255,107,91,.4)" } : { borderColor: "rgba(79,203,122,.4)" }}>
+                    <div><b>Sanaldi {fmt(d.count.counted)}</b><span>kerak {fmt(d.count.expected)}{d.count.note ? ` · «${d.count.note}»` : ""}{d.count.by ? ` · ${d.count.by}` : ""}</span></div>
+                    <b style={{ color: d.count.diff ? "var(--n)" : "var(--p)" }}>{d.count.diff ? `${d.count.diff > 0 ? "+" : "−"}${fmt(Math.abs(d.count.diff))}` : "mos ✓"}</b>
+                  </div>
+                ) : d.entries.length ? <div className="tk-count"><div><b>Kerak {fmt(d.expected)}</b><span>hali sanalmagan</span></div><span className="tk-st" style={{ background: "var(--y)" }} /></div> : null}
+                {d.canAdd ? (
+                  <div className="tk-acts"><button type="button" data-testid="tk-add-out" onClick={() => onAdd(date, "out")}>▼ Chiqim shu kunga</button><button type="button" data-testid="tk-add-in" onClick={() => onAdd(date, "in")}>▲ Kirim shu kunga</button></div>
+                ) : <div className="tk-note">Eski kun — yozuvni UVIX ilovasidan qo'shasiz.</div>}
+              </>
+            )}
           </>
+        )}
+      </div>
+    </>
+  );
+}
+
+// 💰 Qisman to'lovdan keyin — «Qolgani qachon beriladi?»
+function PromiseSheet({ rec, today, onClose, onSaved }) {
+  const add = (n) => { const x = new Date(`${today}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const [date, setDate] = useState(add(3));
+  const [custom, setCustom] = useState(false);
+  const [full, setFull] = useState(true);
+  const [amt, setAmt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const opts = [[add(1), "Ertaga"], [add(3), dLabel(add(3)).d], [add(7), "Bir haftada"]];
+  const amount = full ? rec.due : Number(String(amt).replace(/\D/g, "")) || 0;
+  async function save() {
+    setBusy(true); setErr("");
+    try { await call("/kassa/promise", { method: "POST", body: { orderId: rec.orderId, date, amount } }); try { tg()?.HapticFeedback?.notificationOccurred("success"); } catch { /* */ } onSaved(date); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  return (
+    <>
+      <div className="tk-back" onClick={onClose} />
+      <div className="tk-sheet" role="dialog" aria-label="Qolgani qachon" data-testid="tk-promise">
+        <div className="tk-grab" />
+        <div className="tk-dt" style={{ fontSize: 19 }}>✅ +{fmt(rec.amount)} qabul qilindi</div>
+        <div className="tk-lab">{rec.label} · qoldi <b style={{ color: "var(--y)" }}>{fmt(rec.due)}</b></div>
+        <div className="tk-fl">Qolgani qachon beriladi?</div>
+        <div className="tk-chips">
+          {opts.map(([v, t]) => <button key={v} type="button" aria-pressed={!custom && date === v} onClick={() => { haptic(); setCustom(false); setDate(v); }}>{t}</button>)}
+          <button type="button" aria-pressed={custom} onClick={() => setCustom(true)}>📅 Sana…</button>
+          {custom && <input className="tk-in" type="date" min={add(0)} max={add(90)} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Sana" />}
+        </div>
+        <div className="tk-chips">
+          <button type="button" aria-pressed={full} onClick={() => setFull(true)}>To'liq {fmt(rec.due)}</button>
+          <button type="button" aria-pressed={!full} onClick={() => setFull(false)}>Boshqa summa…</button>
+          {!full && <input className="tk-in" inputMode="numeric" placeholder="1 000 000" value={amt} onChange={(e) => setAmt(e.target.value)} aria-label="Summa" />}
+        </div>
+        <div className="tk-note">Kalendarda {dLabel(date).d} kuni 💰 turadi. O'sha kuni ertalab botga eslatma keladi.</div>
+        {err && <div className="tk-err" role="alert">{err}</div>}
+        <div className="tk-btns">
+          <button type="button" className="pr" data-testid="tk-promise-save" disabled={busy || !(amount > 0)} onClick={save}>💰 Saqlash</button>
+          <button type="button" onClick={onClose}>O'tkazib yuborish</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// 📌 Doimiy xarajatlar ro'yxati
+function RecurringSheet({ onClose, onChanged }) {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState("");
+  const load = () => call("/kassa/recurring").then(setD).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  return (
+    <>
+      <div className="tk-back" onClick={onClose} />
+      <div className="tk-sheet" role="dialog" aria-label="Doimiy xarajatlar" data-testid="tk-rec">
+        <div className="tk-grab" />
+        <div className="tk-dt" style={{ fontSize: 19 }}>📌 Doimiy xarajatlar</div>
+        <div className="tk-lab">Har oy kalendarda sanasida ko'rinadi. Pul o'zi yozilmaydi — «✓ To'landi» bosiladi.</div>
+        {err && <div className="tk-err">{err}</div>}
+        {!d ? <div className="tk-lab" style={{ padding: 20 }}>Yuklanmoqda…</div> : (
+          <div className="tk-card">
+            {d.items.length === 0 && <div className="why">Hali yo'q. 3 oy bir xil sanada takrorlangan xarajatni o'zi topib taklif qiladi.</div>}
+            {d.items.map((x) => (
+              <div key={x.id} className="tk-li">
+                <span>{x.name}<small style={{ display: "block", fontSize: 10.5, color: x.status.stale ? "var(--y)" : "var(--muted)" }}>har {x.day}-sana · {NAME[x.line]}{x.status.paid ? " · bu oy to'landi ✓" : ""}{x.status.stale ? " · 2 oy to'lanmadi — hali kerakmi?" : ""}</small></span>
+                <span className="a">{fmt(x.amount)}</span>
+                <button type="button" style={{ color: "var(--n)" }} onClick={async () => { try { await call("/kassa/recurring/delete", { method: "POST", body: { id: x.id } }); load(); onChanged(); } catch (e) { setErr(e.message); } }}>O'chirish</button>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </>
@@ -321,6 +469,8 @@ export default function TgKalendar() {
   const [form, setForm] = useState(null); // { date, kind }
   const [toast, setToast] = useState(null);
   const [light, setLight] = useState(false);
+  const [promise, setPromise] = useState(null); // 💰 to'lov yozuvi (qarz qolgan)
+  const [recOpen, setRecOpen] = useState(false);
 
   const load = useCallback(async (l, m) => {
     const q = new URLSearchParams();
@@ -353,14 +503,14 @@ export default function TgKalendar() {
   // Telegram «orqaga» tugmasi — ochiq oynani yopadi
   useEffect(() => {
     const w = tg();
-    const open = !!(day || form);
+    const open = !!(day || form || promise || recOpen);
     try {
       if (!w?.BackButton) return undefined;
-      const h = () => { if (form) setForm(null); else setDay(null); };
+      const h = () => { if (promise) setPromise(null); else if (form) setForm(null); else if (recOpen) setRecOpen(false); else setDay(null); };
       if (open) { w.BackButton.show(); w.BackButton.onClick(h); } else w.BackButton.hide();
       return () => { try { w.BackButton.offClick(h); } catch { /* */ } };
     } catch { return undefined; }
-  }, [day, form]);
+  }, [day, form, promise, recOpen]);
 
   const month = useMemo(() => {
     if (!cal) return null;
@@ -379,6 +529,9 @@ export default function TgKalendar() {
   const now = cal.now;
   const canNext = addMonth(cal.ym, 1) <= cal.today.slice(0, 7);
   const days = cal.days.filter((d) => !d.future && !d.before);
+  const insg = cal.insights || {};
+  const showToast = (r) => { setToast(r); setTimeout(() => setToast((t) => (t === r ? null : t)), 9000); };
+  const sg = insg.suggest, ex = insg.expected;
   return (
     <div className={`tk${light ? " light" : ""}`} data-testid="tk-app">
       <style>{CSS}</style>
@@ -395,6 +548,21 @@ export default function TgKalendar() {
         </div>
         <Spark days={days} />
       </div>
+      {insg.alert && (
+        <div className="tk-alert" data-testid="tk-alert">🔁<div style={{ whiteSpace: "pre-line" }}>{insg.alert.text}</div>
+          <button type="button" onClick={() => { haptic(); const last = insg.alert.dates[insg.alert.dates.length - 1]; if (last.slice(0, 7) !== ym) load(line, last.slice(0, 7)); setDay(last); }}>Ko'rish</button>
+        </div>
+      )}
+      {sg && !cal.ro && (
+        <div className="tk-card v" data-testid="tk-suggest">
+          <b>📌 Doimiyga qo'shaymi?</b>
+          <span className="why">«{sg.name}» — har oy {sg.day}-sanada −{fmt(sg.amount)} ({sg.months.map((m) => OY[Number(m.slice(5)) - 1].toLowerCase()).join(", ")})</span>
+          <div className="tk-btns">
+            <button type="button" className="pr" data-testid="tk-suggest-add" onClick={async () => { try { await call("/kassa/recurring/add", { method: "POST", body: { line, key: sg.key } }); haptic(); load(line, ym); } catch (e) { alert(e.message); } }}>📌 Qo'shish</button>
+            <button type="button" onClick={async () => { try { await call("/kassa/recurring/decline", { method: "POST", body: { line, key: sg.key } }); load(line, ym); } catch { /* */ } }}>Yo'q</button>
+          </div>
+        </div>
+      )}
       <div className="tk-ctrl">
         <span className="mg">
           <button type="button" className="tk-nav" aria-label="Oldingi oy" onClick={() => { haptic(); load(line, addMonth(ym, -1)); }}>‹</button>
@@ -409,8 +577,16 @@ export default function TgKalendar() {
       <div className="tk-legend">
         <span><i className="tk-sq" style={{ background: "var(--p)" }} />kirim</span><span><i className="tk-sq" style={{ background: "var(--n)" }} />chiqim</span>
         <span><i className="tk-st" style={{ background: "var(--ok)" }} />mos</span><span><i className="tk-st" style={{ background: "var(--bad)" }} />farq</span><span><i className="tk-st" style={{ background: "var(--y)" }} />sanalmagan</span>
+        <span>⚡ g'ayrioddiy chiqim</span><span>🔁 takroriy farq</span><span style={{ color: "var(--v)" }}>📌 doimiy</span><span style={{ color: "var(--p)" }}>💰 va'da</span>
         <span>raqam — kun natijasi, ming so'm</span>
       </div>
+      {ex && (ex.nIn > 0 || ex.nOut > 0) && (
+        <div className="tk-card" data-testid="tk-expected">
+          <b>Oy oxirigacha kutilmoqda</b>
+          <span className="why">{ex.nIn > 0 ? `💰 kirim +${fmt(ex.in)} (${ex.nIn} va'da)` : ""}{ex.nIn > 0 && ex.nOut > 0 ? " · " : ""}{ex.nOut > 0 ? `📌 chiqim −${fmt(ex.out)}` : ""}</span>
+        </div>
+      )}
+      <button type="button" className="tk-row" style={{ marginTop: 8, background: "var(--card)" }} data-testid="tk-rec-open" onClick={() => { haptic(); setRecOpen(true); }}><span>📌 Doimiy xarajatlar</span><span style={{ color: "var(--blue)", fontWeight: 700 }}>›</span></button>
       <div className="tk-chart" aria-label="Kunlik kirim va chiqim">
         {days.map((d) => {
           const mx = Math.max(1, ...days.map((x) => Math.max(x.in || 0, x.out || 0)));
@@ -418,18 +594,20 @@ export default function TgKalendar() {
         })}
       </div>
       {!cal.ro && <button type="button" className="tk-fab" data-testid="tk-fab" onClick={() => { haptic("medium"); setForm({ date: cal.today, kind: "out" }); }}>＋ Yozuv qo'shish</button>}
-      {day && !form && <DaySheet line={line} date={day} onClose={() => setDay(null)} onAdd={(date, kind) => setForm({ date, kind })} />}
+      {day && !form && !promise && <DaySheet line={line} date={day} today={cal.today} onClose={() => setDay(null)} onAdd={(date, kind) => setForm({ date, kind })} onChanged={() => load(line, ym)} onToast={showToast} />}
+      {recOpen && <RecurringSheet onClose={() => setRecOpen(false)} onChanged={() => load(line, ym)} />}
+      {promise && <PromiseSheet rec={promise} today={cal.today} onClose={() => setPromise(null)} onSaved={() => { setPromise(null); load(line, ym); }} />}
       {form && (
         <FormSheet line={line} lines={cal.lines} date={form.date} today={cal.today} kind0={form.kind} categories={cal.categories || {}} onClose={() => setForm(null)}
           onSaved={(r) => {
             setForm(null);
-            setToast(r);
+            showToast(r);
             load(line, ym);
-            setTimeout(() => setToast((t) => (t === r ? null : t)), 9000);
+            if (r.kind === "pay" && r.due > 0) setPromise(r);
           }} />
       )}
       {toast && (
-        <div className="tk-toast" role="status" data-testid="tk-toast">
+        <div className="tk-toast" role="status" data-testid="tk-toast" style={day || form || promise || recOpen ? { top: 10, bottom: "auto" } : undefined}>
           <span>✅ {toast.kind === "exp" ? "−" : "+"}{fmt(toast.amount)} · {toast.label}{toast.date !== cal.today ? ` · 📅 ${dLabel(toast.date).d}` : ""}</span>
           <button type="button" data-testid="tk-undo" onClick={async () => { try { await call("/kassa/entry/undo", { method: "POST", body: { id: toast.id } }); setToast(null); load(line, ym); haptic(); } catch (e) { setToast(null); alert(e.message); } }}>↩ Bekor</button>
         </div>

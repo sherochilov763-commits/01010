@@ -15,6 +15,7 @@
 //  farq uvix:transfers'ga { kind: "count", diff } bo'lib yoziladi («Hisobsiz farq»). Ilovadagi «Sanash» ham shu yerga.
 const crypto = require("crypto");
 const { LINES, cashDay, confirmPays, pulStart, lineOfOrder, isFactPay, payType } = require("./cash-calc");
+const ins = require("./cash-insights");
 
 const TZ = "Asia/Tashkent";
 const NAME = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
@@ -22,6 +23,9 @@ const STAGES = [["design", "🎨 Dizayn"], ["printing", "🖨 Pechat"], ["ready"
 const SESSION_TTL = 30 * 60 * 1000;
 const UNDO_MS = 5 * 60 * 1000;
 const KEY_TPL = "uvix:cashTemplates";   // { items: [{ id, emoji, name, kind: "out"|"in", category, subcategory, amount|null, who? }], confirmOver }
+const KEY_REC = "uvix:cashRecurring";    // 190: { items: [{ id, key, line, name, category, subcategory, note, day, amount, createdAt, createdBy, deletedAt? }], declined: { "line|key": 1 } }
+const KEY_PROM = "uvix:cashPromises";    // 190: [{ id, orderId, orderNumber, customer, line, amount, date, baseIds, createdBy, createdAt, via, dropped? }]
+const KEY_INS = "uvix:cashInsights";     // 190: { dismissed: { "line|date": 1 }, sent: { alertKey: iso } }
 const KEY_STATE = "uvix:cashBotState";  // { use: {tplId: n}, amounts: {tplId: [..3]}, last: {empId: line}, menu: {empId: iso}, declined: {key: 1} }
 const DEFAULT_TEMPLATES = [
   { id: "t-taksi", emoji: "🚕", name: "Taksi", kind: "out", category: "Logistika", subcategory: "Taxi", amount: null },
@@ -145,6 +149,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
         Promise.resolve(bot?.sendToEmployee(a.id, `⚠️ <b>${NAME[line]} naqd</b>: sanashda farq <b>${sgn(rec.diff)}</b> so'm\nKutilgan ${fmt(rec.expected)} · sanaldi ${fmt(counted)} · ${esc(user.name)}`)).catch(() => {});
       }
     }
+    try { checkRepeat(line); } catch (e) { console.error("Takroriy farq:", e.message); }
     return rec;
   }
   function setCountNote(id, note) {
@@ -161,10 +166,10 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     audit(user.name, `Kassa boti: boshqa kirim ${fmt(amount)} so'm naqd · ${NAME[line]}${note ? ` — ${note}` : ""}`);
     return rec;
   }
-  function recordExpense({ line, amount, note, category, subcategory, user, date, via = "bot" }) {
+  function recordExpense({ line, amount, note, category, subcategory, user, date, via = "bot", recurringId = null }) {
     const raw = getStmt.get("uvix:transactions")?.value || "[]";
     const txs = list("uvix:transactions");
-    const tx = { id: rid(), type: "chiqim", date: date || today(), amount, paymentType: "naqd", note: note || "", category, subcategory, line, createdBy: user.name, createdAt: now().toISOString(), source: via };
+    const tx = { id: rid(), type: "chiqim", date: date || today(), amount, paymentType: "naqd", note: note || "", category, subcategory, line, createdBy: user.name, createdAt: now().toISOString(), source: via, ...(recurringId ? { recurringId } : {}) };
     const next = write("uvix:transactions", [tx, ...txs]);
     audit(user.name, `Kassa boti: rasxod ${fmt(amount)} so'm naqd · ${NAME[line]} — ${category}${note ? ` (${note})` : ""}`);
     try { onExpensesWritten(raw, next); } catch (e) { console.error("Rasxod xabarnomasi:", e.message); }
@@ -201,6 +206,178 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (!l) { res.status(403).json({ error: "forbidden", message: "Bu kassani ko'rish huquqi yo'q" }); return null; }
     return l;
   };
+  // ---- 190: aqlli belgilar (⚡ 🔁 📌 💰) ----
+  const insState = () => { const v = readJson(KEY_INS, {}); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; };
+  const recCfg = () => { const v = readJson(KEY_REC, {}); return { items: Array.isArray(v?.items) ? v.items.filter(Boolean) : [], declined: v?.declined && typeof v.declined === "object" ? v.declined : {} }; };
+  const promList = () => list(KEY_PROM).filter(Boolean);
+  const lineOfTx = (byId) => (x) => (LINES.includes(x.paidFrom) ? x.paidFrom : LINES.includes(x.line) ? x.line : x.relatedOrderId && byId.has(x.relatedOrderId) ? byId.get(x.relatedOrderId) : "UVIXPRINT");
+  const orderLines = (orders) => new Map(orders.filter(Boolean).map((o) => [o.id, lineOfOrder(o)]));
+  function countsOf(transfers, line) {
+    const m = new Map();
+    for (const r of transfers) if (r && !r.deletedAt && r.kind === "count" && r.line === line && (r.type || "naqd") === "naqd" && (!m.has(r.date) || String(r.createdAt) > String(m.get(r.date).createdAt))) m.set(r.date, r);
+    return [...m.values()].map((r) => ({ date: r.date, diff: r.diff || 0 }));
+  }
+  // Bir oy uchun: ⚡ kunlar, 🔁 kunlar va ogohlantirish, 📌 va 💰 sanalari, oy oxirigacha kutilayotgan
+  function monthInsights(data, line, ym, t, start) {
+    const memo = new Map();
+    const outOf = (date) => { if (!memo.has(date)) memo.set(date, cashDay(data.orders, data.txs, data.transfers, line, date).out); return memo.get(date); };
+    const dis = insState().dismissed || {};
+    const ax = new Map();
+    for (let dd = 1; dd <= daysIn(ym); dd++) {
+      const date = `${ym}-${String(dd).padStart(2, "0")}`;
+      if (date > t || (start && date < start) || dis[`${line}|${date}`]) continue;
+      const a = ins.anomalyOf(date, outOf, start);
+      if (a) ax.set(date, a);
+    }
+    const rep = ins.diffAlerts(countsOf(data.transfers, line), t);
+    const lOf = lineOfTx(orderLines(data.orders));
+    const pins = new Map(), proms = new Map();
+    let expIn = 0, expOut = 0, nIn = 0, nOut = 0;
+    for (const it of recCfg().items) {
+      if (it.deletedAt || it.line !== line) continue;
+      const st = ins.recurringStatus(it, data.txs, ym, t, lOf);
+      if (st.paid) continue;
+      if (!pins.has(st.due)) pins.set(st.due, []);
+      pins.get(st.due).push({ id: it.id, name: it.name, amount: it.amount, stale: st.stale, late: st.due < t });
+      if (st.due >= t) { expOut += it.amount; nOut++; }
+    }
+    const byOrder = new Map(data.orders.filter(Boolean).map((o) => [o.id, o]));
+    for (const p of promList()) {
+      if (p.line !== line || ymOf(p.date) !== ym) continue;
+      const stt = ins.promiseStatus(p, byOrder.get(p.orderId), t);
+      if (stt === "done" || stt === "dropped") continue;
+      if (!proms.has(p.date)) proms.set(p.date, []);
+      proms.get(p.date).push({ id: p.id, orderId: p.orderId, customer: p.customer, orderNumber: p.orderNumber, amount: p.amount, late: stt === "late" });
+      if (stt === "open") { expIn += p.amount; nIn++; }
+    }
+    return { ax, rep, pins, proms, expected: { in: expIn, out: expOut, nIn, nOut } };
+  }
+  const shortD = (date) => { const x = new Date(`${date}T12:00:00Z`); return `${x.getUTCDate()}-${OY[x.getUTCMonth()].slice(0, 3).toLowerCase()}`; };
+  const alertText = (line, a) => `🔁 <b>${NAME[line]} naqd: ${a.kind === "streak" ? `${a.dates.length} kun ketma-ket farq` : `7 kunda ${a.dates.length} marta kamomad`}</b>\n${a.dates.map((d) => `${shortD(d)} ${sgn(countsOf(list("uvix:transfers"), line).find((c) => c.date === d)?.diff || 0)}`).join(" · ")}\nJami <b>${sgn(a.total)}</b>`;
+  // 🔁 — yangi ogohlantirish bo'lsa rahbarga bir marta xabar
+  function checkRepeat(line) {
+    const r = ins.diffAlerts(countsOf(list("uvix:transfers"), line), today());
+    if (!r.alert) return null;
+    const stt = insState();
+    const sent = stt.sent || {};
+    if (sent[`${line}|${r.alert.key}`]) return r.alert;
+    sent[`${line}|${r.alert.key}`] = now().toISOString();
+    write(KEY_INS, { ...stt, sent: Object.fromEntries(Object.entries(sent).slice(-200)) });
+    const url = appUrl();
+    for (const a of activeEmps().filter((e) => e.role === "admin")) {
+      if (!bot?.isLinked?.(a.id)) continue;
+      Promise.resolve(bot.sendToEmployee(a.id, `${alertText(line, r.alert)}\nSanash yoki yozilmagan rasxodni tekshiring.`, url ? { reply_markup: { inline_keyboard: [[{ text: "📅 Kalendar", web_app: { url } }]] } } : undefined)).catch(() => {});
+    }
+    return r.alert;
+  }
+  // 💰 va'da yozish (mini-ilova va bot)
+  function makePromise(emp, orderId, date, amount, via) {
+    const o = list("uvix:orders").find((x) => x && x.id === orderId && !x.deletedAt);
+    if (!o) throw Object.assign(new Error("Buyurtma topilmadi"), { status: 404 });
+    const line = lineOfOrder(o);
+    if (!linesOf(emp).includes(line)) throw Object.assign(new Error("Bu yo'nalish buyurtmasi emas"), { status: 403 });
+    const due = Math.max(0, (o.agreementUzs || 0) - (o.payments || []).filter((p) => p && !p.deletedAt).reduce((a, p) => a + (p.amount || 0), 0));
+    if (!(due > 0)) throw Object.assign(new Error("Bu buyurtmada qarz yo'q"), { status: 400 });
+    const t = today();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || date < t || date > ins.addDays(t, 90)) throw Object.assign(new Error("Sana bugundan 90 kungacha bo'lsin"), { status: 400 });
+    amount = Math.round(Number(amount) || due);
+    if (!(amount > 0) || amount > due) throw Object.assign(new Error(`Summa qarzdan (${fmt(due)}) ko'p bo'lmasin`), { status: 400 });
+    const all = promList();
+    for (const p of all) if (p.orderId === o.id && !p.dropped && ins.promiseStatus(p, o, t) !== "done") { p.dropped = true; p.replacedAt = now().toISOString(); }
+    const rec = { id: rid(), orderId: o.id, orderNumber: o.orderNumber, customer: o.customer, line, amount, date, baseIds: (o.payments || []).filter((p) => p && !p.deletedAt).map((p) => p.id), createdBy: emp.name, createdAt: now().toISOString(), via };
+    write(KEY_PROM, [rec, ...all].slice(0, 1000));
+    audit(emp.name, `Va'da: ${o.customer} (${o.orderNumber}) — ${fmt(amount)} so'm, ${date}${via === "bot" ? " · bot" : " · mini-ilova"}`);
+    return rec;
+  }
+  function payRecurring(emp, id, date, via) {
+    const it = recCfg().items.find((x) => x.id === id && !x.deletedAt);
+    if (!it) throw Object.assign(new Error("Doimiy xarajat topilmadi"), { status: 404 });
+    if (!linesOf(emp).includes(it.line)) throw Object.assign(new Error("Bu kassa sizniki emas"), { status: 403 });
+    const tx = recordExpense({ line: it.line, amount: it.amount, note: it.note || it.name, category: it.category, subcategory: it.subcategory, user: emp, date, via, recurringId: it.id });
+    if (date && date !== today()) reconcile(it.line, date);
+    return { it, tx };
+  }
+  const canWrite = (req, res) => {
+    if (req.user.ro) { res.status(403).json({ error: "readonly", message: "Ko'rish rejimida saqlab bo'lmaydi" }); return null; }
+    const emp = empOfReq(req);
+    if (!canCash(emp)) { res.status(403).json({ error: "forbidden", message: "Faqat rahbar va menejer" }); return null; }
+    return emp;
+  };
+  app.post("/api/kassa/insight/dismiss", requireAuth, (req, res) => {
+    if (!canWrite(req, res)) return;
+    const line = calGuard(req, res, String(req.body?.line || ""));
+    if (!line) return;
+    const date = String(req.body?.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: "bad_date" });
+    const stt = insState();
+    write(KEY_INS, { ...stt, dismissed: { ...(stt.dismissed || {}), [`${line}|${date}`]: 1 } });
+    res.json({ ok: true });
+  });
+  app.get("/api/kassa/recurring", requireAuth, (req, res) => {
+    const ls = calLines(req);
+    if (!ls.length) return res.status(403).json({ error: "forbidden" });
+    const data = { orders: list("uvix:orders"), txs: list("uvix:transactions") };
+    const lOf = lineOfTx(orderLines(data.orders));
+    const t = today();
+    res.json({ items: recCfg().items.filter((x) => !x.deletedAt && ls.includes(x.line)).map((x) => ({ ...x, status: ins.recurringStatus(x, data.txs, ymOf(t), t, lOf) })).sort((a, b) => a.day - b.day),
+      suggestions: ls.flatMap((l) => ins.findRecurring(data.txs, l, t, recCfg(), lOf)).slice(0, 5) });
+  });
+  app.post("/api/kassa/recurring/add", requireAuth, (req, res) => {
+    const emp = canWrite(req, res); if (!emp) return;
+    const line = calGuard(req, res, String(req.body?.line || "")); if (!line) return;
+    const key = String(req.body?.key || "");
+    const data = { orders: list("uvix:orders"), txs: list("uvix:transactions") };
+    const cfg = recCfg();
+    const s = ins.findRecurring(data.txs, line, today(), cfg, lineOfTx(orderLines(data.orders))).find((x) => x.key === key);
+    if (!s) return res.status(404).json({ error: "not_found", message: "Taklif topilmadi" });
+    const item = { id: rid(), key: s.key, line, name: s.name, category: s.category, subcategory: s.subcategory, note: s.note, day: s.day, amount: s.amount, createdAt: now().toISOString(), createdBy: emp.name };
+    write(KEY_REC, { ...cfg, items: [...cfg.items, item] });
+    audit(emp.name, `Doimiy xarajat qo'shildi: ${item.name} — har oy ${item.day}-sana, ${fmt(item.amount)} so'm · ${NAME[line]} naqd`);
+    res.json({ ok: true, item });
+  });
+  app.post("/api/kassa/recurring/decline", requireAuth, (req, res) => {
+    if (!canWrite(req, res)) return;
+    const line = calGuard(req, res, String(req.body?.line || "")); if (!line) return;
+    const cfg = recCfg();
+    write(KEY_REC, { ...cfg, declined: { ...cfg.declined, [`${line}|${String(req.body?.key || "").slice(0, 200)}`]: 1 } });
+    res.json({ ok: true });
+  });
+  app.post("/api/kassa/recurring/delete", requireAuth, (req, res) => {
+    const emp = canWrite(req, res); if (!emp) return;
+    const cfg = recCfg();
+    const it = cfg.items.find((x) => x.id === String(req.body?.id || "") && !x.deletedAt && linesOf(emp).includes(x.line));
+    if (!it) return res.status(404).json({ error: "not_found" });
+    it.deletedAt = now().toISOString(); it.deletedBy = emp.name;
+    write(KEY_REC, cfg);
+    audit(emp.name, `Doimiy xarajat o'chirildi: ${it.name}`);
+    res.json({ ok: true });
+  });
+  app.post("/api/kassa/recurring/pay", requireAuth, (req, res) => {
+    const emp = canWrite(req, res); if (!emp) return;
+    const date = req.body?.date ? String(req.body.date) : today();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !canBack(date)) return res.status(400).json({ error: "bad_date", message: `Faqat so'nggi ${BACK_DAYS} kunga yozish mumkin` });
+    try {
+      const { it, tx } = payRecurring(emp, String(req.body?.id || ""), date === today() ? null : date, "tgapp");
+      const r = { kind: "exp", id: tx.id, line: it.line, date, amount: it.amount, label: it.name };
+      appUndo.set(r.id, { ...r, userId: emp.id, at: Date.now() });
+      res.json({ ok: true, record: r });
+    } catch (e) { res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
+  });
+  app.post("/api/kassa/promise", requireAuth, (req, res) => {
+    const emp = canWrite(req, res); if (!emp) return;
+    try { res.json({ ok: true, promise: makePromise(emp, String(req.body?.orderId || ""), String(req.body?.date || ""), req.body?.amount, "tgapp") }); }
+    catch (e) { res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
+  });
+  app.post("/api/kassa/promise/drop", requireAuth, (req, res) => {
+    const emp = canWrite(req, res); if (!emp) return;
+    const all = promList();
+    const p = all.find((x) => x.id === String(req.body?.id || "") && linesOf(emp).includes(x.line));
+    if (!p) return res.status(404).json({ error: "not_found" });
+    p.dropped = true; p.droppedBy = emp.name; p.droppedAt = now().toISOString();
+    write(KEY_PROM, all);
+    audit(emp.name, `Va'da bekor qilindi: ${p.customer} (${p.orderNumber}) ${fmt(p.amount)} so'm`);
+    res.json({ ok: true });
+  });
   app.get("/api/kassa/calendar", requireAuth, (req, res) => {
     const line = calGuard(req, res, req.query.line ? String(req.query.line) : null);
     if (!line) return;
@@ -210,20 +387,27 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const start = pulStart(data.transfers);
     const days = [];
     let mIn = 0, mOut = 0, mDiffs = 0, uncounted = 0;
+    const mi = monthInsights(data, line, ym, t, start);
+    const extra = (date) => ({ ...(mi.pins.has(date) ? { pins: mi.pins.get(date) } : {}), ...(mi.proms.has(date) ? { proms: mi.proms.get(date) } : {}) });
     for (let dd = 1; dd <= daysIn(ym); dd++) {
       const date = `${ym}-${String(dd).padStart(2, "0")}`;
-      if (date > t) { days.push({ date, future: true }); continue; }
+      if (date > t) { days.push({ date, future: true, ...extra(date) }); continue; }
       if (start && date < start) { days.push({ date, before: true }); continue; }
       const d = cashDay(data.orders, data.txs, data.transfers, line, date);
       const mark = d.count ? (d.count.diff ? "diff" : "ok") : d.in || d.out || d.tr ? "wait" : "";
       if (mark === "wait") uncounted++;
       mIn += d.in; mOut += d.out; mDiffs += d.diffs;
       days.push({ date, in: d.in, out: d.out, tr: d.tr, net: d.in - d.out + d.tr, open: d.open, close: d.expected, mark,
-        count: d.count ? { counted: d.count.counted, expected: d.count.expected, diff: d.count.diff, note: d.count.note || "", by: d.count.createdBy || "" } : null });
+        count: d.count ? { counted: d.count.counted, expected: d.count.expected, diff: d.count.diff, note: d.count.note || "", by: d.count.createdBy || "" } : null,
+        ...(mi.ax.has(date) ? { ax: mi.ax.get(date).ratio } : {}), ...(mi.rep.marked.has(date) ? { rep: true } : {}), ...extra(date) });
     }
+    // 📌 taklif — bittadan (eng kattasi)
+    const suggest = ins.findRecurring(data.txs, line, t, recCfg(), lineOfTx(orderLines(data.orders)))[0] || null;
+    const alert = mi.rep.alert ? { ...mi.rep.alert, text: alertText(line, mi.rep.alert).replace(/<[^>]+>/g, "").replace(/^🔁\s*/, "") } : null;
     const now0 = day(line);
     res.json({ line, lines: calLines(req), ym, today: t, start: start || null, days, month: { in: mIn, out: mOut, diffs: mDiffs, uncounted },
       now: { open: now0.open, in: now0.in, out: now0.out, expected: now0.expected, counted: now0.count ? now0.count.counted : null }, ro: !!req.user.ro, backDays: BACK_DAYS,
+      insights: { alert, suggest, expected: ym === ymOf(t) ? mi.expected : null },
       categories: (() => { const c = readJson("uvix:categories", null); return c && typeof c === "object" && !Array.isArray(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "Shaxsiy").map(([k, v]) => [k, Array.isArray(v) ? v : []])) : {}; })(),
       user: { name: req.user.name, role: req.user.role } });
   });
@@ -231,11 +415,26 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const line = calGuard(req, res, String(req.query.line || ""));
     if (!line) return;
     const date = String(req.query.date || "");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today()) return res.status(400).json({ error: "bad_date", message: "Sana noto'g'ri" });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > ins.addDays(today(), 92)) return res.status(400).json({ error: "bad_date", message: "Sana noto'g'ri" });
+    if (date > today()) { // kelajak kuni — faqat 📌 va 💰
+      const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
+      const mi = monthInsights(data, line, ymOf(date), today(), pulStart(data.transfers));
+      return res.json({ line, date, label: dayLabel(date), future: true, open: 0, in: 0, out: 0, tr: 0, expected: 0, canAdd: false, ax: null, rep: null, pins: mi.pins.get(date) || [], proms: mi.proms.get(date) || [], count: null, entries: [] });
+    }
     const d = day(line, date);
     let bal = d.open;
     const entries = dayEntries(line, date).map((e) => { bal += e.a; return { at: e.at || null, hm: e.hm || "", kind: e.kind, label: e.label || e.t, amount: e.a, who: e.who || "", via: e.via || "", proof: e.proof || null, bal }; });
+    const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
+    const mi = monthInsights(data, line, ymOf(date), today(), pulStart(data.transfers));
+    let ax = null;
+    if (mi.ax.has(date)) {
+      const a = mi.ax.get(date);
+      const top = entries.filter((e) => e.amount < 0).sort((x, y) => x.amount - y.amount)[0];
+      ax = { ...a, top: top ? { label: top.label, amount: -top.amount, share: Math.round((-top.amount / a.out) * 100) } : null };
+    }
+    const rep = mi.rep.marked.has(date) ? (mi.rep.alert && mi.rep.alert.dates.includes(date) ? alertText(line, mi.rep.alert).replace(/<[^>]+>/g, "").replace(/^🔁\s*/, "") : "Bu kunning farqi takroriy farqlar qatorida") : null;
     res.json({ line, date, label: dayLabel(date), open: d.open, in: d.in, out: d.out, tr: d.tr, expected: d.expected, canAdd: canBack(date) && !req.user.ro,
+      ax, rep, pins: mi.pins.get(date) || [], proms: mi.proms.get(date) || [],
       count: d.count ? { counted: d.count.counted, expected: d.count.expected, diff: d.count.diff, note: d.count.note || "", by: d.count.createdBy || "", at: d.count.createdAt } : null, entries });
   });
   // Bir qatorli yozuvni tushunish: «−45k taksi», «+250 000 Jahongir», «+300 000»
@@ -570,6 +769,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     recent.set(r.id, r);
     touch(emp, r.kind === "pay" ? null : r.line, d.tplId, d.amount);
     await say(chatId, savedText(r), savedRows(emp, r));
+    if (r.kind === "pay" && r.due > 0) await askPromise(chatId, r.orderId, r.due);
     if (r.kind === "exp" && !d.tplId) await maybeSuggest(chatId, d);
   }
   // Bir xil xarajat 3 marta yozilsa — shablon taklifi
@@ -785,7 +985,49 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     await say(chatId, `Kirim <b>${fmt(e.amount)}</b> · «${esc(e.note)}»\n${hits.length ? `Topildi (${hits.length}). Qaysi buyurtmaga?` : "Bunday mijozning ochiq buyurtmasi topilmadi."}`, rows);
   }
 
+  // 190: 💰 «Qolgani qachon?» — qisman to'lovdan keyin
+  async function askPromise(chatId, orderId, due) {
+    if (String(orderId).length > 48) return;
+    await say(chatId, `💰 Qolgani <b>${fmt(due)}</b> qachon beriladi?`, [
+      [btn("Ertaga", `cb:pr:${orderId}:1`), btn("3 kunda", `cb:pr:${orderId}:3`), btn("Haftada", `cb:pr:${orderId}:7`)],
+      [btn("📅 Sana", `cb:pr:${orderId}:d`), btn("Bilmayman", `cb:pr:${orderId}:0`)],
+    ]);
+  }
+  async function savePromise(chatId, emp, orderId, date) {
+    try {
+      const p = makePromise(emp, orderId, date, null, "bot");
+      return say(chatId, `💰 Yozildi: <b>${dayLabel(date)}</b> · ${esc(p.customer)} — <b>${fmt(p.amount)}</b>\nO'sha kuni ertalab eslataman. Kalendarda 💰 bo'lib turadi.`);
+    } catch (e) { return say(chatId, `❌ ${esc(e.message)}`); }
+  }
+  // «17», «17.12», «17-dekabr» → sana (bugundan oldin bo'lsa — keyingi oy)
+  function parseDay(text) {
+    const m = /^\s*(\d{1,2})(?:\s*[./\-]\s*(\d{1,2}))?/.exec(String(text || ""));
+    if (!m) return null;
+    const t = today();
+    let y = Number(t.slice(0, 4)), mo = m[2] ? Number(m[2]) : Number(t.slice(5, 7));
+    const d = Number(m[1]);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    let date = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    if (date < t) { if (m[2]) y++; else { mo++; if (mo > 12) { mo = 1; y++; } } date = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`; }
+    return Number(date.slice(8)) === d && new Date(`${date}T12:00:00Z`).getUTCDate() === d ? date : null;
+  }
   async function onCallback(chatId, emp, data) {
+    if (data.startsWith("cb:pr:")) {
+      const parts = data.slice(6).split(":");
+      const act = parts.pop(), orderId = parts.join(":");
+      if (act === "0") return say(chatId, "Mayli — va'da yozilmadi.");
+      if (act === "d") { setSess(chatId, { step: "prdate", draft: { orderId } }); return say(chatId, "Qaysi kuni? Sanani yozing, masalan: <b>17</b> yoki <b>17.12</b>", [[btn("Bekor", "cb:no")]]); }
+      return savePromise(chatId, emp, orderId, ins.addDays(today(), Number(act) || 1));
+    }
+    if (data.startsWith("cb:rp:")) {
+      try {
+        const { it, tx } = payRecurring(emp, data.slice(6), null, "bot");
+        const r = { kind: "exp", id: tx.id, line: it.line, amount: it.amount, at: Date.now(), empId: emp.id };
+        recent.set(r.id, r);
+        return say(chatId, savedText(r), savedRows(emp, r));
+      } catch (e) { return say(chatId, `❌ Saqlanmadi: ${esc(e.message)}`); }
+    }
+    if (data === "cb:rl") return say(chatId, "Mayli, keyinroq. Kalendarda 📌 bo'lib turadi.");
     if (data.startsWith("cnt:")) {
       const [, act, line] = data.split(":");
       if (!linesOf(emp).includes(line)) return;
@@ -843,7 +1085,9 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       try {
         if (d.kind === "pay") {
           const r = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti");
-          return say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\n${esc(r.order.orderNumber)} · ${esc(r.order.customer)} — qarz qoldi ${fmt(r.due)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`);
+          await say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\n${esc(r.order.orderNumber)} · ${esc(r.order.customer)} — qarz qoldi ${fmt(r.due)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`);
+          if (r.due > 0) await askPromise(chatId, r.order.id, r.due);
+          return;
         }
         if (d.kind === "new") {
           const r = quotes.createBareOrder({ customer: d.name, telegramUsername: d.tg, price: d.price, paid: d.amount, stage: d.stage, manager: d.manager, line: d.line, user: emp, comment: "Kassa boti" });
@@ -932,7 +1176,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const entry = !isCb ? parseEntry(text) : null;
     const isCmd = /^\/(kassa|menu|kalendar)\b/i.test(text) || text === MENU.kassa;
     const menu = text === MENU.out ? "out" : text === MENU.in ? "in" : null;
-    if (!isCb && !entry && !isCmd && !menu && !(s && ["price", "count", "reason", "tplamt", "payamt", "inamt", "linkphone"].includes(s.step))) return false;
+    if (!isCb && !entry && !isCmd && !menu && !(s && ["price", "count", "reason", "tplamt", "payamt", "inamt", "linkphone", "prdate"].includes(s.step))) return false;
     const emp = m.empId ? activeEmps().find((e) => e.id === m.empId) : null;
     if (isCb) {
       bot.api("answerCallbackQuery", { callback_query_id: m.callback.id }).catch(() => {});
@@ -958,6 +1202,12 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (/^\/menu\b/i.test(text)) { sessions.delete(chatId); await sendMenu(chatId, `Tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b>`); return true; }
     if (menu === "out") { await showOut(chatId); return true; }
     if (menu === "in") { await showIn(chatId, emp); return true; }
+    if (s && s.step === "prdate" && !entry) {
+      const date = parseDay(text);
+      if (!date) { await say(chatId, "Sanani tushunmadim. Masalan: <b>17</b> yoki <b>17.12</b>"); return true; }
+      sessions.delete(chatId);
+      await savePromise(chatId, emp, s.draft.orderId, date); return true;
+    }
     if (s && s.step === "linkphone" && !entry) { await onLinkPhone(chatId, emp, s, text); return true; }
     if (s && s.step === "tplamt" && !entry) {
       const v = parseAmount(text); const t = tplCfg().items.find((x) => x.id === s.draft.tplId);
@@ -1024,9 +1274,52 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     }
     return true;
   }
-  if (startScheduler) { const t = setInterval(() => { eveningTick().catch((e) => console.error("Kechki sanash:", e.message)); }, 30 * 1000); t.unref?.(); }
+  // ---- 190: ertalabki eslatma — bugungi 💰 va'dalar va 📌 doimiy xarajatlar ----
+  function morningText(emp, date) {
+    const ls = linesOf(emp);
+    const orders = list("uvix:orders");
+    const byOrder = new Map(orders.filter(Boolean).map((o) => [o.id, o]));
+    const ps = promList().filter((p) => ls.includes(p.line)).map((p) => ({ p, st: ins.promiseStatus(p, byOrder.get(p.orderId), date) }));
+    const todayP = ps.filter((x) => x.st === "open" && x.p.date === date).map((x) => x.p);
+    const late = ps.filter((x) => x.st === "late");
+    const txs = list("uvix:transactions");
+    const lOf = lineOfTx(orderLines(orders));
+    const pins = recCfg().items.filter((it) => !it.deletedAt && ls.includes(it.line)).filter((it) => { const st = ins.recurringStatus(it, txs, ymOf(date), date, lOf); return !st.paid && st.due === date; });
+    if (!todayP.length && !late.length && !pins.length) return null;
+    const leads = new Map(list("uvix:leads").filter(Boolean).map((l) => [l.id, l]));
+    const phone = (p) => { const o = byOrder.get(p.orderId); const ph = o?.phone || leads.get(o?.leadId)?.phone || ""; return ph ? ` · ${esc(ph)}` : ""; };
+    let text = `☀️ <b>Bugun · ${dayLabel(date)}</b>`;
+    if (todayP.length) text += `\n\n💰 <b>Va'dalar</b>\n${todayP.map((p) => `• ${esc(p.customer)} — <b>${fmt(p.amount)}</b> (${esc(p.orderNumber)})${phone(p)}`).join("\n")}`;
+    if (late.length) text += `\n\n⏰ Muddati o'tgan va'dalar: <b>${late.length}</b> ta — ${late.slice(0, 3).map((x) => esc(x.p.customer)).join(", ")}${late.length > 3 ? "…" : ""}`;
+    if (pins.length) text += `\n\n📌 <b>Bugun to'lanadi</b>\n${pins.map((it) => `• ${esc(it.name)} — <b>${fmt(it.amount)}</b> · ${NAME[it.line]} naqd`).join("\n")}`;
+    const rows = pins.slice(0, 4).map((it) => [btn(`✓ ${String(it.name).slice(0, 24)} to'landi`, `cb:rp:${it.id}`), btn("Keyinroq", "cb:rl")]);
+    return { text, rows };
+  }
+  async function morningTick() {
+    const st = readJson("uvix:settings", {}) || {};
+    if (st.cashMorningOn === false) return false;
+    const time = /^\d{2}:\d{2}$/.test(st.cashMorningTime || "") ? st.cashMorningTime : "09:00";
+    const { date, hm } = localNow(now());
+    if (hm < time) return false;
+    const sent = readJson("uvix:cashMorningSent", {}) || {};
+    if (sent.date === date) return false;
+    write("uvix:cashMorningSent", { date, at: now().toISOString() });
+    for (const e of activeEmps().filter(canCash)) {
+      if (!bot?.isLinked?.(e.id)) continue;
+      const v = morningText(e, date);
+      if (v) await bot.sendToEmployee(e.id, v.text, v.rows.length ? { reply_markup: { inline_keyboard: v.rows } } : undefined);
+    }
+    return true;
+  }
+  if (startScheduler) {
+    const t = setInterval(() => {
+      eveningTick().catch((e) => console.error("Kechki sanash:", e.message));
+      morningTick().catch((e) => console.error("Ertalabki eslatma:", e.message));
+    }, 30 * 1000);
+    t.unref?.();
+  }
 
-  return { handle, eveningTick, recordCount, day, _sessions: sessions };
+  return { handle, eveningTick, morningTick, morningText, checkRepeat, makePromise, recordCount, day, _sessions: sessions };
 };
 module.exports.parseEntry = parseEntry;
 module.exports.guessCategory = guessCategory;

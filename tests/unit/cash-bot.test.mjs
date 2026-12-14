@@ -72,11 +72,13 @@ test("buyurtma raqami bilan to'lov: 183 — savolsiz darhol yoziladi («↩ Beko
   await t.say("adm", "+900 000 UV-261205-003");
   assert.match(t.last().text, /qarzdan \(800 000\) ko'p/);
   await t.say("adm", "+500 000 uv-261205-003");
-  assert.ok(t.btns().some((b) => b.text === "↩ Bekor"));
+  const saved = t.msgs[t.msgs.length - 2]; // oxirgisi — 190: «💰 Qolgani qachon?»
+  assert.ok(t.btns(saved).some((b) => b.text === "↩ Bekor"));
   const o = t.read("uvix:orders")[0];
   assert.equal(o.payments.length, 2);
   assert.deepEqual([o.payments[1].amount, o.payments[1].paymentType, o.payments[1].createdBy], [500000, "naqd", "Admin"]);
-  assert.match(t.last().text, /qarz qoldi 300 000/);
+  assert.match(saved.text, /qarz qoldi 300 000/);
+  assert.match(t.last().text, /Qolgani <b>300 000<\/b> qachon/);
 });
 
 test("mijoz ismi / @telegram bilan qidirish → ochiq buyurtmaga to'lov", async () => {
@@ -367,4 +369,166 @@ test("187: «💵 Kassa» — oy kalendari (🟢/🔴/⚠), kun yozuvlari, o'tga
   await t.cash.handle({ empId: "adm", chatId: "c-adm", callback: { id: "q", data: "cal:d:UVIXPRINT:2026-11-01", message: { message_id: 1 } } });
   assert.match(t.last().text, /Eski kun/);
   assert.ok(!t.btns().some((b) => /shu kunga/.test(b.text)));
+});
+
+// ---- 190: aqlli belgilar (⚡ 🔁 📌 💰) ----
+const ins = breq("./cash-insights.js");
+const exp = (date, amount, note = "", extra = {}) => ({ id: `t${date}${amount}${note}`, type: "chiqim", date, amount, paymentType: "naqd", note, category: "Ijara", subcategory: "Sex", line: "UVIXPRINT", createdAt: `${date}T05:00:00Z`, ...extra });
+
+test("⚡ g'ayrioddiy kun: 30 kunlik o'rtachadan 2× ko'p, kamida 7 kunlik tarix", () => {
+  const outs = { "2026-12-09": 1400000 };
+  for (let i = 1; i <= 30; i++) outs[ins.addDays("2026-12-09", -i)] = 450000;
+  const outOf = (d) => outs[d] || 0;
+  const a = ins.anomalyOf("2026-12-09", outOf, null);
+  assert.equal(a.ratio, 3.1); assert.equal(a.avg, 450000);
+  assert.equal(ins.anomalyOf("2026-12-08", outOf, null), null, "odatdagi kun");
+  assert.equal(ins.anomalyOf("2026-12-09", outOf, "2026-12-05"), null, "tarix 7 kundan kam");
+  assert.equal(ins.anomalyOf("2026-12-09", () => 0, null), null);
+});
+
+test("🔁 takroriy farq: 3 kun ketma-ket yoki 7 kunda 2+ kamomad; faqat so'nggi 3 kun faol", () => {
+  const r = ins.diffAlerts([{ date: "2026-12-08", diff: -60000 }, { date: "2026-12-09", diff: -70000 }, { date: "2026-12-10", diff: 50000 }, { date: "2026-12-11", diff: 0 }], "2026-12-12");
+  assert.deepEqual([...r.marked].sort(), ["2026-12-08", "2026-12-09", "2026-12-10"]);
+  assert.equal(r.alert.kind, "streak"); assert.equal(r.alert.total, -80000);
+  const w = ins.diffAlerts([{ date: "2026-12-01", diff: -10000 }, { date: "2026-12-05", diff: -20000 }], "2026-12-06");
+  assert.equal(w.alert.kind, "week"); assert.deepEqual(w.alert.dates, ["2026-12-01", "2026-12-05"]);
+  assert.equal(ins.diffAlerts([{ date: "2026-12-01", diff: -10000 }, { date: "2026-12-05", diff: -20000 }], "2026-12-20").alert, null, "eski — faol emas");
+  assert.equal(ins.diffAlerts([{ date: "2026-12-01", diff: -10000 }, { date: "2026-12-09", diff: -20000 }], "2026-12-10").alert, null, "7 kundan uzoq");
+});
+
+test("📌 doimiy xarajat: 3 oy, ±3 kun, ±15% → taklif; rad etilgani / qo'shilgani qayta taklif qilinmaydi", () => {
+  const txs = [exp("2026-09-05", 3000000, "ijara"), exp("2026-10-06", 3000000, "ijara"), exp("2026-11-04", 3100000, "ijara"), exp("2026-12-01", 45000, "taksi", { category: "Logistika", subcategory: "Taxi" })];
+  const s = ins.findRecurring(txs, "UVIXPRINT", "2026-12-14");
+  assert.equal(s.length, 1);
+  assert.deepEqual([s[0].day, s[0].amount, s[0].category, s[0].months.join(",")], [5, 3000000, "Ijara", "2026-09,2026-10,2026-11"]);
+  assert.equal(ins.findRecurring(txs, "UVONYX", "2026-12-14").length, 0, "boshqa kassa");
+  assert.equal(ins.findRecurring(txs, "UVIXPRINT", "2026-12-14", { declined: { [`UVIXPRINT|${s[0].key}`]: 1 } }).length, 0);
+  assert.equal(ins.findRecurring(txs, "UVIXPRINT", "2026-12-14", { items: [{ line: "UVIXPRINT", key: s[0].key }] }).length, 0);
+  const far = [exp("2026-09-05", 3000000, "ijara"), exp("2026-10-20", 3000000, "ijara"), exp("2026-11-05", 3000000, "ijara")];
+  assert.equal(ins.findRecurring(far, "UVIXPRINT", "2026-12-14").length, 0, "sana ±3 kundan uzoq");
+  const item = { id: "r1", key: s[0].key, line: "UVIXPRINT", day: 5, amount: 3000000, createdAt: "2026-11-20T00:00:00Z" };
+  assert.deepEqual(ins.recurringStatus(item, txs, "2026-12", "2026-12-14"), { due: "2026-12-05", paid: null, stale: false });
+  assert.equal(ins.recurringStatus(item, txs, "2026-11", "2026-12-14").paid.amount, 3100000);
+  assert.equal(ins.recurringStatus({ ...item, day: 31 }, txs, "2026-02", "2026-12-14").due, "2026-02-28");
+});
+
+test("💰 va'da holati: to'lansa yopiladi, muddati o'tsa — late", () => {
+  const o = { id: "o1", agreementUzs: 2000000, payments: [{ id: "p", amount: 1200000 }] };
+  const p = { orderId: "o1", amount: 800000, date: "2026-12-17", baseIds: ["p"] };
+  assert.equal(ins.promiseStatus(p, o, "2026-12-14"), "open");
+  assert.equal(ins.promiseStatus(p, o, "2026-12-18"), "late");
+  assert.equal(ins.promiseStatus(p, { ...o, payments: [...o.payments, { id: "q", amount: 800000 }] }, "2026-12-18"), "done");
+  assert.equal(ins.promiseStatus({ ...p, dropped: true }, o, "2026-12-14"), "dropped");
+});
+
+test("💰 bot: qisman to'lovdan keyin «Qolgani qachon?» → Haftada / 📅 Sana → va'da; ertalab eslatma", async () => {
+  const t = setup({ orders: [ORDER] });
+  await t.say("adm", "+300 000 UV-261205-003");
+  await t.tap("adm", "Haftada");
+  let ps = t.read("uvix:cashPromises");
+  assert.deepEqual([ps.length, ps[0].amount, ps[0].date, ps[0].via], [1, 500000, "2026-12-16", "bot"]);
+  assert.match(t.last().text, /16-dekabr/);
+  // qayta va'da — eskisi almashtiriladi
+  await t.say("adm", "+100 000 UV-261205-003");
+  await t.tap("adm", "📅 Sana");
+  await t.say("adm", "5");
+  ps = t.read("uvix:cashPromises");
+  assert.equal(ps[0].date, "2027-01-05", "o'tgan kun → keyingi oy");
+  assert.equal(ps[0].amount, 400000);
+  assert.ok(ps[1].dropped, "eski va'da yopildi");
+  await t.say("adm", "+100 000 UV-261205-003");
+  await t.tap("adm", "Bilmayman");
+  assert.equal(t.read("uvix:cashPromises").length, 2);
+  // ertalab — bugungi va'da
+  const all = t.read("uvix:cashPromises"); all[0].date = "2026-12-09"; t.kv.set("uvix:cashPromises", JSON.stringify(all));
+  const m = t.cash.morningText(EMPS[0], "2026-12-09");
+  assert.match(m.text, /Va'dalar[\s\S]*Aziz \(Mebel Pro\) — <b>400 000<\/b>/);
+  assert.equal(t.cash.morningText(EMPS[1], "2026-12-09"), null, "ONYX menejeriga UVIX va'dasi yo'q");
+  await t.cash.morningTick();
+  assert.equal(t.dm.filter((d) => /Bugun/.test(d.text)).length, 1, "faqat UVIX ko'radigan rahbarga");
+  await t.cash.morningTick();
+  assert.equal(t.dm.filter((d) => /Bugun/.test(d.text)).length, 1, "kuniga bir marta");
+});
+
+test("📌 API: taklif → qo'shish → kalendarda sanasida → «✓ To'landi» → yopiladi; o'chirish", async () => {
+  const t = setup();
+  t.kv.set("uvix:transactions", JSON.stringify([exp("2026-09-05", 3000000, "ijara"), exp("2026-10-06", 3000000, "ijara"), exp("2026-11-04", 3000000, "ijara")]));
+  let c = await t.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } });
+  const sg = c.data.insights.suggest;
+  assert.equal(sg.amount, 3000000);
+  const add = await t.call("POST /api/kassa/recurring/add", { body: { line: "UVIXPRINT", key: sg.key } });
+  assert.ok(add.data.ok);
+  c = await t.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } });
+  assert.equal(c.data.insights.suggest, null, "qo'shilgani qayta taklif qilinmaydi");
+  const d5 = c.data.days.find((d) => d.date === "2026-12-05");
+  assert.equal(d5.pins[0].name, "ijara"); assert.ok(d5.pins[0].late);
+  const day = await t.call("GET /api/kassa/day", { query: { line: "UVIXPRINT", date: "2026-12-05" } });
+  assert.equal(day.data.pins.length, 1);
+  const pay = await t.call("POST /api/kassa/recurring/pay", { body: { id: add.data.item.id, date: "2026-12-05" } });
+  assert.equal(pay.data.record.amount, 3000000);
+  const tx = t.read("uvix:transactions")[0];
+  assert.deepEqual([tx.date, tx.category, tx.recurringId, tx.source], ["2026-12-05", "Ijara", add.data.item.id, "tgapp"]);
+  c = await t.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } });
+  assert.equal(c.data.days.find((d) => d.date === "2026-12-05").pins, undefined, "to'langan");
+  await t.call("POST /api/kassa/recurring/delete", { body: { id: add.data.item.id } });
+  assert.equal((await t.call("GET /api/kassa/recurring")).data.items.length, 0);
+  // rad etish
+  const t2 = setup();
+  t2.kv.set("uvix:transactions", JSON.stringify([exp("2026-09-05", 3000000, "ijara"), exp("2026-10-06", 3000000, "ijara"), exp("2026-11-04", 3000000, "ijara")]));
+  await t2.call("POST /api/kassa/recurring/decline", { body: { line: "UVIXPRINT", key: sg.key } });
+  assert.equal((await t2.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } })).data.insights.suggest, null);
+});
+
+test("🔁 sanashda 3 kun ketma-ket farq → rahbarga bir marta xabar; kalendarda ogohlantirish va belgilar", async () => {
+  const t = setup();
+  t.kv.set("uvix:transfers", JSON.stringify([
+    { id: "c1", kind: "count", date: "2026-12-07", line: "UVIXPRINT", type: "naqd", expected: 0, counted: 0, diff: -60000, createdAt: "2026-12-07T15:00:00Z" },
+    { id: "c2", kind: "count", date: "2026-12-08", line: "UVIXPRINT", type: "naqd", expected: 0, counted: 0, diff: -70000, createdAt: "2026-12-08T15:00:00Z" },
+  ]));
+  await t.say("adm", "/kassa");
+  await t.tap("adm", "Boshqa summa");
+  await t.say("adm", "50 000");
+  const al = t.dm.filter((d) => /🔁/.test(d.text));
+  assert.equal(al.length, 1, "uchinchi kun sanalganda — rahbarga ogohlantirish");
+  assert.match(al[0].text, /3 kun ketma-ket farq[\s\S]*7-dek −60 000 · 8-dek −70 000/);
+  const t3 = setup();
+  t3.kv.set("uvix:transfers", t.kv.get("uvix:transfers"));
+  assert.equal(t3.cash.checkRepeat("UVIXPRINT").kind, "streak");
+  assert.equal(t3.dm.filter((d) => /3 kun ketma-ket farq/.test(d.text)).length, 1);
+  t3.cash.checkRepeat("UVIXPRINT");
+  assert.equal(t3.dm.filter((d) => /🔁/.test(d.text)).length, 1, "bir marta");
+  const c = await t3.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } });
+  assert.match(c.data.insights.alert.text, /3 kun ketma-ket farq/);
+  assert.ok(["2026-12-07", "2026-12-08", "2026-12-09"].every((d) => c.data.days.find((x) => x.date === d).rep));
+});
+
+test("⚡ API: kunda belgi, kun oynasida sabab; «Normal» bilan olib tashlanadi", async () => {
+  const t = setup();
+  const txs = [exp("2026-12-09", 1100000, "plyonka", { category: "Material", subcategory: "Plyonka" }), exp("2026-12-09", 300000, "obed", { category: "Boshqa", subcategory: "Boshqa" })];
+  for (let i = 1; i <= 20; i++) txs.push(exp(ins.addDays("2026-12-09", -i), 400000, "taksi", { category: "Logistika", subcategory: "Taxi" }));
+  t.kv.set("uvix:transactions", JSON.stringify(txs));
+  let c = await t.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } });
+  assert.equal(c.data.days.find((d) => d.date === "2026-12-09").ax, 5.3, "30 kun: 20 kun × 400k, qolgani 0");
+  assert.equal(c.data.days.find((d) => d.date === "2026-12-08").ax, undefined);
+  const day = await t.call("GET /api/kassa/day", { query: { line: "UVIXPRINT", date: "2026-12-09" } });
+  assert.equal(day.data.ax.top.amount, 1100000); assert.equal(day.data.ax.top.share, 79);
+  await t.call("POST /api/kassa/insight/dismiss", { body: { line: "UVIXPRINT", date: "2026-12-09" } });
+  c = await t.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } });
+  assert.equal(c.data.days.find((d) => d.date === "2026-12-09").ax, undefined);
+});
+
+test("💰 API: va'da (mini-ilova) — sana chegarasi, qarzdan ko'p emas, kalendarda va kutilayotgan kirimda", async () => {
+  const t = setup({ orders: [ORDER] });
+  assert.equal((await t.call("POST /api/kassa/promise", { body: { orderId: "o1", date: "2026-12-01" } })).code, 400);
+  assert.equal((await t.call("POST /api/kassa/promise", { body: { orderId: "o1", date: "2026-12-20", amount: 900000 } })).code, 400);
+  const r = await t.call("POST /api/kassa/promise", { body: { orderId: "o1", date: "2026-12-20" } });
+  assert.equal(r.data.promise.amount, 800000);
+  const c = await t.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } });
+  assert.equal(c.data.days.find((d) => d.date === "2026-12-20").proms[0].customer, "Aziz (Mebel Pro)");
+  assert.deepEqual([c.data.insights.expected.in, c.data.insights.expected.nIn], [800000, 1]);
+  const fut = await t.call("GET /api/kassa/day", { query: { line: "UVIXPRINT", date: "2026-12-20" } });
+  assert.ok(fut.data.future); assert.equal(fut.data.proms.length, 1);
+  assert.equal((await t.call("POST /api/kassa/promise", { body: { orderId: "o1", date: "2026-12-20" }, user: EMPS[1] })).code, 403, "ONYX menejeri UVIX buyurtmasiga emas");
+  await t.call("POST /api/kassa/promise/drop", { body: { id: r.data.promise.id } });
+  assert.equal((await t.call("GET /api/kassa/calendar", { query: { line: "UVIXPRINT" } })).data.days.find((d) => d.date === "2026-12-20").proms, undefined);
 });
