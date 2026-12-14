@@ -5,7 +5,6 @@ import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CreditCard, Fi
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
-import { SplitCashModal } from "./pul/SplitCashModal.jsx";
 import { bulkMarkCardTx, fetchCardTx, fetchCashDay, markCardTx, saveCashCount } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
 import { BindChatModal } from "./pul/BindChatModal.jsx";
@@ -79,7 +78,6 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const setInSub = (v) => { setInSubRaw(v); try { localStorage.setItem("uvix:pulInSub", v); } catch { /* */ } };
   const [opening, setOpening] = useState(false);
   const [bind, setBind] = useState(null); // 178: { dir, id } — chat orqali bog'lash oynasi
-  const [splitInc, setSplitInc] = useState(null); // 193: naqd kirimni taqsimlash
   useEffect(() => { if (isAdmin) fetchCardTx().then(setCardData).catch(() => {}); }, [isAdmin]);
   const [wsel, setWselRaw] = useState(() => { try { return localStorage.getItem("uvix:pulWallet") || ""; } catch { return ""; } });
   const setWsel = (v) => { setWselRaw(v); try { localStorage.setItem("uvix:pulWallet", v); } catch { /* */ } };
@@ -206,7 +204,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     return { id: `cash:${r.id}`, cashId: r.id, src: "cash", dir: "in", amount: Number(r.amount) || 0, at, merchant: r.note || "Boshqa kirim", kind: "Naqd", line: r.to?.line || "UVIXPRINT", who: r.createdBy || "", card: "" };
   }), [active]);
   const openCard = (dir) => [...cardItems.filter((t) => t.dir === dir && !t.personal && !t.orderId && !t.txId), ...(dir === "in" ? cashIn : [])].sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const openBind = (dir, item0, day) => { const q = openCard(dir); const item = item0?.id ? q.find((x) => x.id === item0.id) || item0 : item0; if (q.length) setBind({ dir, id: item?.id || null, day: day || (item?.at ? localDateStr(new Date(item.at)) : null) }); };
+  const openBind = (dir, item0, day, mode = "one") => { const q = openCard(dir); const item = item0?.id ? q.find((x) => x.id === item0.id) || item0 : item0; if (q.length) setBind({ dir, id: item?.id || null, day: day || (item?.at ? localDateStr(new Date(item.at)) : null), mode }); };
   const rxFlag = transactions.filter((t) => !t.deletedAt && (t.type || "chiqim") === "chiqim" && (!t.category || t.category === "Kategoriyasiz") && String(t.date).startsWith(curMonth)).length;
   const seg = (on, l, v, go) => (
     <button key={v} type="button" onClick={go} aria-pressed={on} data-moves={v}
@@ -271,11 +269,10 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={confirmCard} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
         onLinkCard={linkCards} onBindChat={(t) => openBind("in", t)} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
       {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
-        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => setSplitInc(inc) : null} />}
-      {splitInc && <SplitCashModal income={splitInc} orders={orders} onClose={() => setSplitInc(null)} onDone={(r) => { if (r.orders?.length) onServerChange?.({ orders: r.orders }); if (r.transfers) setTransfersLocal(r.transfers); }} />}
+        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => openBind("in", { id: `cash:${inc.id}` }, null, "split") : null} />}
       {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} />}
-      {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}
+      {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} startMode={bind.mode} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}
         onLinkPay={(oid, pays) => onAddPayment?.(oid, pays)} onConfirmCard={confirmCard} onSaveTx={(tx) => onSaveTx?.(tx)} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)} onDeleteTxIds={(ids) => onDeleteTxIds?.(ids)}
         onConfirmPayments={(items) => onConfirmPayments?.(items)} onCardItems={mergeCard} onTransfers={(list) => setTransfersLocal(list)} onOrdersFromServer={(os) => onOrdersFromServer?.(os)} onClose={() => setBind(null)} />}
       {cur === "cards" && isAdmin && <CardsManager settings={settings} data={cardData} onData={setCardData} />}

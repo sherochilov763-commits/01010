@@ -443,7 +443,8 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
         const date = /^\d{4}-\d{2}-\d{2}$/.test(String(n.date || "")) && String(n.date) <= today() ? String(n.date) : today();
         if (!customer) return res.status(400).json({ error: "bad_new", message: `${i + 1}-qator: mijoz nomini yozing` });
         if (!(price > 0) || amount > price) return res.status(400).json({ error: "bad_new", message: `${i + 1}-qator: narx to'lovdan (${fmt(amount)}) kam bo'lmasin` });
-        parts.push({ kind: "new", customer, title, price, date, amount });
+        const tg = { telegramChatId: String(n.telegramChatId || "").slice(0, 40), telegramUsername: String(n.telegramUsername || "").replace(/^@/, "").slice(0, 40), leadId: String(n.leadId || "").slice(0, 60), phone: String(n.phone || "").slice(0, 40) };
+        parts.push({ kind: "new", customer, title, price, date, amount, tg, chatId: tg.telegramChatId || null });
       } else {
         const o = orders.find((x) => x && x.id === String(p?.orderId || "") && !x.deletedAt);
         if (!o) return res.status(404).json({ error: "not_found", message: `${i + 1}-qator: buyurtma topilmadi` });
@@ -451,7 +452,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
         const u = (used.get(o.id) || 0) + amount;
         if (u > dueOf(o)) return res.status(400).json({ error: "over_due", message: `${o.orderNumber}: summa qarzdan (${fmt(dueOf(o))}) ko'p` });
         used.set(o.id, u);
-        parts.push({ kind: "order", orderId: o.id, amount });
+        parts.push({ kind: "order", orderId: o.id, amount, chatId: p.chatId ? String(p.chatId).slice(0, 40) : null });
       }
     }
     if (!parts.length) return res.status(400).json({ error: "empty", message: "Kamida bitta buyurtma qo'shing" });
@@ -463,18 +464,34 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
       for (const p of parts) {
         let orderId = p.orderId, created = false;
         if (p.kind === "new") {
-          const x = quotes.createBareOrder({ customer: p.customer, price: p.price, paid: 0, line, user: emp, comment: "Taqsimlash" });
+          const x = quotes.createBareOrder({ customer: p.customer, telegramUsername: p.tg.telegramUsername, price: p.price, paid: 0, line, user: emp, comment: "Taqsimlash" });
           const os = list("uvix:orders");
           const o = os.find((y) => y && y.id === x.order.id);
-          if (o) { o.date = p.date; o.title = p.title; o.source = "split"; write("uvix:orders", os); }
+          // 194: chatdan ochilgan — mavjud lidga ulanadi (yangi lid o'chiriladi) yoki yangi lidga chat yoziladi
+          const leads = list("uvix:leads");
+          const old = p.tg.leadId && leads.find((l) => l && l.id === p.tg.leadId && !l.deletedAt);
+          const fresh = leads.find((l) => l && l.id === x.lead?.id);
+          if (o) {
+            o.date = p.date; o.title = p.title; o.source = "split";
+            if (p.tg.telegramChatId) o.telegramChatId = p.tg.telegramChatId;
+            if (old) { o.leadId = old.id; o.customer = old.customer || o.customer; old.orderIds = [...new Set([...(old.orderIds || []), o.id])]; if (!old.orderId) old.orderId = o.id; }
+            write("uvix:orders", os);
+          }
+          if (old && fresh) write("uvix:leads", leads.filter((l) => l !== fresh));
+          else if (fresh) { if (p.tg.telegramChatId) fresh.telegramChatId = p.tg.telegramChatId; if (p.tg.phone) fresh.phone = p.tg.phone; fresh.orderId = x.order.id; write("uvix:leads", leads); }
           orderId = x.order.id; created = true;
         }
         const y = quotes.payOrderCash(orderId, p.amount, emp, `Naqd · taqsimlangan (${String(r.note || "Boshqa kirim").slice(0, 40)})`, r.date, "split");
-        done.push({ orderId, orderNumber: y.order.orderNumber, customer: y.order.customer, paymentId: y.payment.id, amount: p.amount, ...(created ? { created: true } : {}) });
+        done.push({ orderId, orderNumber: y.order.orderNumber, customer: y.order.customer, paymentId: y.payment.id, amount: p.amount, ...(created ? { created: true } : {}), ...(p.chatId ? { chatId: p.chatId } : {}) });
       }
     } catch (e) {
       for (const d of done) { try { quotes.undoCashPayment(d.orderId, d.paymentId, emp); } catch { /* */ } }
       return res.status(e.status || 400).json({ error: "bad_request", message: e.message });
+    }
+    if (done.some((d) => d.chatId)) { // 194: to'lov qaysi chat asosida yozilgani
+      const os = list("uvix:orders");
+      for (const d of done) if (d.chatId) { const pp = (os.find((o) => o && o.id === d.orderId)?.payments || []).find((x) => x && x.id === d.paymentId); if (pp) pp.chatId = d.chatId; }
+      write("uvix:orders", os);
     }
     const all2 = list("uvix:transfers");
     const r2 = all2.find((x) => x && x.id === r.id);

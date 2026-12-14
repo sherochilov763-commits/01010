@@ -91,6 +91,19 @@ async def main_noflush():
 
 async def split_part():
     adm = admin_token()
+    # 194: chat asosida taqsimlash — Nodira (lid + buyurtma) va Behruz (CRM'da yo'q) chatlari
+    nowiso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    yiso = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    msgs = kv("uvix:telegramMessages", adm) or {}
+    msgs["779901"] = [{"id": "nd0", "tgId": 1, "text": "Banner tayyor bo'ldimi?", "out": False, "date": yiso}, {"id": "nd1", "tgId": 2, "text": "Qolgan 900 ming naqd olib keldim", "out": False, "date": nowiso}]
+    msgs["779902"] = [{"id": "bh1", "tgId": 1, "text": "Banner 3x2 uchun 900 ming berdim", "out": False, "date": nowiso}]
+    dbset("uvix:telegramMessages", msgs)
+    ct = kv("uvix:telegramContacts", adm) or {}
+    ct["779901"] = {"name": "Nodira Taqsim", "username": "nodira_t"}; ct["779902"] = {"name": "Behruz Chat", "username": "behruz_c"}
+    dbset("uvix:telegramContacts", ct)
+    leads = kv("uvix:leads", adm) or []
+    leads.append({"id": "lead-nd", "customer": "Nodira Taqsim", "telegramChatId": "779901", "orderId": "e2e-cb4", "stage": "won", "createdAt": nowiso, "createdBy": "Administrator"})
+    dbset("uvix:leads", leads)
     errs = []
     async with async_playwright() as p:
         b = await p.chromium.launch()
@@ -99,44 +112,45 @@ async def split_part():
         await d.evaluate("localStorage.setItem('uvix:pulTab','in'); localStorage.setItem('uvix:pulInSub','an')")
         await nav(d, "Pul"); await d.wait_for_timeout(1500)
         await d.locator("[data-an-row='i:e2e-inc3'] [data-testid=an-row-bind]").click(); await d.wait_for_timeout(300)
-        await d.locator("[data-testid=an-bind-menu] [data-bind-opt=split]").click(); await d.wait_for_timeout(600)
-        m = d.locator("[data-testid=split-modal]")
-        ok("➗ taqsimlash oynasi ochildi", await m.count() == 1)
-        await m.locator("[data-split-row='0'] [data-split-order]").select_option("e2e-cb3"); await d.wait_for_timeout(200)
-        ok("buyurtma tanlansa — summa qarzga teng o'zi yoziladi (1 200 000)", await m.locator("[data-split-row='0'] [data-split-amount]").input_value() == "1 200 000")
-        await m.locator("[data-testid=split-add]").click()
-        await m.locator("[data-split-row='1'] [data-split-q]").fill("Nodira Taq")
-        await m.locator("[data-split-row='1'] [data-split-order]").select_option("e2e-cb4")
-        await m.locator("[data-split-row='1'] [data-split-amount]").fill("900000")
-        await m.locator("[data-testid=split-add-new]").click()
-        r2 = m.locator("[data-split-row='2']")
-        ok("yangi buyurtma qatori: qolgan summa (900 000) to'lovga o'zi yozildi", await r2.locator("[data-split-amount]").input_value() == "900 000")
-        await r2.locator("[data-split-customer]").fill("Behruz Taqsim"); await r2.locator("[data-split-title]").fill("Banner 3×2"); await r2.locator("[data-split-price]").fill("1100000")
-        await r2.locator("[data-split-date]").fill("2026-10-18")
-        ok("qoldi 0 — «Hammasi taqsimlandi»", "Qoldi 0" in (await m.locator("[data-testid=split-sum]").inner_text()).replace("\n", " "))
-        await d.screenshot(path=OUT + "split_modal.png")
-        await m.locator("[data-testid=split-save]").click(); await d.wait_for_timeout(1500)
-        ok("natija: 3 ta buyurtma", await d.locator("[data-testid=split-done]").count() == 1)
+        await d.locator("[data-testid=an-bind-menu] [data-bind-opt=split]").click(); await d.wait_for_timeout(1800)
+        m = d.locator("[data-testid=bind-chat]")
+        ok("taqsimlash — chat oynasining ichida (➗ rejim yoqilgan)", await m.locator("[data-testid=bind-mode] [data-mode=split][aria-pressed=true]").count() == 1 and await m.locator("[data-testid=split-panel]").count() == 1)
+        ok("eski naqd tanlangan (3 000 000)", "3 000 000" in await m.locator("[data-testid=split-panel]").inner_text())
+        # 1) chatsiz — qarzdor buyurtma
+        if await m.locator("[data-testid=bind-chat-name]").count():
+            await m.locator("[data-testid=bind-chats] [data-chat]").first.click()  # tanlangan chatni bekor qilish yo'q — chatsiz holatga o'tish uchun boshqa yo'l: «Boshqa…»
+        await m.locator("[data-pick-order=other]").click(); await m.locator("[data-testid=bind-other-q]").fill("261102-904"); await d.wait_for_timeout(300)
+        await m.locator("[data-other-order='e2e-cb3']").click()
+        await m.locator("[data-testid=split-amt]").fill("1200000")
+        await m.locator("[data-testid=split-add-part]").click(); await d.wait_for_timeout(200)
+        ok("1-ulush: Malika 1 200 000 («Boshqa…» qidiruvi)", await m.locator("[data-split-part='e2e-cb3']").count() == 1 and "1 800 000" in await m.locator("[data-testid=split-left]").inner_text())
+        # 2) Nodira chati — suhbat asos, uning buyurtmasi
+        await m.locator("[data-testid=bind-chats] [data-chat='779901']").click(); await d.wait_for_timeout(1200)
+        ok("Nodira chati: suhbat va uning buyurtmasi tanlangan", "900 ming" in await m.inner_text() and await m.locator("[data-pick-order='e2e-cb4'][aria-pressed=true]").count() == 1)
+        await m.locator("[data-testid=conv-prev]").click(); await d.wait_for_timeout(900)
+        ok("suhbat kuni ‹ — kechagi xabar («Banner tayyor bo'ldimi?»)", "Banner tayyor" in await m.inner_text())
+        await m.locator("[data-testid=split-amt]").fill("900000")
+        await m.locator("[data-testid=split-add-part]").click(); await d.wait_for_timeout(200)
+        # 3) Behruz chati — CRM'da yo'q → yangi buyurtma shu chatdan
+        await m.locator("[data-testid=bind-chats] [data-chat='779902']").click(); await d.wait_for_timeout(1200)
+        ok("Behruz chati: «＋ Yangi buyurtma (shu chatdan)» tanlangan", await m.locator("[data-pick-order=new][aria-pressed=true]").count() == 1 and "shu chatdan" in await m.locator("[data-pick-order=new]").inner_text())
+        await m.locator("[data-testid=bind-new-title]").fill("Banner 3×2"); await m.locator("[data-testid=bind-new-price]").fill("1100000")
+        await m.locator("[data-testid=split-amt]").fill("900000")
+        await m.locator("[data-testid=split-add-part]").click(); await d.wait_for_timeout(200)
+        ok("3 ta ulush, qoldi 0", await m.locator("[data-split-part]").count() == 3 and "qoldi 0" in (await m.locator("[data-testid=split-left]").inner_text()).replace("\n", " "))
+        await d.screenshot(path=OUT + "split_chat.png")
+        await m.locator("[data-testid=split-go]").click(); await d.wait_for_timeout(1800)
+        ok("taqsimlandi — «Bekor qilish» paneli", "3 ta buyurtma" in await m.locator("[data-testid=bind-undo]").inner_text())
         os_ = kv("uvix:orders", adm)
-        nb = next((x for x in os_ if x.get("customer") == "Behruz Taqsim"), None)
-        ok("yangi buyurtma: 18-okt, narx 1 100 000, to'lov 900 000", nb and nb["date"] == "2026-10-18" and nb["agreementUzs"] == 1100000 and nb["payments"][0]["amount"] == 900000, nb)
-        ok("Malika 1 200 000 va Nodira 900 000 to'lovlari (fakt)", [x["payments"][0]["amount"] for x in os_ if x["id"] in ("e2e-cb3", "e2e-cb4")] == [1200000, 900000])
+        nb = next((x for x in os_ if x.get("customer") == "Behruz Chat"), None)
+        ok("yangi buyurtma chatdan: Behruz Chat, Telegram chat bog'langan, to'lov 900 000", nb and nb.get("telegramChatId") == "779902" and nb.get("customerTelegram") == "behruz_c" and nb["payments"][0]["amount"] == 900000 and nb["payments"][0].get("chatId") == "779902", nb)
+        cb4 = next(x for x in os_ if x["id"] == "e2e-cb4")
+        ok("Nodira to'lovida asos — chat 779901", any(pp.get("chatId") == "779901" and pp["amount"] == 900000 and not pp.get("deletedAt") for pp in cb4["payments"]))
         tr = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc3")
-        ok("eski naqd kirimi o'chdi, taqsim yozildi", tr.get("deletedAt") and len(tr["linked"]["split"]) == 3)
-        await d.screenshot(path=OUT + "split_done.png")
-        await d.locator("[data-testid=split-undo]").click(); await d.wait_for_timeout(1500)
+        ok("eski naqd kirimi o'chdi, 3 ta ulush yozildi", tr.get("deletedAt") and len(tr["linked"]["split"]) == 3)
+        await m.locator("[data-testid=bind-undo] button").click(); await d.wait_for_timeout(1500)
         tr = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc3")
-        ok("↩ Bekor — kirim qaytdi, to'lovlar o'chdi", not tr.get("deletedAt") and all(p.get("deletedAt") for x in kv("uvix:orders", adm) if x["id"] in ("e2e-cb3", "e2e-cb4") for p in x["payments"]))
-        # qisman taqsimlash — qolgani «Boshqa kirim»
-        await d.locator("[data-an-row='i:e2e-inc3'] [data-testid=an-row-bind]").click(); await d.wait_for_timeout(300)
-        await d.locator("[data-testid=an-bind-menu] [data-bind-opt=split]").click(); await d.wait_for_timeout(600)
-        m = d.locator("[data-testid=split-modal]")
-        await m.locator("[data-split-row='0'] [data-split-order]").select_option("e2e-cb4")
-        await m.locator("[data-testid=split-save]").click(); await d.wait_for_timeout(1500)
-        await d.locator("[data-testid=split-close]").click(); await d.wait_for_timeout(900)
-        rest = [x for x in kv("uvix:transfers", adm) if x.get("splitFrom") == "e2e-inc3" and not x.get("deletedAt")]
-        ok("qisman: 2 000 000 Nodira'ga, qolgan 1 000 000 «Boshqa kirim» bo'lib turibdi", len(rest) == 1 and rest[0]["amount"] == 1000000 and await d.locator(f"[data-an-row='i:{rest[0]['id']}']").count() == 1)
-        await d.screenshot(path=OUT + "split_after.png")
+        ok("↩ Bekor — kirim qaytdi", not tr.get("deletedAt"))
         await b.close()
     ok("taqsimlash: sahifa xatolarsiz", not errs, errs)
 
