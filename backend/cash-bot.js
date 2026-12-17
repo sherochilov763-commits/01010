@@ -536,6 +536,76 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     audit(emp.name, `Naqd kirim bog'lanishi bekor qilindi: +${fmt(r.amount)} so'm ← ${l.orderNumber}`);
     res.json({ ok: true, order: list("uvix:orders").find((x) => x && x.id === l.orderId) || null, transfers: all });
   });
+  // ---- 198: «Boshqa kirim»ni tuzatish — faqat rahbar, sabab majburiy, o'chirish = belgi (tiklasa bo'ladi) ----
+  const incReason = (req, res) => {
+    const reason = String(req.body?.reason || "").trim().slice(0, 200);
+    if (reason.length < 2) { res.status(400).json({ error: "no_reason", message: "Sababini yozing" }); return null; }
+    return reason;
+  };
+  const incFind = (all, id, res) => {
+    const r = all.find((x) => x && x.id === String(id || "") && x.kind === "income");
+    if (!r) { res.status(404).json({ error: "not_found", message: "Kirim topilmadi" }); return null; }
+    if (r.linked) { res.status(409).json({ error: "linked", message: "Bu kirim buyurtmaga bog'langan — avval bog'lashni yeching" }); return null; }
+    return r;
+  };
+  const incWallet = (r) => `${{ naqd: "Naqd", karta: "Karta", bank: "Bank" }[payType(r.to?.type)] || "Naqd"} ${NAME[r.to?.line] || ""}`.trim();
+  const incRecon = (pairs) => { const seen = new Set(); for (const [line, date, type] of pairs) { const k = `${line}|${date}`; if (payType(type) !== "naqd" || !LINES.includes(line) || !date || date === today() || seen.has(k)) continue; seen.add(k); try { reconcile(line, date); } catch { /* */ } } };
+  app.post("/api/kassa/income/edit", requireAuth, (req, res) => {
+    const emp = adminOnly(req, res); if (!emp) return;
+    const reason = incReason(req, res); if (!reason) return;
+    const all = list("uvix:transfers");
+    const r = incFind(all, req.body?.id, res); if (!r) return;
+    if (r.deletedAt) return res.status(400).json({ error: "deleted", message: "O'chirilgan kirim — avval tiklang" });
+    const b = req.body || {};
+    const amount = b.amount == null ? Math.round(Number(r.amount) || 0) : Math.round(Number(b.amount));
+    if (!(amount > 0) || amount > 10_000_000_000) return res.status(400).json({ error: "bad_amount", message: "Summani to'g'ri kiriting" });
+    const date = b.date == null ? r.date : String(b.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today()) return res.status(400).json({ error: "bad_date", message: "Sana noto'g'ri (kelajak sana bo'lmaydi)" });
+    const line = b.line == null ? (r.to?.line || "UVIXPRINT") : String(b.line);
+    if (!LINES.includes(line)) return res.status(400).json({ error: "bad_line", message: "Korxona noto'g'ri" });
+    const type = b.type == null ? payType(r.to?.type) : String(b.type);
+    if (!["naqd", "karta", "bank"].includes(type)) return res.status(400).json({ error: "bad_type", message: "Hamyon noto'g'ri" });
+    const note = b.note == null ? (r.note || "") : String(b.note).trim().slice(0, 200);
+    const before = { amount: Math.round(Number(r.amount) || 0), date: r.date, line: r.to?.line || "UVIXPRINT", type: payType(r.to?.type), note: r.note || "" };
+    const after = { amount, date, line, type, note: note || "Boshqa kirim" };
+    const ch = Object.keys(after).filter((k) => String(after[k]) !== String(before[k]));
+    if (!ch.length) return res.status(400).json({ error: "no_change", message: "Hech narsa o'zgarmadi" });
+    const at = now().toISOString();
+    r.amount = amount; r.date = date; r.to = { ...(r.to || {}), line, type }; r.note = after.note;
+    r.edits = [...(Array.isArray(r.edits) ? r.edits : []), { at, by: emp.name, reason, from: Object.fromEntries(ch.map((k) => [k, before[k]])) }].slice(-20);
+    r.editedAt = at; r.editedBy = emp.name;
+    write("uvix:transfers", all);
+    incRecon([[before.line, before.date, before.type], [line, date, type]]);
+    const lbl = { amount: "summa", date: "sana", line: "korxona", type: "hamyon", note: "izoh" };
+    audit(emp.name, `Kirim tahrirlandi: ${ch.map((k) => `${lbl[k]} ${k === "amount" ? fmt(before[k]) : before[k] || "—"} → ${k === "amount" ? fmt(after[k]) : after[k]}`).join(", ")} (${incWallet(r)}) · sabab: ${reason}`);
+    res.json({ ok: true, income: r, transfers: list("uvix:transfers") });
+  });
+  app.post("/api/kassa/income/delete", requireAuth, (req, res) => {
+    const emp = adminOnly(req, res); if (!emp) return;
+    const reason = incReason(req, res); if (!reason) return;
+    const all = list("uvix:transfers");
+    const r = incFind(all, req.body?.id, res); if (!r) return;
+    if (r.deletedAt) return res.status(400).json({ error: "deleted", message: "Allaqachon o'chirilgan" });
+    const at = now().toISOString();
+    r.deletedAt = at; r.deletedBy = emp.name; r.removed = { at, by: emp.name, reason };
+    write("uvix:transfers", all);
+    incRecon([[r.to?.line, r.date, r.to?.type]]);
+    audit(emp.name, `Kirim o'chirildi: +${fmt(r.amount)} so'm (${r.date}, ${incWallet(r)}) «${r.note || "Boshqa kirim"}» · sabab: ${reason}`);
+    res.json({ ok: true, transfers: list("uvix:transfers") });
+  });
+  app.post("/api/kassa/income/restore", requireAuth, (req, res) => {
+    const emp = adminOnly(req, res); if (!emp) return;
+    const all = list("uvix:transfers");
+    const r = incFind(all, req.body?.id, res); if (!r) return;
+    if (!r.deletedAt || !r.removed) return res.status(400).json({ error: "not_removed", message: "Bu kirim o'chirilmagan" });
+    const was = r.removed;
+    delete r.deletedAt; delete r.deletedBy; delete r.removed;
+    r.restored = { at: now().toISOString(), by: emp.name, was };
+    write("uvix:transfers", all);
+    incRecon([[r.to?.line, r.date, r.to?.type]]);
+    audit(emp.name, `Kirim tiklandi: +${fmt(r.amount)} so'm (${r.date}, ${incWallet(r)}) «${r.note || "Boshqa kirim"}»`);
+    res.json({ ok: true, transfers: list("uvix:transfers") });
+  });
   app.get("/api/kassa/calendar", requireAuth, (req, res) => {
     const line = calGuard(req, res, req.query.line ? String(req.query.line) : null);
     if (!line) return;

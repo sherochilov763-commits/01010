@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CreditCard, Fi
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
-import { bulkMarkCardTx, fetchCardTx, fetchCashDay, markCardTx, saveCashCount } from "../storage.js";
+import { bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, markCardTx, restoreIncome, saveCashCount } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
 import { BindChatModal } from "./pul/BindChatModal.jsx";
 import { QuickExpense } from "./pul/QuickExpense.jsx";
@@ -198,6 +198,16 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   }
   // 178: bog'lanmagan karta pullari (yashirilgan kartalarsiz), yangisi birinchi
   // 191: naqd «Boshqa kirim»lar ham bog'lash oynasiga (kartadagidek) — faqat kirimda
+  // 198: «Boshqa kirim»ni tuzatish — tahrirlash / o'chirish / tiklash (faqat rahbar)
+  const removedInc = useMemo(() => (transfers || []).filter((t) => t && t.kind === "income" && t.deletedAt && t.removed), [transfers]);
+  const incomeApi = useMemo(() => {
+    const run = async (p, ok) => { try { const r = await p; if (r?.transfers) setTransfersLocal(r.transfers); showToast?.(ok); return true; } catch (e) { showToast?.(e?.message || "Xatolik"); return false; } };
+    return {
+      edit: (id, patch, reason) => run(editIncome(id, patch, reason), "Kirim tahrirlandi — kassa qayta hisoblandi"),
+      remove: (id, reason) => run(deleteIncome(id, reason), "Kirim o'chirildi — «O'chirilgan»dan tiklasa bo'ladi"),
+      restore: (id) => run(restoreIncome(id), "Kirim tiklandi"),
+    };
+  }, [showToast]);
   const cashIn = useMemo(() => active.filter((r) => r.kind === "income" && (r.to?.type || "naqd") === "naqd").map((r) => {
     const c = r.createdAt ? new Date(r.createdAt) : null;
     const at = c && localDateStr(c) === r.date ? r.createdAt : new Date(`${r.date}T12:00:00`).toISOString();
@@ -269,7 +279,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={confirmCard} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
         onLinkCard={linkCards} onBindChat={(t) => openBind("in", t)} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
       {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
-        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => openBind("in", { id: `cash:${inc.id}` }, null, "split") : null} />}
+        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => openBind("in", { id: `cash:${inc.id}` }, null, "split") : null}
+        removed={isAdmin ? removedInc : []} incomeApi={isAdmin ? incomeApi : null} />}
       {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} />}
       {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} startMode={bind.mode} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}

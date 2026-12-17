@@ -655,6 +655,10 @@ export const linkCashIncome = (incomeId, orderId) => apiReq("/kassa/income/link"
 export const unlinkCashIncome = (incomeId) => apiReq("/kassa/income/unlink", "POST", { incomeId });
 // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash
 export const splitCashIncome = (incomeId, parts) => apiReq("/kassa/income/split", "POST", { incomeId, parts });
+// 198: «Boshqa kirim»ni tuzatish (faqat rahbar)
+export const editIncome = (id, patch, reason) => apiReq("/kassa/income/edit", "POST", { id, ...patch, reason });
+export const deleteIncome = (id, reason) => apiReq("/kassa/income/delete", "POST", { id, reason });
+export const restoreIncome = (id) => apiReq("/kassa/income/restore", "POST", { id });
 // 142-eskiz: Buyurtmalar ko'rinishi (har xodim o'zi uchun)
 export const fetchOrdersView = () => apiReq("/me/orders-view");
 export const putOrdersView = (prefs) => apiReq("/me/orders-view", "PUT", { prefs });

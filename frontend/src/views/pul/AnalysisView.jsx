@@ -4,7 +4,7 @@
 // O'ngda: kategoriya/manba bo'yicha (o'tgan oy bilan %), korxona jami, Top mijozlar. Excel — joriy filtr bilan.
 // Yangi rasxod bu yerda yozilmaydi — faqat hamyonda.
 import { useMemo, useState } from "react";
-import { AlertTriangle, MessageCircle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, Search, X } from "lucide-react";
+import { AlertTriangle, MessageCircle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, MoreHorizontal, Pencil, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { LINE_META, lineOfOrder, txLine } from "../../lib/lines.js";
 import { activePayments } from "../../lib/finance.js";
@@ -55,8 +55,12 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   return out;
 }
 
-export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, onSplitCash = null }) {
-  const [bindMenu, setBindMenu] = useState(null); // 193: naqd kirim — «Bitta buyurtmaga» / «Taqsimlash»
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, onSplitCash = null, removed = [], incomeApi = null }) {
+  const [bindMenu, setBindMenu] = useState(null);
+  const [more, setMore] = useState(null); // 198: «Boshqa kirim» ⋯ menyusi
+  const [editInc, setEditInc] = useState(null);
+  const [delInc, setDelInc] = useState(null);
+  const [showRem, setShowRem] = useState(false); // 193: naqd kirim — «Bitta buyurtmaga» / «Taqsimlash»
   const isMobile = useIsMobile();
   const wide = !useIsMobile(1099);
   const isIn = mode === "in";
@@ -79,7 +83,9 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   const inPrev = useMemo(() => all.filter((r) => String(r.date).startsWith(prevM)), [all, prevM]);
   const ql = q.trim().toLowerCase();
   const base = inMonth.filter((r) => (fK === "all" || r.korxona === fK) && (!fCat || r.cat === fCat) && (!fW || r.wallet === fW) && (!flag || (isIn ? r.cat === UNLINKED : isUncat(r))) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql)));
-  const shown = (day ? base.filter((r) => r.date === day) : base).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const remRows = useMemo(() => (isIn && incomeApi ? (removed || []).filter((r) => String(r.date).startsWith(month)).map((r) => ({ id: `x:${r.id}`, kind: "removed", src: r, date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "O'chirilgan", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.removed?.by || "" })) : []), [isIn, incomeApi, removed, month]);
+  const remOn = showRem && remRows.length > 0;
+  const shown = remOn ? remRows : (day ? base.filter((r) => r.date === day) : base).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const total = shown.reduce((s, r) => s + r.amount, 0);
   const cats = [...new Set(inMonth.map((r) => r.cat || UNCAT))].sort();
   const wallets = [...new Set(inMonth.map((r) => r.wallet))].sort();
@@ -233,8 +239,9 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
 
         <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 }}>
-            <b>{shown.length} ta</b><span style={{ color: THEME.muted }}>·</span><b data-testid="an-total" style={{ color: amtColor, fontVariantNumeric: "tabular-nums" }}>{sign}{fmt(total)}</b>
+            <b>{shown.length} ta{remOn ? " o'chirilgan" : ""}</b><span style={{ color: THEME.muted }}>·</span><b data-testid="an-total" style={{ color: remOn ? THEME.muted : amtColor, textDecoration: remOn ? "line-through" : "none", fontVariantNumeric: "tabular-nums" }}>{sign}{fmt(total)}</b>
             {day && onBindChat && bindCount > 0 && <button type="button" onClick={() => onBindChat(null, day)} data-testid="an-day-bind" style={{ marginLeft: "auto", border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 999, padding: "3px 11px", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}><MessageCircle size={13} /> Shu kunni chat orqali bog'lash</button>}
+            {remRows.length > 0 && <button type="button" onClick={() => setShowRem(!remOn)} data-testid="an-removed" data-on={remOn ? "1" : "0"} style={{ border: `1px solid ${remOn ? THEME.rose : THEME.border}`, background: remOn ? THEME.roseBg : "transparent", color: remOn ? THEME.rose : THEME.muted, borderRadius: 999, padding: "3px 11px", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}><Trash2 size={12} /> O'chirilgan · {remRows.length}</button>}
             {day && <button type="button" onClick={() => setDay("")} data-testid="an-day-clear" style={{ marginLeft: onBindChat && bindCount > 0 ? 0 : "auto", border: 0, background: THEME.chip, borderRadius: 999, padding: "3px 10px", fontFamily: "inherit", fontSize: 12, cursor: "pointer", color: THEME.text, display: "inline-flex", alignItems: "center", gap: 4 }}>{Number(day.slice(8))}-{MONTHS[mo - 1].toLowerCase()} <X size={12} /></button>}
           </div>
           {selRows.length > 0 && (
@@ -261,19 +268,31 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title}</span>
                   <span style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, color: THEME.muted, minWidth: 0, flexWrap: "wrap" }}>
-                    <span style={{ fontWeight: 600, padding: "0 6px", borderRadius: 5, background: warn ? THEME.amberBg : THEME.chip, color: warn ? THEME.amber : THEME.text }}>{warn && !isIn ? "⚠ " : ""}{r.cat || UNCAT}{r.sub && r.sub !== "Umumiy" ? ` / ${r.sub}` : ""}</span>
+                    <span style={{ fontWeight: 600, padding: "0 6px", borderRadius: 5, background: r.kind === "removed" ? THEME.roseBg : warn ? THEME.amberBg : THEME.chip, color: r.kind === "removed" ? THEME.rose : warn ? THEME.amber : THEME.text }}>{warn && !isIn ? "⚠ " : ""}{r.cat || UNCAT}{r.sub && r.sub !== "Umumiy" ? ` / ${r.sub}` : ""}</span>
+                    {r.kind === "removed" && <span data-testid="an-rem-reason">«{r.src.removed?.reason}»</span>}
+                    {r.kind === "income" && r.src?.editedAt && <span title={(r.src.edits || []).map((x) => `${x.by}: ${x.reason}`).join("\n")}>✏️ tahrirlangan</span>}
                     <LineTag line={r.korxona} /><span>{r.wallet}</span>{r.who && !isMobile ? <span>· {r.who}</span> : null}
                   </span>
                 </span>
                 {r.src?.proofUrl && <a href={r.src.proofUrl} target="_blank" rel="noreferrer" data-testid="an-proof" title={`Dalil${r.src.counterparty ? ` · ${r.src.counterparty}` : ""}`} onClick={(e) => e.stopPropagation()}
                   style={{ fontSize: 15, textDecoration: "none", lineHeight: 1 }}>🧾</a>}
-                <b style={{ color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
+                <b style={{ color: r.kind === "removed" ? THEME.muted : amtColor, textDecoration: r.kind === "removed" ? "line-through" : "none", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
+                {r.kind === "removed" && <button type="button" data-testid="an-restore" onClick={(e) => { e.preventDefault(); e.stopPropagation(); incomeApi.restore(r.src.id); }} style={miniBtn()}><RotateCcw size={12} /> Tiklash</button>}
                 {onBindChat && (r.kind === "card" || (r.kind === "income" && r.cashBind)) && <button type="button" data-testid="an-row-bind" data-bind-kind={r.kind} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (r.kind === "card") onBindChat(r.card); else if (onSplitCash) setBindMenu(bindMenu === r.id ? null : r.id); else onBindChat({ id: `cash:${r.src.id}` }); }}
                   style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}
                 {bindMenu === r.id && (
                   <span data-testid="an-bind-menu" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} style={{ position: "absolute", right: 14, top: "100%", marginTop: -4, zIndex: 20, width: 270, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 5, boxShadow: "0 16px 36px rgba(0,0,0,.28)" }}>
                     <button type="button" data-bind-opt="one" onClick={() => { setBindMenu(null); onBindChat({ id: `cash:${r.src.id}` }); }} style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit" }}><b style={{ fontSize: 13 }}>🔗 Bitta buyurtmaga</b><span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>chat orqali, mos qarzdor yoki yangi buyurtma</span></button>
                     <button type="button" data-bind-opt="split" onClick={() => { setBindMenu(null); onSplitCash(r.src); }} style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit" }}><b style={{ fontSize: 13 }}>➗ Bir nechta buyurtmaga taqsimlash</b><span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>bor buyurtmalar yoki eslab yangi ochib</span></button>
+                  </span>
+                )}
+                {incomeApi && r.kind === "income" && <button type="button" data-testid="an-row-more" aria-label="Kirim amallari" onClick={(e) => { e.preventDefault(); e.stopPropagation(); setBindMenu(null); setMore(more === r.id ? null : r.id); }} style={{ ...miniBtn(), padding: "4px 8px" }}><MoreHorizontal size={15} /></button>}
+                {more === r.id && (
+                  <span data-testid="an-more-menu" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} style={{ position: "absolute", right: 14, top: "100%", marginTop: -4, zIndex: 20, width: 220, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 5, boxShadow: "0 16px 36px rgba(0,0,0,.28)" }}>
+                    <button type="button" data-more="edit" onClick={() => { setMore(null); setEditInc(r.src); }} style={menuItem()}><Pencil size={14} /> Tahrirlash</button>
+                    {onBindChat && r.cashBind && <button type="button" data-more="bind" onClick={() => { setMore(null); if (onSplitCash) setBindMenu(r.id); else onBindChat({ id: `cash:${r.src.id}` }); }} style={menuItem()}><Link2 size={14} /> Bog'lash / taqsimlash</button>}
+                    <span style={{ display: "block", borderTop: `1px solid ${THEME.border}`, margin: "4px 0" }} />
+                    <button type="button" data-more="del" onClick={() => { setMore(null); setDelInc(r.src); }} style={{ ...menuItem(), color: THEME.rose }}><Trash2 size={14} /> O'chirish…</button>
                   </span>
                 )}
               </label>
@@ -284,6 +303,8 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
       </div>
       {side}
       {xl && <ExcelModal isIn={isIn} n={shown.length} label={`${isIn ? "kirimlar" : "rasxodlar"}-${MONTHS[mo - 1].toLowerCase()}-${y}.xlsx`} onClose={() => setXl(false)} onGo={doExport} />}
+      {editInc && <IncomeEditModal inc={editInc} onClose={() => setEditInc(null)} onSave={async (patch, reason) => { if (await incomeApi.edit(editInc.id, patch, reason)) setEditInc(null); }} />}
+      {delInc && <IncomeDeleteModal inc={delInc} onClose={() => setDelInc(null)} onDelete={async (reason) => { if (await incomeApi.remove(delInc.id, reason)) setDelInc(null); }} />}
       {linkPick && <LinkOrderModal orders={orders} rows={editable} onClose={() => setLinkPick(false)} onPick={async (o) => { setLinkPick(false); await onLinkCard?.(editable.map((r) => r.card), o); setSel(new Set()); }} />}
     </div>
   );
@@ -335,6 +356,81 @@ export function LinkOrderModal({ orders, rows, onClose, onPick }) {
           {list.length === 0 && <div style={{ padding: 14, color: THEME.muted, fontSize: 13 }}>Topilmadi</div>}
         </div>
         <div style={{ fontSize: 12, color: THEME.muted }}>Har bir karta kirimi tanlangan buyurtmaga alohida to'lov bo'lib yoziladi.</div>
+      </div>
+    </Modal>
+  );
+}
+
+// ---- 198: «Boshqa kirim»ni tuzatish oynalari ----
+const miniBtn = () => ({ border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 4 });
+const menuItem = () => ({ display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "9px 10px", cursor: "pointer", fontFamily: "inherit", fontSize: 13 });
+const INC_LINES = [["UVIXPRINT", "UVIX"], ["UVONYX", "ONYX"]];
+const walletName = (type, line) => `${PAY_LABEL[PAY(type)]} ${SHORT[line] || ""}`.trim();
+const num = (v) => Number(String(v).replace(/[^\d]/g, "")) || 0;
+function Effect({ children }) {
+  return <div data-testid="inc-effect" style={{ border: `1px dashed ${THEME.border}`, borderRadius: 10, padding: "9px 12px", fontSize: 12.5, color: THEME.text, lineHeight: 1.6 }}>{children}</div>;
+}
+function IncomeEditModal({ inc, onClose, onSave }) {
+  const line0 = inc.to?.line || "UVIXPRINT", type0 = PAY(inc.to?.type);
+  const [amount, setAmount] = useState(fmt(inc.amount));
+  const [date, setDate] = useState(inc.date);
+  const [line, setLine] = useState(line0);
+  const [type, setType] = useState(type0);
+  const [note, setNote] = useState(inc.note || "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const n = num(amount);
+  const patch = {};
+  if (n !== Number(inc.amount)) patch.amount = n;
+  if (date !== inc.date) patch.date = date;
+  if (line !== line0) patch.line = line;
+  if (type !== type0) patch.type = type;
+  if (note.trim() !== (inc.note || "")) patch.note = note.trim();
+  const changed = Object.keys(patch).length > 0;
+  const ok = changed && n > 0 && date && date <= todayStr() && reason.trim().length >= 2;
+  const inp = (k) => ({ ...getInputStyle(), width: "100%", ...(k in patch ? { borderColor: THEME.amber } : {}) });
+  const moved = line !== line0 || type !== type0;
+  return (
+    <Modal title="Kirimni tahrirlash" onClose={onClose} width={460}>
+      <div data-testid="inc-edit" style={{ display: "grid", gridTemplateColumns: "100px minmax(0,1fr)", gap: "9px 12px", alignItems: "center", fontSize: 13.5 }}>
+        <label style={{ color: THEME.muted }}>Summa</label><input data-testid="inc-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} onBlur={() => setAmount(n ? fmt(n) : "")} style={inp("amount")} />
+        <label style={{ color: THEME.muted }}>Sana</label><input data-testid="inc-date" type="date" max={todayStr()} value={date} onChange={(e) => setDate(e.target.value)} style={inp("date")} />
+        <label style={{ color: THEME.muted }}>Korxona</label><select data-testid="inc-line" value={line} onChange={(e) => setLine(e.target.value)} style={inp("line")}>{INC_LINES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <label style={{ color: THEME.muted }}>Hamyon</label><select data-testid="inc-type" value={type} onChange={(e) => setType(e.target.value)} style={inp("type")}>{Object.entries(PAY_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <label style={{ color: THEME.muted }}>Izoh</label><input data-testid="inc-note" value={note} onChange={(e) => setNote(e.target.value)} style={inp("note")} />
+        <label style={{ color: THEME.muted }}>Sabab *</label><input data-testid="inc-reason" value={reason} placeholder="Nega tuzatilyapti?" onChange={(e) => setReason(e.target.value)} style={{ ...getInputStyle(), width: "100%" }} />
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <Effect>{!changed ? <span style={{ color: THEME.muted }}>Hali hech narsa o'zgarmadi</span> : moved
+          ? <><b>{walletName(type0, line0)}</b>: −{fmt(inc.amount)} · <b>{walletName(type, line)}</b>: +{fmt(n)}</>
+          : <><b>{walletName(type, line)}</b> hamyoni: {n === Number(inc.amount) ? "summa o'zgarmaydi" : <b style={{ color: n > inc.amount ? THEME.green : THEME.rose }}>{n > inc.amount ? "+" : "−"}{fmt(Math.abs(n - inc.amount))}</b>}</>}
+          {changed && (type === "naqd" || type0 === "naqd") && <span style={{ display: "block", color: THEME.muted, fontSize: 11.5 }}>Shu sanadan keyingi naqd sanash farqlari qayta hisoblanadi.</span>}
+        </Effect>
+      </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+        <Button variant="ghost" onClick={onClose}>Bekor qilish</Button>
+        <Button data-testid="inc-save" disabled={!ok || busy} onClick={async () => { setBusy(true); try { await onSave(patch, reason.trim()); } finally { setBusy(false); } }}>Saqlash</Button>
+      </div>
+    </Modal>
+  );
+}
+const DEL_REASONS = ["Dublikat", "Xato kiritilgan", "Boshqa hamyonga tegishli"];
+function IncomeDeleteModal({ inc, onClose, onDelete }) {
+  const [pick, setPick] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const reason = [pick, text.trim()].filter(Boolean).join(" — ");
+  return (
+    <Modal title={`Kirimni o'chirish · ${fmt(inc.amount)}`} onClose={onClose} width={460}>
+      <div style={{ fontSize: 13, color: THEME.muted, marginBottom: 8 }}>«{inc.note || "Boshqa kirim"}» · {inc.date}</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+        {DEL_REASONS.map((x) => <button key={x} type="button" data-reason={x} onClick={() => setPick(pick === x ? "" : x)} style={{ border: `1px solid ${pick === x ? THEME.rose : THEME.border}`, background: pick === x ? THEME.roseBg : "transparent", color: pick === x ? THEME.rose : THEME.text, borderRadius: 999, padding: "5px 11px", fontFamily: "inherit", fontSize: 12.5, fontWeight: pick === x ? 700 : 500, cursor: "pointer" }}>{x}</button>)}
+      </div>
+      <input data-testid="inc-del-text" value={text} placeholder={pick ? "Qo'shimcha izoh (ixtiyoriy)" : "Sababini yozing yoki yuqoridan tanlang"} onChange={(e) => setText(e.target.value)} style={{ ...getInputStyle(), width: "100%", marginBottom: 10 }} />
+      <Effect><b>{walletName(inc.to?.type, inc.to?.line)}</b> hamyonidan <b style={{ color: THEME.rose }}>−{fmt(inc.amount)}</b> chiqadi. Butunlay yo'qolmaydi — «O'chirilgan» ro'yxatidan tiklasa bo'ladi.</Effect>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
+        <Button variant="ghost" onClick={onClose}>Bekor qilish</Button>
+        <Button data-testid="inc-del-go" disabled={reason.length < 2 || busy} onClick={async () => { setBusy(true); try { await onDelete(reason); } finally { setBusy(false); } }} style={{ background: THEME.rose, borderColor: THEME.rose, color: "#fff" }}><Trash2 size={14} /> O'chirish</Button>
       </div>
     </Modal>
   );

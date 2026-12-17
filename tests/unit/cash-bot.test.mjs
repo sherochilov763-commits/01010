@@ -603,3 +603,37 @@ test("taqsimlash: bor buyurtmalar + yangi (eslab ochilgan) buyurtma, qolgani «B
   assert.equal(t.cash.day("UVIXPRINT", "2026-12-08").in, before);
   assert.ok(t.read("uvix:orders").every((o) => (o.payments || []).filter((p) => p.comment?.includes("taqsimlangan") && !p.deletedAt).length === 0), "to'lovlar o'chdi");
 });
+
+test("198: kirimni tuzatish — faqat rahbar, sabab majburiy; tahrir → sanash farqi qayta hisoblanadi; o'chirish → tiklash; bog'langan himoyalangan", async () => {
+  const t = setup({ orders: [ORDER] });
+  const inc = { id: "inc1", kind: "income", date: "2026-12-07", to: { line: "UVIXPRINT", type: "naqd" }, amount: 1596000, note: "133$ obshiy", createdBy: "Admin", createdAt: "2026-12-07T09:00:00Z" };
+  const cnt = { id: "c1", kind: "count", line: "UVIXPRINT", type: "naqd", date: "2026-12-08", counted: 2796000, expected: 2796000, diff: 0, createdAt: "2026-12-08T15:00:00Z" };
+  t.kv.set("uvix:transfers", JSON.stringify([inc, cnt]));
+  assert.equal((await t.call("POST /api/kassa/income/edit", { body: { id: "inc1", amount: 1330000, reason: "kurs" }, user: EMPS[1] })).code, 403, "faqat rahbar");
+  assert.equal((await t.call("POST /api/kassa/income/edit", { body: { id: "inc1", amount: 1330000 } })).code, 400, "sababsiz yo'q");
+  assert.equal((await t.call("POST /api/kassa/income/edit", { body: { id: "inc1", date: "2026-12-20", reason: "x sana" } })).code, 400, "kelajak sana yo'q");
+  const e = await t.call("POST /api/kassa/income/edit", { body: { id: "inc1", amount: 1330000, reason: "Kurs xato" } });
+  assert.ok(e.data.ok, JSON.stringify(e.data));
+  const tr = t.read("uvix:transfers");
+  assert.equal(tr.find((x) => x.id === "inc1").amount, 1330000);
+  assert.deepEqual(tr.find((x) => x.id === "inc1").edits[0].from, { amount: 1596000 });
+  const c = tr.find((x) => x.id === "c1");
+  assert.deepEqual([c.expected, c.diff], [2530000, 266000], "sanash farqi qayta hisoblandi");
+  assert.ok(t.read("uvix:audit")[0].what.includes("Kurs xato"));
+  // o'chirish → tiklash
+  assert.equal((await t.call("POST /api/kassa/income/delete", { body: { id: "inc1" } })).code, 400, "sababsiz yo'q");
+  assert.ok((await t.call("POST /api/kassa/income/delete", { body: { id: "inc1", reason: "Dublikat" } })).data.ok);
+  let r = t.read("uvix:transfers").find((x) => x.id === "inc1");
+  assert.ok(r.deletedAt); assert.equal(r.removed.reason, "Dublikat");
+  assert.equal(t.read("uvix:transfers").find((x) => x.id === "c1").expected, 1200000);
+  assert.equal((await t.call("POST /api/kassa/income/edit", { body: { id: "inc1", amount: 5, reason: "xx" } })).code, 400, "o'chirilganni tahrirlab bo'lmaydi");
+  assert.ok((await t.call("POST /api/kassa/income/restore", { body: { id: "inc1" } })).data.ok);
+  r = t.read("uvix:transfers").find((x) => x.id === "inc1");
+  assert.ok(!r.deletedAt && !r.removed && r.restored);
+  assert.equal(t.read("uvix:transfers").find((x) => x.id === "c1").expected, 2530000);
+  // bog'langan kirim — tegilmaydi
+  t.kv.set("uvix:transfers", JSON.stringify([{ ...inc, id: "inc2", deletedAt: "2026-12-08T10:00:00Z", linked: { orderId: "o1", paymentId: "px" } }]));
+  assert.equal((await t.call("POST /api/kassa/income/delete", { body: { id: "inc2", reason: "Dublikat" } })).code, 409);
+  assert.equal((await t.call("POST /api/kassa/income/edit", { body: { id: "inc2", amount: 5, reason: "xx" } })).code, 409);
+  assert.equal((await t.call("POST /api/kassa/income/restore", { body: { id: "inc2" } })).code, 409);
+});
