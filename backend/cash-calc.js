@@ -13,6 +13,8 @@ const blank = () => ({ in: 0, out: 0, tin: 0, tout: 0, bal: 0 });
 // Boshlang'ich qoldiq — uvix:transfers ichida kind "opening" ({ date, to: { line, type }, amount }); eng oxirgi sanadagilari amal qiladi,
 // undan oldingi barcha yozuvlar kassaga ta'sir qilmaydi (qoldiq ichida).
 const isFactPay = (p) => !!p && !p.deletedAt && !!p.fact;
+// 213 (B-14): dollarda olingan naqd — alohida «Naqd $» hamyoniga (p.usd — dollar, p.amount — o'sha kungi kurs bilan so'm, qarz uchun)
+const isUsdCash = (p) => p.cur === "usd" && Number(p.usd) > 0 && payType(p.paymentType) === "naqd";
 function pulStart(transfers) {
   let s = "";
   for (const r of transfers || []) if (r && !r.deletedAt && r.kind === "opening" && String(r.date || "") > s) s = String(r.date);
@@ -28,7 +30,7 @@ function txLine(t, byId) {
 // opts: { to } — shu sanagacha (shu kun ham), { from } — shu sanadan (shu kun ham)
 function computeKassa(orders, txs, transfers, { from, to } = {}) {
   const k = {};
-  for (const l of LINES) { k[l] = {}; for (const t of PAY_TYPES) k[l][t] = blank(); }
+  for (const l of LINES) { k[l] = {}; for (const t of PAY_TYPES) k[l][t] = blank(); k[l].usd = blank(); } // 213 (B-14): usd — «Naqd $», dollarda (jamilarga kirmaydi)
   const ok = (d) => (!to || String(d || "") <= to) && (!from || String(d || "") >= from);
   const start = pulStart(transfers);
   const okS = (d) => !start || String(d || "") >= start;
@@ -36,7 +38,7 @@ function computeKassa(orders, txs, transfers, { from, to } = {}) {
   for (const o of orders || []) {
     if (!o || o.deletedAt) continue;
     const l = lineOfOrder(o);
-    for (const p of o.payments || []) if (isFactPay(p) && ok(p.date) && okS(p.date)) k[l][payType(p.paymentType)].in += Number(p.amount) || 0;
+    for (const p of o.payments || []) if (isFactPay(p) && ok(p.date) && okS(p.date)) { if (isUsdCash(p)) k[l].usd.in += Number(p.usd) || 0; else k[l][payType(p.paymentType)].in += Number(p.amount) || 0; }
   }
   for (const t of txs || []) {
     if (!t || t.deletedAt || !ok(t.date) || !okS(t.date)) continue;
@@ -55,12 +57,14 @@ function computeKassa(orders, txs, transfers, { from, to } = {}) {
       if (d && LINES.includes(r.line)) k[r.line][payType(r.type)][d > 0 ? "in" : "out"] += Math.abs(d);
       continue;
     }
+    // 213: dollarni almashtirish — Naqd $ dan chiqadi, Naqd so'mga kiradi
+    if (r.kind === "fx") { if (LINES.includes(r.line)) { k[r.line].usd.out += Number(r.usd) || 0; k[r.line].naqd.in += Number(r.amount) || 0; } continue; }
     if (r.kind) continue;
     const a = Number(r.amount) || 0;
     if (LINES.includes(r.from?.line)) k[r.from.line][payType(r.from.type)].tout += a;
     if (LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].tin += a;
   }
-  for (const l of LINES) for (const t of PAY_TYPES) { const x = k[l][t]; x.bal = x.in - x.out + x.tin - x.tout; }
+  for (const l of LINES) for (const t of [...PAY_TYPES, "usd"]) { const x = k[l][t]; x.bal = Math.round((x.in - x.out + x.tin - x.tout) * 100) / 100; }
   return k;
 }
 function prevDay(d) { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); }

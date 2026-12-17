@@ -126,6 +126,12 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
             </div>
           ))}
         </div>
+        {Number(order.agreementUsd) > 0 && Number(order.exchangeRate) > 0 && (() => {
+          // 213 (B-14): $ ga kelishilgan buyurtma — qarz $ da (kurs o'zgarsa ham o'zgarmaydi), so'mdagi qiymati — kurs bilan
+          const pu = (order.payments || []).filter((x) => x && !x.deletedAt).reduce((a, x) => a + (Number(x.usd) > 0 ? Number(x.usd) : (Number(x.amount) || 0) / (Number(x.rate) || Number(order.exchangeRate))), 0);
+          const du = debt > 0 ? Math.max(0, Math.round((Number(order.agreementUsd) - pu) * 100) / 100) : 0;
+          return <div data-testid="order-usd" style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: THEME.muted, marginTop: 8 }}><span>Kelishilgan ${String(order.agreementUsd).replace(".", ",")} · kurs {fmt(order.exchangeRate)}</span><b style={{ color: du > 0 ? THEME.rose : THEME.green, fontVariantNumeric: "tabular-nums" }}>{du > 0 ? `qarz $${String(du).replace(".", ",")}` : "$ to'liq"}</b></div>;
+        })()}
         {Number(order.fxDiff) ? <div data-testid="order-fxdiff" style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: THEME.amber, marginTop: 8 }}><span>Kurs farqi</span><b style={{ fontVariantNumeric: "tabular-nums" }}>{order.fxDiff > 0 ? "+" : "−"}{fmt(Math.abs(order.fxDiff))}</b></div> : null}
         <div style={{ height: 6, borderRadius: 3, background: THEME.chip, marginTop: 12, overflow: "hidden" }} aria-label={`${Math.round(pct)}% to'langan`}>
           <div style={{ width: `${pct}%`, height: "100%", background: debt > 0 ? THEME.violet : THEME.green }} />

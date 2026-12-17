@@ -292,6 +292,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
 
       {cur === "bal" && curW?.kind === "cash" && <>
         <WalletPanel fixed={{ line: curW.line, type: curW.type }} lines={lines} orders={orders} onKirim={isAdmin ? (l, t) => setKirim({ line: l, wallet: t }) : null}
+          onFx={isAdmin ? async ({ line: fl, usd: fu, amount: fa }) => { await save([{ id: uid(), kind: "fx", date: todayStr(), line: fl, usd: fu, amount: fa, rate: Math.round(fa / fu), createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }, ...(transfers || [])]); showToast?.(`Almashtirildi: $${fu} → ${money(fa)}`); } : null}
           onPayOrder={({ order, amount, line: pl, type, note }) => onAddPayment?.(order.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: note || `Pul · ${PAY_LABEL[type]}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }])} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
           isAdmin={isAdmin} canCount={isAdmin || currentUser?.role === "manager"} canTransfer={canTransfer}
           onCount={setCounting} onTransfer={() => setForm(true)}
@@ -325,7 +326,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         </WalletPanel>
         {kirim && <IncomeOrderModal line={kirim.line} wallet={kirim.wallet} orders={orders} materials={categories?.Material || []} onAddMaterial={onAddSubcategory ? (nm) => onAddSubcategory("Material", nm) : null}
           onClose={() => setKirim(null)} onServerChange={onServerChange} showToast={showToast}
-          onPay={(o, amount, type, fxDiff) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: "Pul · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })} />}
+          onPay={(o, amount, type, fxDiff, usdx) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, ...(usdx || {}), comment: "Pul · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })} />}
       </>}
 
       {cur === "pnl" && canPnl && (

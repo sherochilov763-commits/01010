@@ -54,7 +54,13 @@ function orderExtras(b) {
 // To'lov qatorlari: [{ amount, paymentType }]
 function payLines(b) {
   return (Array.isArray(b?.payments) ? b.payments : []).slice(0, 10)
-    .map((l) => ({ amount: Math.round(num(l?.amount) || 0), paymentType: PAY_TYPES.includes(l?.paymentType) ? l.paymentType : "naqd" }))
+    .map((l) => {
+      const x = { amount: Math.round(num(l?.amount) || 0), paymentType: PAY_TYPES.includes(l?.paymentType) ? l.paymentType : "naqd" };
+      // 213 (B-14): dollarda olingan naqd — «Naqd $» hamyoniga (usd — dollar, rate — kurs; amount — so'mdagi qiymati, qarz uchun)
+      const usd = Math.round((num(l?.usd) || 0) * 100) / 100, rate = Math.round(num(l?.rate) || 0);
+      if (l?.cur === "usd" && x.paymentType === "naqd" && usd > 0 && usd < 1e7 && rate >= 1000 && rate <= 1e6) Object.assign(x, { cur: "usd", usd, rate });
+      return x;
+    })
     .filter((l) => l.amount > 0);
 }
 
@@ -261,7 +267,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     };
     const batchId = paid > 0 ? rid() : null;
     // 174/180: rahbar Pul'dan karta xabari bilan ochsa — to'lov darhol fakt
-    for (const l of lines) order.payments.push({ id: rid(), amount: l.amount, date: fact?.date || date, paymentType: l.paymentType, comment: fact ? (fact.by === "card" ? `Karta ••${fact.card || ""} · Pul'dan` : "Pul · Kirim") : `Smeta ${no} avansi`, createdBy: user.name, createdAt: at, batchId, ...(fact && (fact.by === "card" || l.paymentType !== "karta") ? { fact: fact.by === "card" ? { by: "card", ref: fact.ref, card: fact.card || "", at, who: user.name } : { by: fact.by, via: "pul", at, who: user.name } } : {}) });
+    for (const l of lines) order.payments.push({ id: rid(), amount: l.amount, date: fact?.date || date, paymentType: l.paymentType, ...(l.cur === "usd" ? { cur: "usd", usd: l.usd, rate: l.rate } : {}), comment: fact ? (fact.by === "card" ? `Karta ••${fact.card || ""} · Pul'dan` : "Pul · Kirim") : `Smeta ${no} avansi`, createdBy: user.name, createdAt: at, batchId, ...(fact && (fact.by === "card" || l.paymentType !== "karta") ? { fact: fact.by === "card" ? { by: "card", ref: fact.ref, card: fact.card || "", at, who: user.name } : { by: fact.by, via: "pul", at, who: user.name } } : {}) });
 
     lead.quote = { ...(lead.quote || {}), v: 2, no, items: calc.items, total, itemsTotal: calc.total, ustama: calc.ustama, agreed: calc.agreed || undefined, totalUsd: calc.totalUsd, rate: calc.usd ? calc.rate : 0, status: "converted", subcategory, convertedAt: at, convertedBy: user.name, orderIds: [order.id], createdAt: lead.quote?.createdAt || at, updatedAt: at, advanceForced: paid < need ? true : undefined, request: lead.quote?.request ? { ...lead.quote.request, status: approvedBy ? "approved" : lead.quote.request.status } : undefined };
     lead.orderIds = [...new Set([...(lead.orderIds || []), order.id])];

@@ -983,7 +983,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
         />
       )}
       {kirimFor && <IncomeOrderModal line={kirimFor.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT"} order={kirimFor} orders={orders} onClose={() => setKirimFor(null)} showToast={showToast}
-        onPay={(o, amount, type, fxDiff) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: "Buyurtma · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })}
+        onPay={(o, amount, type, fxDiff, usdx) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, ...(usdx || {}), comment: "Buyurtma · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })}
         onMore={() => { setPaymentsFor(kirimFor); setKirimFor(null); }} />}
       {invoiceFor && <InvoiceModal order={invoiceFor} customer={invoiceCustomer} isAdmin={isAdmin} onClose={() => setInvoiceFor(null)} />}
       {batchFor && (

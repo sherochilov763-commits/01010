@@ -9,7 +9,7 @@ import { fmt, uid } from "../../lib/format.js";
 import { orderDebt } from "../../lib/finance.js";
 import { convertQuote, fetchSalesConfig } from "../../storage.js";
 
-const WALLETS = [["naqd", "Naqd"], ["karta", "Karta"], ["bank", "Bank"]];
+const WALLETS = [["naqd", "Naqd so'm"], ["usd", "Naqd $"], ["karta", "Karta"], ["bank", "Bank"]];
 const num = (v) => Number(String(v ?? "").replace(/\s/g, "").replace(",", ".")) || 0;
 const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
 const m2s = (x) => String(r2(x)).replace(".", ",");
@@ -45,9 +45,11 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
     .filter((o) => !q.trim() || `${o.orderNumber} ${o.customer} ${o.title || ""}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 40), [orders, line, q]);
   const sel = fixedOrder || (orders || []).find((o) => o.id === orderId) || null;
   const due = mode === "old" ? (sel ? orderDebt(sel) : 0) : totalUzs;
-  useEffect(() => { if (mode === "old" && sel) setPaid(fmt(orderDebt(sel))); }, [mode, sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mode === "old" && sel) { setW((x) => (x === "usd" ? "naqd" : x)); setPaid(fmt(orderDebt(sel))); } }, [mode, sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const p = num(paid);
+  const isUsdW = w === "usd";
+  const p = isUsdW ? Math.round(num(paid) * rt) : num(paid); // kassaga — so'mdagi qiymati (qarz uchun); $ — alohida hamyonda
+  const usdExtra = isUsdW ? { cur: "usd", usd: r2(num(paid)), rate: rt } : null;
   const diff = due - p; // >0 — kam berdi, <0 — ko'p berdi
   const small = p > 0 && diff !== 0 && Math.abs(diff) <= diffLimit(due) && Math.abs(diff) >= 100;
   const canDiff = mode === "new" ? small : small && diff > 0; // mavjud buyurtmada ortiqchani hozircha yozmaymiz
@@ -63,7 +65,8 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
         if (!sel) throw new Error("Buyurtmani tanlang");
         if (!(p > 0)) throw new Error("Summani kiriting");
         const amt = Math.min(p, orderDebt(sel));
-        await onPay(sel, amt, w, canDiff && closeDiff && diff > 0 ? diff : 0);
+        if (isUsdW && !(rt > 0)) throw new Error("Kursni kiriting");
+        await onPay(sel, amt, isUsdW ? "naqd" : w, canDiff && closeDiff && diff > 0 ? diff : 0, usdExtra);
         showToast?.(`Kirim: ${fmt(p)} so'm → ${sel.orderNumber}`);
         onClose();
         return;
@@ -71,7 +74,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
       if (!customer.trim()) throw new Error("Mijoz ismini kiriting");
       if (!(area > 0)) throw new Error("Razmerlarni kiriting");
       if (!(pr > 0)) throw new Error("1 m² narxini kiriting");
-      if (cur === "usd" && !(rt > 0)) throw new Error("Kursni kiriting");
+      if ((cur === "usd" || isUsdW) && !(rt > 0)) throw new Error("Kursni kiriting");
       // Material bo'yicha guruhlab — har biri bitta «pechat» pozitsiyasi
       const groups = new Map();
       for (const r of rows) { const a = num(r.w), b = num(r.h); if (!(a > 0 && b > 0)) continue; const k = r.m || ""; if (!groups.has(k)) groups.set(k, []); groups.get(k).push({ w: Math.round(a), h: Math.round(b), n: Math.max(1, Math.round(num(r.n) || 1)) }); }
@@ -80,7 +83,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
       const close = canDiff && closeDiff;
       const agreed = close ? { amount: p, cur: "uzs" } : undefined;
       const body = { customer: customer.trim(), subcategory: line, items, rate: cur === "usd" ? rt : undefined, agreed, materialTypeName: [...groups.keys()].filter(Boolean).join(", "),
-        payments: p > 0 ? [{ amount: Math.min(p, close ? p : totalUzs), paymentType: w }] : [], fact: { by: w === "bank" ? "bank" : "cash" }, force: true, source: "Pul · Kirim",
+        payments: p > 0 ? [{ amount: Math.min(p, close ? p : totalUzs), paymentType: isUsdW ? "naqd" : w, ...(usdExtra || {}) }] : [], fact: { by: w === "bank" ? "bank" : "cash" }, force: true, source: "Pul · Kirim",
         ...(close ? { fxDiff: -diff, note: `Kurs farqi ${diff > 0 ? "−" : "+"}${fmt(Math.abs(diff))} so'm (${cur === "usd" ? `$${String(totalUsd).replace(".", ",")} × ${fmt(rt)}` : "yaxlitlash"})` } : {}) };
       const r = await convertQuote(body);
       const o = r.order || r.orders?.[0];
@@ -148,7 +151,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
                 <span style={{ display: "inline-flex", background: THEME.chip, borderRadius: 9, padding: 3 }}>{seg(cur === "usd", () => setCur("usd"), "$", { "data-io-cur": "usd" })}{seg(cur === "uzs", () => setCur("uzs"), "so'm", { "data-io-cur": "uzs" })}</span>
               </span>
             </div>
-            {cur === "usd" && (
+            {(cur === "usd" || isUsdW) && (
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <span style={{ color: THEME.muted }}>Kurs <span style={{ color: THEME.green, fontSize: 11.5 }}>· Markaziy bank</span></span>
                 <input value={rate} onChange={(e) => setRate(e.target.value.replace(/[^\d\s]/g, ""))} inputMode="numeric" data-testid="io-rate" style={{ ...inp, width: 110 }} />
@@ -177,13 +180,19 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
         </>}
 
         <div style={lbl}>OLINGAN PUL {mode === "old" && sel && <span style={{ letterSpacing: 0, fontWeight: 500 }}>qarz {fmt(orderDebt(sel))}</span>}</div>
-        <input value={paid} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setPaid(x ? fmt(Number(x)) : ""); }} inputMode="numeric" placeholder="0" data-testid="io-paid"
+        <input value={paid} onChange={(e) => { if (isUsdW) { setPaid(e.target.value.replace(/[^\d.,]/g, "")); return; } const x = e.target.value.replace(/\D/g, ""); setPaid(x ? fmt(Number(x)) : ""); }} inputMode={isUsdW ? "decimal" : "numeric"} placeholder={isUsdW ? "$0" : "0"} data-testid="io-paid"
           style={{ ...getInputStyle(), fontSize: 20, fontWeight: 800, textAlign: "right", fontVariantNumeric: "tabular-nums" }} />
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-          {WALLETS.map(([k, l]) => <button key={k} type="button" onClick={() => setW(k)} data-io-wallet={k} style={chipS(w === k)}>{l}</button>)}
-          <span style={{ fontSize: 12, color: THEME.dim, alignSelf: "center" }}>{w === "karta" ? "karta xabari bilan o'zi bog'lanadi" : "kassaga darhol tushadi"}</span>
+          {WALLETS.map(([k, l]) => <button key={k} type="button" onClick={() => { if ((k === "usd") !== isUsdW) setPaid(""); setW(k); }} data-io-wallet={k} style={chipS(w === k)}>{l}</button>)}
+          <span style={{ fontSize: 12, color: THEME.dim, alignSelf: "center" }}>{w === "karta" ? "karta xabari bilan o'zi bog'lanadi" : isUsdW ? (rt > 0 && num(paid) > 0 ? `= ${fmt(p)} so'm · Naqd $ hamyoniga` : "Naqd $ hamyoniga") : "kassaga darhol tushadi"}</span>
         </div>
 
+        {mode === "old" && isUsdW && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8, fontSize: 13 }}>
+            <span style={{ color: THEME.muted }}>Kurs <span style={{ color: THEME.green, fontSize: 11.5 }}>· Markaziy bank</span></span>
+            <input value={rate} onChange={(e) => setRate(e.target.value.replace(/[^\d\s]/g, ""))} inputMode="numeric" data-testid="io-rate2" style={{ ...inp, width: 110 }} />
+          </div>
+        )}
         {canDiff && (
           <div data-testid="io-diff" style={{ marginTop: 12, background: THEME.amberBg, borderRadius: 12, padding: "10px 12px", fontSize: 13 }}>
             Mijoz <b style={{ color: THEME.amber }}>{fmt(Math.abs(diff))} so'm {diff > 0 ? "kam" : "ko'p"}</b> berdi — kurs / yaxlitlash farqi.
