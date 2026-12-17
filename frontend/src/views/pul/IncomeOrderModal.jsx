@@ -14,8 +14,8 @@ const num = (v) => Number(String(v ?? "").replace(/\s/g, "").replace(",", ".")) 
 const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
 const m2s = (x) => String(r2(x)).replace(".", ",");
 const lineOf = (o) => (o?.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
-// Kurs farqi chegarasi: 2% yoki 20 000 so'm (qaysi katta)
-const diffLimit = (total) => Math.max(Math.round(total * 0.02), 20000);
+// Kurs farqi chegarasi: Sozlamalardagi foiz yoki so'm (qaysi katta); sukut — 2% / 20 000
+const diffLimit = (total, cfg) => Math.max(Math.round((total * (cfg?.fxDiffPct ?? 2)) / 100), cfg?.fxDiffMin ?? 20000);
 
 export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: fixedOrder = null, orders = [], materials = [], onAddMaterial, onClose, onServerChange, onPay, onMore, showToast }) {
   const [mode, setMode] = useState(fixedOrder ? "old" : "new");
@@ -32,8 +32,9 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [newMat, setNewMat] = useState(null); // { rowId, name }
+  const [cfg, setCfg] = useState(null);
 
-  useEffect(() => { fetchSalesConfig().then((c) => { if (c?.fx?.rate) setRate((r) => r || fmt(Math.round(c.fx.rate))); }).catch(() => {}); }, []);
+  useEffect(() => { fetchSalesConfig().then((c) => { setCfg(c || null); if (c?.fx?.rate) setRate((r) => r || fmt(Math.round(c.fx.rate))); }).catch(() => {}); }, []);
 
   const area = useMemo(() => r2(rows.reduce((s, r) => s + (num(r.w) * num(r.h) * (num(r.n) || 1)) / 1e6, 0)), [rows]);
   const rt = num(rate) || 0;
@@ -51,7 +52,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
   const p = isUsdW ? Math.round(num(paid) * rt) : num(paid); // kassaga — so'mdagi qiymati (qarz uchun); $ — alohida hamyonda
   const usdExtra = isUsdW ? { cur: "usd", usd: r2(num(paid)), rate: rt } : null;
   const diff = due - p; // >0 — kam berdi, <0 — ko'p berdi
-  const small = p > 0 && diff !== 0 && Math.abs(diff) <= diffLimit(due) && Math.abs(diff) >= 100;
+  const small = p > 0 && diff !== 0 && Math.abs(diff) <= diffLimit(due, cfg) && Math.abs(diff) >= 100;
   const canDiff = mode === "new" ? small : small && diff > 0; // mavjud buyurtmada ortiqchani hozircha yozmaymiz
 
   const setRow = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));

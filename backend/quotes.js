@@ -86,7 +86,9 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const raw = (k) => { const r = getStmt.get(k); return r ? r.value : null; };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
-  const salesConfig = () => { const c = readJson(KEY_CFG, {}) || {}; const p = Math.round(Number(c.advancePct)); return { advancePct: p >= 0 && p <= 100 ? p : DEFAULT_SALES.advancePct }; };
+  // 213 (B-15): kurs farqi chegarasi — foiz va so'm (qaysi katta); shundan kichik farqni bir tugma bilan yopish mumkin
+  const fxLim = (c) => { const pc = Number(c.fxDiffPct), mn = Math.round(Number(c.fxDiffMin)); return { fxDiffPct: pc >= 0 && pc <= 10 ? Math.round(pc * 10) / 10 : 2, fxDiffMin: mn >= 0 && mn <= 1e6 ? mn : 20000 }; };
+  const salesConfig = () => { const c = readJson(KEY_CFG, {}) || {}; const p = Math.round(Number(c.advancePct)); return { advancePct: p >= 0 && p <= 100 ? p : DEFAULT_SALES.advancePct, ...fxLim(c) }; };
   const isAdmin = (u) => u?.role === "admin";
 
   function nextQuoteNo() {
@@ -167,7 +169,8 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
   app.put("/api/sales/config", requireAuth, requireAdmin, async (req, res) => {
     const cur = salesConfig();
     const pct = Math.round(num(req.body?.advancePct));
-    const next = { advancePct: pct >= 0 && pct <= 100 ? pct : cur.advancePct };
+    const b = req.body || {};
+    const next = { advancePct: pct >= 0 && pct <= 100 ? pct : cur.advancePct, ...fxLim({ fxDiffPct: b.fxDiffPct ?? cur.fxDiffPct, fxDiffMin: b.fxDiffMin ?? cur.fxDiffMin }) };
     write(KEY_CFG, next);
     onSalesChanged(req.user?.name, cur, next);
     res.json({ config: next, fx: await fxInfo() });

@@ -45,7 +45,7 @@ import { resetAttendance } from "./lib/attendanceStore.js";
 import { StorageWarning } from "./components/StorageWarning.jsx";
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, LEAD_STAGES, NAV, isWorkerRole } from "./constants.js";
 import { generateOrderNumber, orderDebt } from "./lib/finance.js";
-import { localDateStr, money, paymentTypeLabel, uid } from "./lib/format.js";
+import { localDateStr, money, paymentTypeLabel, todayStr, uid } from "./lib/format.js";
 import { resumePending, storageGet, storageRefresh, storageSet, subscribeRemote } from "./lib/kv.js";
 import { SaveStatus } from "./components/SaveStatus.jsx";
 import { VoiceAssistant, VoiceHeaderButton, VOICE_CSS } from "./components/VoiceAssistant.jsx";
@@ -793,7 +793,7 @@ function AppInner() {
     const list = Array.isArray(paymentsArr) ? paymentsArr : [paymentsArr];
     const order = orders.find((o) => o.id === orderId);
     const fx = Math.round(Number(opts.fxDiff) || 0);
-    const next = orders.map((o) => (o.id === orderId ? { ...o, payments: [...(o.payments || []), ...list], ...(fx > 0 ? { agreementUzs: (Number(o.agreementUzs) || 0) - fx, fxDiff: (Number(o.fxDiff) || 0) - fx } : {}) } : o));
+    const next = orders.map((o) => (o.id === orderId ? { ...o, payments: [...(o.payments || []), ...list], ...(fx > 0 ? { agreementUzs: (Number(o.agreementUzs) || 0) - fx, fxDiff: (Number(o.fxDiff) || 0) - fx, fxDiffAt: todayStr() } : {}) } : o));
     persistOrders(next);
     const total = list.reduce((s, p) => s + p.amount, 0);
     const methods = [...new Set(list.map((p) => paymentTypeLabel(p.paymentType)))].join(" + ");
