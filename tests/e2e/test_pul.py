@@ -50,6 +50,7 @@ async def main():
         ok("Esc — yopiladi", await d.locator("[data-testid=quick-entry]").count() == 0)
         # Karta hamyoni — CardView (bitta karta)
         await ws.locator("[data-w='card:8313']").click(); await d.wait_for_timeout(1500)
+        if await d.locator("button:text-is('Hammasi')").count() > 1: await d.locator("button:text-is('Hammasi')").nth(1).click(); await d.wait_for_timeout(300)
         ok("karta hamyoni: faqat shu karta yozuvlari", await d.locator("[data-testid=card-row]").count() >= 1 and await d.locator("[data-testid=card-row]", has_text="SHERIK KAFE").count() == 0)
         # Rasxodlar
         await d.locator("[role=tab][data-tab=rx]").click(); await d.wait_for_timeout(900)
@@ -112,7 +113,7 @@ async def main():
         await mob_login(m, "Administrator", "0000"); await m.wait_for_timeout(2500)
         await m.locator(".uvix-bottomnav [data-tab=__more]").click(); await m.wait_for_timeout(500)
         await m.locator("[data-tile=kassa]").click(); await m.wait_for_timeout(1500)
-        ok("telefon: Pul — hamyonlar va tez rasxod", await m.locator("[data-testid=pul-wallets]").count() == 1 and await m.locator("[data-testid=quick-expense]").count() == 1)
+        ok("telefon: Pul — hamyonlar va Kirim | Rasxod", await m.locator("[data-testid=pul-wallets]").count() == 1 and await m.locator("[data-testid=wallet-out]").count() == 1)
         w = await m.evaluate("document.documentElement.scrollWidth")
         ok("telefon: gorizontal aylanish yo'q", w <= 392, w)
         await m.screenshot(path=OUT + "pul_mobile.png", full_page=True)

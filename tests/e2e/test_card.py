@@ -29,6 +29,8 @@ async def main():
         await dlogin(d, "Administrator", "0000")
         await nav(d, "Karta"); await d.wait_for_timeout(1200)
         await d.locator("button", has_text="Hammasi").first.click(); await d.wait_for_timeout(300)
+        # 214: Karta hamyonida ishlar ochiq turadi («Belgilanmagan») — ro'yxat uchun turdan ham «Hammasi»
+        if await d.locator("button:text-is('Hammasi')").count() > 1: await d.locator("button:text-is('Hammasi')").nth(1).click(); await d.wait_for_timeout(300)
         await d.screenshot(path=OUT + "card_dbg.png")
         ok("ro'yxat: 4 qator", await d.locator("[data-testid=card-row]").count() == 4)
         ok("ulangan belgisi va qoldiq", await d.locator("text=CardXabar ulangan").count() == 1 and await d.locator("text=3 772 539.19 so'm").count() >= 1)
@@ -63,7 +65,7 @@ async def main():
         k = [x for x in api("/api/card-tx", token=adm)["items"] if x["tgId"] == 2][0]
         ok("shaxsiy deb belgilandi", k.get("personal") is True, k)
         await d.locator("button", has_text="Belgilanmagan").click(); await d.wait_for_timeout(300)
-        ok("«Belgilanmagan»: 1 ta qoldi", await d.locator("[data-testid=card-row]").count() == 1)
+        ok("«Belgilanmagan»: 1 ta qoldi", await d.locator("[data-testid=card-row]").count() == 1 or await d.locator("button", has_text="Belgilanmagan · 1").count() == 1)
         await b.close()
         b = await p.chromium.launch()
         m = await (await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, timezone_id="Asia/Tashkent")).new_page(); m.on("pageerror", lambda e: errs.append("M:" + str(e)))

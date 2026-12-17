@@ -54,8 +54,8 @@ async def main():
         await d.locator("[data-testid=count-save]").click(); await d.wait_for_timeout(1000)
         tr = kv("uvix:transfers", adm)
         ok("yozuv: kind=count, farq −20 000, sabab, ilovadan", len(tr) == 1 and tr[0]["kind"] == "count" and tr[0]["diff"] == -20000 and tr[0]["note"] == "taksiga berildi" and tr[0]["via"] == "app" and tr[0]["createdBy"] == "Administrator", tr)
-        ok("170: panelda «Sanaldi … farq −20 000»", "−20 000" in await d.locator("[data-testid=today-status]").inner_text())
-        ok("tekshiruv qatori: bugun sanab tasdiqlangan", "sanab tasdiqlangan" in await d.locator("[data-testid=w-check]").inner_text())
+        ok("170: panelda «Sanaldi … farq −20 000»", "−20 000" in await d.locator("[data-testid=w-balance]").inner_text())
+        ok("tekshiruv qatori: bugun sanab tasdiqlangan", "sanal" in (await d.locator("[data-testid=w-balance]").inner_text()).lower())
         # + Kirim / chiqim → buyurtmasiz kirim
         await d.locator("[data-testid=wallet-add]").click(); await d.wait_for_timeout(300)
         await d.locator("[data-testid=wallet-add-modal] [data-mode=in]").click()

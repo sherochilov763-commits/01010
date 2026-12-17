@@ -204,7 +204,9 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
               <span style={{ width: 1, alignSelf: "stretch", margin: "8px 0", background: THEME.border }} />
               {actBtn("out", () => onQuick("out"))}
             </div>
-          ) : <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> Kirim / chiqim</Button>}
+          ) : null}
+          {w === "naqd" && onQuick && <button type="button" onClick={() => setAddOpen(true)} data-testid="wallet-add" title="Boshqa kirim, buyurtma to'lovi, to'liq rasxod formasi" aria-label="Boshqa amallar" style={{ width: 40, height: 40, borderRadius: 12, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.muted, cursor: "pointer", fontSize: 18, lineHeight: 1 }}>⋯</button>}
+          {!(w === "naqd" && onQuick) ? <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> Kirim / chiqim</Button> : null}
           {canTransfer && <button type="button" onClick={onTransfer} data-testid="wallet-transfer" title="O'tkazma" aria-label="O'tkazma" style={{ width: 40, height: 40, borderRadius: 12, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, display: "grid", placeItems: "center", cursor: "pointer" }}><ArrowRightLeft size={16} /></button>}
           {w === "naqd" && canCount && <Button onClick={() => onCount(wLine)} data-testid={`cash-count-${wLine}`} style={{ height: 40 }}><Calculator size={15} /> Sanash</Button>}
         </div>

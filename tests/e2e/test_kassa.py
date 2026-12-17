@@ -58,6 +58,7 @@ async def main():
         m = await (await b.new_context(viewport={"width": 1280, "height": 900}, timezone_id="Asia/Tashkent")).new_page(); m.on("pageerror", lambda e: errs.append("M:" + str(e)))
         await dlogin(m, "Aziza", "1234")
         await nav(m, "Kassalar"); await m.wait_for_timeout(1200)
+        if await m.locator("[data-testid=all-kassa-toggle][aria-expanded=false]").count(): await m.locator("[data-testid=all-kassa-toggle]").click(); await m.wait_for_timeout(400)
         ok("menejer: faqat UVONYX kassasi, o'tkazma tugmasi yo'q", await m.locator("[data-kassa=UVONYX]").count() == 1 and await m.locator("[data-kassa=UVIXPRINT]").count() == 0 and await m.locator("[data-testid=transfer-new]").count() == 0)
         ok("menejer: UVONYX naqd 0 (ijara − o'tkazma)", await m.locator("[data-kassa-row='UVONYX:naqd'] [data-bal]").inner_text() == "0")
         await b.close()
