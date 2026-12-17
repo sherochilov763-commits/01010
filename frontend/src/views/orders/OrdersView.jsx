@@ -467,6 +467,8 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
     const today = todayStr();
     const short = (n) => (n >= 1e6 ? `${(Math.round(n / 1e5) / 10).toLocaleString("ru-RU")} mln` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
     const day = calDay && calDay.startsWith(m) ? calDay : null;
+    // 214: xotirjam ko'rinish — kompyuterda kalendar ixcham chapda, kun ro'yxati o'ngda (Kirimlardagi kabi); panel ochilsa — ustma-ust
+    const side = !isMobile && !selected;
     const shown = day ? (byDay.get(day) || []) : list.filter((o) => String(o.date || "").startsWith(m));
     const groupsByDay = []; { const gm = new Map(); for (const o of shown) { const d = String(o.date || "").slice(0, 10); if (!gm.has(d)) { gm.set(d, []); groupsByDay.push([d, gm.get(d)]); } gm.get(d).push(o); } }
     const dayLabel = (d) => { const n = Number(d.slice(8, 10)); const mn = MONTHS_UZ[Number(d.slice(5, 7)) - 1].toLowerCase(); const yest = (() => { const t = new Date(); t.setDate(t.getDate() - 1); return t.toISOString().slice(0, 10); })(); return d === today ? `Bugun · ${n}-${mn}` : d === yest ? `Kecha · ${n}-${mn}` : `${n}-${mn}`; };
@@ -477,10 +479,10 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       const sel = day === d; const isT = d === today; const future = d > today;
       cells.push(
         <button key={d} type="button" data-cal-day={d} disabled={!os.length} onClick={() => setCalDay(sel ? null : d)}
-          style={{ textAlign: "left", minHeight: isMobile ? 50 : 74, padding: isMobile ? "4px 5px" : "6px 8px", border: 0, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}`, fontFamily: "inherit", fontSize: 12, color: THEME.text, cursor: os.length ? "pointer" : "default", opacity: future ? 0.45 : 1,
+          style={{ textAlign: "left", minHeight: isMobile ? 50 : 58, padding: isMobile ? "4px 5px" : "5px 7px", border: 0, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}`, fontFamily: "inherit", fontSize: 12, color: THEME.text, cursor: os.length ? "pointer" : "default", opacity: future ? 0.45 : 1,
             background: sel ? THEME.navActiveBg : os.length ? (THEME.isDark ? "rgba(74,222,128,.07)" : "#F1FAF4") : "transparent", outline: sel ? `2px solid ${THEME.blue || THEME.violet}` : "none", outlineOffset: -2 }}>
           <b style={{ fontSize: 12.5, color: isT ? (THEME.blue || THEME.violet) : THEME.text }}>{n}</b>
-          {os.length > 0 && <span style={{ display: "block", marginTop: 3, color: THEME.green, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontSize: isMobile ? 11 : 12 }}>{isMobile ? os.length : `${os.length} · ${short(sum)}`}</span>}
+          {os.length > 0 && <span style={{ display: "block", marginTop: 3, color: THEME.green, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontSize: isMobile ? 11 : 11.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{isMobile ? os.length : `${os.length} · ${short(sum)}`}</span>}
           {debtN > 0 && <span style={{ display: "block", color: THEME.rose, fontSize: 11.5 }}>{isMobile ? "●" : `● ${debtN} qarz`}</span>}
         </button>
       );
@@ -505,13 +507,13 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       );
     };
     return (
-      <div data-testid="orders-calendar">
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", borderBottom: `1px solid ${THEME.border}` }}>
+      <div data-testid="orders-calendar" data-cal-layout={side ? "side" : "stack"} style={side ? { display: "grid", gridTemplateColumns: "minmax(0, 520px) minmax(0, 1fr)", alignItems: "start" } : undefined}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", borderBottom: side ? 0 : `1px solid ${THEME.border}`, borderRight: side ? `1px solid ${THEME.border}` : 0 }}>
           {["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"].map((w) => <div key={w} style={{ textAlign: "center", padding: "7px 0", fontSize: 12, color: THEME.muted, fontWeight: 600, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}` }}>{w}</div>)}
           {cells}
         </div>
-        <div style={{ marginTop: 14, borderTop: `1px solid ${THEME.border}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 16px", fontWeight: 700, fontSize: 13.5 }}>
+        <div style={side ? { minWidth: 0 } : { marginTop: 14, borderTop: `1px solid ${THEME.border}` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 16px", fontWeight: 700, fontSize: 13.5, borderBottom: side ? `1px solid ${THEME.border}` : 0 }}>
             {day ? dayLabel(day) : `Butun oy · ${monthName(m)}`}
             <span style={{ color: THEME.muted, fontWeight: 500 }}>· {shown.length} ta · {fmt(shown.reduce((a, o) => a + (o.agreementUzs || 0), 0))}</span>
             <span style={{ flex: 1 }} />

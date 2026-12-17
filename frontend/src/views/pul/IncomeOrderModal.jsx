@@ -17,7 +17,7 @@ const lineOf = (o) => (o?.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
 // Kurs farqi chegarasi: Sozlamalardagi foiz yoki so'm (qaysi katta); sukut — 2% / 20 000
 const diffLimit = (total, cfg) => Math.max(Math.round((total * (cfg?.fxDiffPct ?? 2)) / 100), cfg?.fxDiffMin ?? 20000);
 
-export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: fixedOrder = null, orders = [], materials = [], onAddMaterial, onClose, onServerChange, onPay, onMore, showToast }) {
+export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: fixedOrder = null, orders = [], materials = [], onAddMaterial, onClose, onServerChange, onPay, onMore, onOther, showToast }) {
   const [mode, setMode] = useState(fixedOrder ? "old" : "new");
   const [w, setW] = useState(wallet);
   const [customer, setCustomer] = useState("");
@@ -111,6 +111,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
           <div style={{ display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3, alignSelf: "flex-start" }}>
             {seg(mode === "new", () => setMode("new"), "Yangi buyurtma", { "data-io-mode": "new" })}
             {seg(mode === "old", () => setMode("old"), "Mavjud buyurtma", { "data-io-mode": "old" })}
+            {onOther && seg(false, onOther, "Buyurtmasiz kirim", { "data-io-mode": "other" })}
           </div>
         )}
 

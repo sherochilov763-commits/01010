@@ -24,12 +24,14 @@ const titleOf = (t) => t.merchant || t.kind || "Karta";
 const short = (t) => titleOf(t).replace(/,\s*UZ$/i, "");
 
 // Yozuv uchun takliflar (eng ko'p takrorlangani birinchi)
-export function suggestFor(t, items, transactions, orders) {
+export function suggestFor(t, items, transactions, orders, opts = {}) {
   const out = [];
+  // 201: «Bog'lash» — chat oynasi orqali (kirim ham, chiqim ham); ochiladigan ro'yxat o'rniga
+  const bind = opts.bind ? { kind: "bind", label: "Bog'lash — chat orqali", hint: t.dir === "in" ? "mijoz chatidan buyurtmaga" : "buyurtma xarajatiga (material, yetkazish)", icon: Link2 } : null;
   if (t.dir === "in") {
     (orders || []).filter((o) => !o.deletedAt && Math.round(orderDebt(o)) === Math.round(t.amount)).slice(0, 2)
       .forEach((o) => out.push({ kind: "link", order: o, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), hint: `qarz ${sum(orderDebt(o))} — aynan teng`, icon: Link2 }));
-    out.push({ kind: "linkPick", label: "Buyurtmaga bog'lash…", hint: "buyurtmani tanlash", icon: Link2 });
+    out.push(bind || { kind: "linkPick", label: "Buyurtmaga bog'lash…", hint: "buyurtmani tanlash", icon: Link2 });
     out.push({ kind: "new", label: "Yangi buyurtma", hint: "smeta oynasi, summa avans bo'ladi", icon: Package });
     return out.slice(0, 3);
   }
@@ -52,6 +54,7 @@ export function suggestFor(t, items, transactions, orders) {
   [...tally.values()].sort((a, b) => b.n - a.n).forEach((s) => out.push(s.kind === "personal"
     ? { ...s, label: "Shaxsiy", hint: `oxirgi ${s.n} marta shunday`, icon: User }
     : { ...s, label: `Rasxod · ${[s.category, s.subcategory].filter(Boolean).join(" / ")}`, hint: `oxirgi ${s.n} marta shunday${s.line && s.line !== "common" ? ` · ${LINE_META[s.line]?.name || s.line}` : ""}`, icon: Receipt }));
+  if (bind) out.splice(Math.min(out.length, 1), 0, bind);
   out.push({ kind: "expenseForm", label: "Rasxodga yozish…", hint: "turkum va yo'nalishni tanlash", icon: Receipt });
   if (!tally.has("personal")) out.push({ kind: "personal", label: "Shaxsiy", hint: "", icon: User });
   return out.slice(0, 3);
@@ -72,7 +75,7 @@ const Amt = ({ t, total, big }) => (
 );
 
 // act: { suggestion(t|list, s, {rule}), personal(list, {rule}), seen(list), expenseForm(t), bulkExpense(list, {category, subcategory, line, rule}), focus(t) }
-export function CardInbox({ queue, items, transactions, orders, rules, categories, isMobile, act, onHide, onDeleteRule }) {
+export function CardInbox({ queue, items, transactions, orders, rules, categories, isMobile, act, onHide, onDeleteRule, canBind = false }) {
   const [mode, setModeRaw] = useState(() => { try { return localStorage.getItem("uvix:cardInbox") || "one"; } catch { return "one"; } });
   const setMode = (m) => { setModeRaw(m); try { localStorage.setItem("uvix:cardInbox", m); } catch { /* */ } };
   const [curId, setCurId] = useState(null);
@@ -84,7 +87,7 @@ export function CardInbox({ queue, items, transactions, orders, rules, categorie
   const cur = queue[idx] || null;
   useEffect(() => { if (!cur && queue.length) setCurId(queue[0].id); }, [queue, cur]);
   useEffect(() => { setSel((s) => new Set([...s].filter((id) => queue.some((t) => t.id === id)))); }, [queue]);
-  const sugg = useMemo(() => (cur ? suggestFor(cur, items, transactions, orders) : []), [cur, items, transactions, orders]);
+  const sugg = useMemo(() => (cur ? suggestFor(cur, items, transactions, orders, { bind: canBind }) : []), [cur, items, transactions, orders, canBind]);
   const next = (d = 1) => queue.length && setCurId(queue[(idx + d + queue.length) % queue.length].id);
   const afterOne = () => { const n = queue[idx + 1] || queue[idx - 1]; setCurId(n ? n.id : null); };
   const pick = (s, t = cur) => { if (!t) return; afterOne(); act.suggestion([t], s, { rule: ruleOn && t.dir === "out" && (s.kind === "personal" || s.kind === "expense") }); };
@@ -107,8 +110,8 @@ export function CardInbox({ queue, items, transactions, orders, rules, categorie
   const groups = useMemo(() => {
     const m = new Map();
     queue.forEach((t) => { const k = `${t.dir}|${normMerchant(t.merchant) || t.id}`; if (!m.has(k)) m.set(k, []); m.get(k).push(t); });
-    return [...m.entries()].map(([k, list]) => ({ k, list, total: list.reduce((s, t) => s + t.amount, 0), s0: suggestFor(list[0], items, transactions, orders)[0] })).sort((a, b) => b.list.length - a.list.length || b.total - a.total);
-  }, [queue, items, transactions, orders]);
+    return [...m.entries()].map(([k, list]) => ({ k, list, total: list.reduce((s, t) => s + t.amount, 0), s0: suggestFor(list[0], items, transactions, orders, { bind: canBind })[0] })).sort((a, b) => b.list.length - a.list.length || b.total - a.total);
+  }, [queue, items, transactions, orders, canBind]);
   const maxTot = Math.max(1, ...groups.map((g) => g.total));
   function applyGroup(g) {
     const t = g.list[0], k = g.s0.kind;
@@ -156,7 +159,7 @@ export function CardInbox({ queue, items, transactions, orders, rules, categorie
             </div>
             <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: ".06em", color: THEME.muted }}>TAKLIF</div>
             {sugg.map((s, i) => (
-              <button key={i} type="button" onClick={() => pick(s)} data-sug={s.kind} data-idx={i} data-testid={{ linkPick: "q-link", new: "q-new", expenseForm: "q-expense" }[s.kind] || `sug-${i}`}
+              <button key={i} type="button" onClick={() => pick(s)} data-sug={s.kind} data-idx={i} data-testid={{ linkPick: "q-link", bind: "q-bind", new: "q-new", expenseForm: "q-expense" }[s.kind] || `sug-${i}`}
                 style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: `1px solid ${i === 0 ? THEME.blue : THEME.border}`, borderRadius: 12, background: i === 0 ? THEME.blueBg : "transparent", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: THEME.text, minWidth: 0 }}>
                 <s.icon size={16} color={THEME.muted} style={{ flexShrink: 0 }} />
                 <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontWeight: 600, fontSize: 13.5, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.label}</b>{s.hint && <span style={{ fontSize: 12, color: THEME.muted }}>{s.hint}</span>}</span>

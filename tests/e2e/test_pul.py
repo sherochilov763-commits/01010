@@ -30,20 +30,24 @@ async def main():
         ok("hamyonlar: 2 karta + naqd ×2 + bank ×2", await ws.locator("[data-w^='card:']").count() == 2 and await ws.locator("[data-w^='naqd:']").count() == 2 and await ws.locator("[data-w^='bank:']").count() == 2)
         ok("karta hamyonida qoldiq va «belgilash kerak» soni", "2 000 000" in await ws.locator("[data-w='card:8313']").inner_text() and await ws.locator("[data-w='card:8313'] [data-w-open]").count() == 1)
         await d.screenshot(path=OUT + "pul_wallets.png")
-        # Tez rasxod — Enter bilan
-        qe = d.locator("[data-testid=quick-expense]")
+        # 201: «Tez rasxod» paneli yo'q — Naqd hamyonda «Kirim · Rasxod» tugmalari → o'ngdan oyna; Enter bilan
+        ok("201: doim ochiq «Tez rasxod» yo'q", await d.locator("[data-testid=quick-expense]").count() == 0)
+        await d.locator("[data-testid=wallet-out]").click(); await d.wait_for_timeout(300)
+        qe = d.locator("[data-testid=quick-entry]")
         await qe.locator("[data-testid=qe-amount]").fill("70000")
         await qe.locator("[data-testid=qe-note]").fill("taksi Chilonzor")
-        await qe.locator("[data-testid=qe-korxona] [data-k=UVONYX]").click()
-        cat = qe.locator("[data-testid=qe-cats] [data-cat]").first
-        cname = await cat.get_attribute("data-cat")
+        cat = qe.locator("[data-qe-cat]").first
+        cname = await cat.get_attribute("data-qe-cat")
         await cat.click()
+        await qe.locator("[data-testid=qe-common]").check()
         await qe.locator("[data-testid=qe-note]").press("Enter"); await d.wait_for_timeout(1200)
         t = [x for x in txs() if x.get("note") == "taksi Chilonzor"]
-        ok("tez rasxod: Enter — ONYX uchun, pul Naqd UVIX'dan", len(t) == 1 and t[0]["amount"] == 70000 and t[0]["line"] == "UVONYX" and t[0]["paidFrom"] == "UVIXPRINT" and t[0]["paymentType"] == "naqd" and t[0]["category"] == cname, t)
-        ok("summa maydoni tozalandi, kategoriya ★ oxirgilar ichida", await qe.locator("[data-testid=qe-amount]").input_value() == "" and "★" in await qe.locator(f"[data-testid=qe-cats] [data-cat='{cname}']").inner_text())
-        await qe.locator("[data-testid=qe-more-toggle]").click()
-        ok("«Batafsil»: sana, ichki tur, buyurtma, xodim", await qe.locator("[data-testid=qe-more] select").count() == 3 and await qe.locator("[data-testid=qe-date]").count() == 1)
+        ok("rasxod oynasi: Enter — umumiy, pul Naqd UVIX'dan", len(t) == 1 and t[0]["amount"] == 70000 and t[0]["line"] == "common" and t[0]["paidFrom"] == "UVIXPRINT" and t[0]["paymentType"] == "naqd" and t[0]["category"] == cname, t)
+        ok("oyna yopildi, hamyonda «Yozildi … ↩ Bekor qilish»", await qe.count() == 0 and "70 000" in await d.locator("[data-testid=w-last]").inner_text())
+        await d.keyboard.press("r"); await d.wait_for_timeout(300)
+        ok("«R» tugmasi — rasxod oynasi", await d.locator("[data-testid=quick-entry] [data-qe-mode=out][aria-selected=true]").count() == 1)
+        await d.keyboard.press("Escape"); await d.wait_for_timeout(200)
+        ok("Esc — yopiladi", await d.locator("[data-testid=quick-entry]").count() == 0)
         # Karta hamyoni — CardView (bitta karta)
         await ws.locator("[data-w='card:8313']").click(); await d.wait_for_timeout(1500)
         ok("karta hamyoni: faqat shu karta yozuvlari", await d.locator("[data-testid=card-row]").count() >= 1 and await d.locator("[data-testid=card-row]", has_text="SHERIK KAFE").count() == 0)

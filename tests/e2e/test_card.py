@@ -29,6 +29,7 @@ async def main():
         await dlogin(d, "Administrator", "0000")
         await nav(d, "Karta"); await d.wait_for_timeout(1200)
         await d.locator("button", has_text="Hammasi").first.click(); await d.wait_for_timeout(300)
+        await d.screenshot(path=OUT + "card_dbg.png")
         ok("ro'yxat: 4 qator", await d.locator("[data-testid=card-row]").count() == 4)
         ok("ulangan belgisi va qoldiq", await d.locator("text=CardXabar ulangan").count() == 1 and await d.locator("text=3 772 539.19 so'm").count() >= 1)
         ok("164: akkaunt qatori sahifa tepasida", await d.locator("[data-testid=card-account]").count() == 1)

@@ -2,12 +2,12 @@
 // oy (‹ Dekabr ›) → oy hisobi «O'tgan oydan + Kirim − Chiqim ± O'tkazma = Qoldiq» va tekshiruv qatori →
 // Kalendar yoki Ro'yxat (kunlar bo'yicha harakatlar). Naqd — «Sanash», Karta — CardXabar bilan solishtirish.
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Calculator, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Landmark, List, Plus, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Calculator, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Landmark, Link2, List, Plus, RotateCcw, Wallet, X } from "lucide-react";
 import { Button, Card, Field, Modal, getInputStyle } from "../../components/ui.jsx";
 import { LINE_META } from "../../lib/lines.js";
 import { lastCount } from "../../lib/kassa.js";
 import { fmt, money, todayStr, uid } from "../../lib/format.js";
-import { fetchCardTx } from "../../storage.js";
+import { fetchCardTx, fetchKassaCalendar } from "../../storage.js";
 import { monthBalance } from "../card/CardView.jsx";
 import { THEME } from "../../theme.js";
 
@@ -20,11 +20,13 @@ export const CARD_LINE = "UVIXPRINT";
 const sgn = (v) => (v < 0 ? "−" : "") + fmt(Math.abs(Math.round(v)));
 const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(Math.round(v)));
 const addMonth = (m, d) => { const [y, mo] = m.split("-").map(Number); const x = new Date(y, mo - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; };
+const addDays = (d, n) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
 const prevDay = (d) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); };
 const dayLabel = (d) => { const t = todayStr(); if (d === t) return "Bugun"; if (d === prevDay(t)) return "Kecha"; const [, m, dd] = d.split("-").map(Number); return `${dd}-${MONTHS[m - 1].toLowerCase()}`; };
 const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" });
 
-export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, onKirim = null, onFx = null, onUsdCount = null, children }) {
+export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, onKirim = null, onFx = null, onUsdCount = null, children,
+  onQuick = null, lastEntry = null, onUndoLast = null, onBindCash = null, onSverka = null }) {
   const [usdCnt, setUsdCnt] = useState(null); // 213: Naqd $ sanash — sanalgan $
   const [fx, setFx] = useState(null); // 213: dollarni almashtirish — { usd, uzs }
   // 171: «Pul» → Hamyonlar: hamyon tepadagi qatordan tanlanadi (fixed = { line, type }), bu yerda tanlov yo'q
@@ -49,6 +51,43 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
   }, [cardItems, month]);
 
   const today = todayStr();
+  // 201: Naqd hamyon — server kalendari (sanash belgisi, 📌 doimiy xarajat, 💰 va'dalar)
+  const naqdFixed = !!fixed && w === "naqd";
+  const [cal, setCal] = useState(null);
+  useEffect(() => {
+    if (!naqdFixed) { setCal(null); return undefined; }
+    let ok = true;
+    fetchKassaCalendar(wLine, month).then((d) => ok && setCal(d)).catch(() => ok && setCal(null));
+    return () => { ok = false; };
+  }, [naqdFixed, wLine, month, moves.length, (transfers || []).length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const calDay = useMemo(() => new Map((cal?.days || []).map((d) => [d.date, d])), [cal]);
+  const [attSel, setAttSel] = useState("");
+  useEffect(() => setAttSel(""), [wLine, w, month]);
+  const att = useMemo(() => {
+    if (!naqdFixed || month !== today.slice(0, 7)) return null;
+    let start = ""; for (const x of transfers || []) if (x && !x.deletedAt && x.kind === "opening" && String(x.date) > start) start = String(x.date);
+    const lineOfO = (o) => (o?.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
+    const pending = [];
+    for (const o of orders || []) {
+      if (!o || o.deletedAt || lineOfO(o) !== wLine) continue;
+      for (const p of o.payments || []) if (p && !p.deletedAt && !p.fact && (p.paymentType || "naqd") === "naqd" && (!start || String(p.date || "") >= start)) pending.push({ o, p });
+    }
+    const unbound = (transfers || []).filter((x) => x && !x.deletedAt && x.kind === "income" && (x.to?.type || "naqd") === "naqd" && (x.to?.line || "UVIXPRINT") === wLine);
+    const proms = [], pins = [];
+    for (const d of cal?.days || []) {
+      for (const pr of d.proms || []) if (d.date === today || (pr.late && d.date < today)) proms.push({ ...pr, date: d.date });
+      if (d.date >= today && d.date <= addDays(today, 7)) for (const pn of d.pins || []) pins.push({ ...pn, date: d.date });
+      if (d.date < today) for (const pn of d.pins || []) if (pn.late) pins.push({ ...pn, date: d.date });
+    }
+    pins.sort((a, b) => a.date.localeCompare(b.date));
+    const sum = (a, f) => a.reduce((t, x) => t + (Number(f(x)) || 0), 0);
+    const chips = [];
+    if (pending.length) chips.push({ k: "pending", icon: "⏳", label: "Fakti kutilmoqda", val: `${pending.length} · ${fmt(sum(pending, (x) => x.p.amount))}`, tone: "amber" });
+    if (proms.length) chips.push({ k: "proms", icon: "💰", label: proms.some((x) => x.late) ? "Va'dalar (kechikkan bor)" : "Bugun va'da", val: `${proms.length} · ${fmt(sum(proms, (x) => x.amount))}`, tone: proms.some((x) => x.late) ? "rose" : "green" });
+    if (pins.length) { const f = pins[0]; const dd = Math.round((new Date(`${f.date}T12:00:00`) - new Date(`${today}T12:00:00`)) / 864e5); chips.push({ k: "pins", icon: "📌", label: f.name, val: `${dd < 0 ? "muddati o'tgan" : dd === 0 ? "bugun" : `${dd} kundan keyin`} · ${fmt(f.amount)}${pins.length > 1 ? ` (+${pins.length - 1})` : ""}`, tone: dd <= 0 ? "rose" : "violet" }); }
+    if (unbound.length) chips.push({ k: "unbound", icon: "🔗", label: "Bog'lanmagan kirim", val: `${unbound.length} · ${fmt(sum(unbound, (x) => x.amount))}`, tone: "blue" });
+    return { pending, unbound, proms, pins, chips };
+  }, [naqdFixed, month, today, orders, transfers, wLine, cal]);
   const r = rep.rows[wLine][w];
   const tr = r.tin - r.tout;
   const calc = r.open + r.in - r.out + tr;
@@ -130,8 +169,89 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
     );
   })() : null;
 
+  // 201: holat + amal — bitta qator (oy hisobi va tekshiruv qatori shu yerga birlashgan)
+  const TONE = { amber: [THEME.amberBg, THEME.amber], rose: [THEME.roseBg, THEME.rose], green: [THEME.greenBg, THEME.greenText], violet: [THEME.isDark ? "rgba(167,139,250,.14)" : "#F1ECFF", THEME.isDark ? "#c4b5fd" : "#6D28D9"], blue: [THEME.blueBg, THEME.blueText || THEME.blue] };
+  const walletName = `${w === "naqd" ? "Naqd" : w === "karta" ? "Karta" : "Bank"} ${SHORT[wLine] || ""}`.trim();
+  const freshUndo = lastEntry && Date.now() - lastEntry.at < 5 * 60 * 1000 ? lastEntry : null;
+  const actBtn = (kind, onClick) => {
+    const isIn = kind === "in", I = isIn ? ArrowDownLeft : ArrowUpRight, c = isIn ? THEME.greenText : THEME.rose, bg = isIn ? THEME.greenBg : THEME.roseBg;
+    return (
+      <button type="button" onClick={onClick} data-testid={isIn ? "wallet-in" : "wallet-out"} title={isIn ? "Kirim (K)" : "Rasxod (R)"}
+        style={{ height: 40, padding: "0 14px 0 8px", border: 0, background: "transparent", color: THEME.text, display: "inline-flex", alignItems: "center", gap: 9, fontFamily: "inherit", fontSize: 13.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+        <span style={{ width: 26, height: 26, borderRadius: 8, background: bg, color: c, display: "grid", placeItems: "center" }}><I size={15} strokeWidth={2.5} /></span>
+        {isIn ? "Kirim" : "Rasxod"}
+        <kbd style={{ font: `600 10px ${THEME.font}`, color: THEME.muted, border: `1px solid ${THEME.border}`, borderBottomWidth: 2, borderRadius: 5, padding: "0 5px" }}>{isIn ? "K" : "R"}</kbd>
+      </button>
+    );
+  };
+  const hero = fixed ? (
+    <Card data-testid="w-balance" style={{ padding: "14px 16px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 12, color: THEME.muted }}>{w === "naqd" ? "💵 " : ""}{walletName} · {w === "naqd" && isCurMonth ? "kassada bo'lishi kerak" : isCurMonth ? "qoldiq" : `${MONTHS[mo - 1].toLowerCase()} oxirida`}</div>
+          <div data-w="close" style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.5, fontVariantNumeric: "tabular-nums", color: r.close < 0 ? THEME.rose : THEME.text, lineHeight: 1.15 }}>{sgn(r.close)}</div>
+          <div data-testid="w-check" data-ok={calc === r.close ? "1" : "0"} style={{ fontSize: 12, color: calc === r.close ? THEME.muted : THEME.amber, fontVariantNumeric: "tabular-nums", marginTop: 2 }}>
+            <span data-w="open">{isCurMonth ? "oy boshida" : "boshida"} {sgn(r.open)}</span> · <span data-w="in" style={{ color: r.in ? THEME.greenText : undefined }}>+{fmt(r.in)} kirim</span> · <span data-w="out" style={{ color: r.out ? THEME.rose : undefined }}>−{fmt(r.out)} chiqim</span>{tr ? <> · <span data-w="tr">{signed(tr)} o'tkazma</span></> : null}
+            {calc !== r.close ? ` · hisob ${sgn(calc)}` : ""}
+          </div>
+        </div>
+        {isCurMonth && status(wLine, w)}
+        <span style={{ flex: 1 }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {w === "naqd" && onQuick ? (
+            <div role="group" aria-label="Yozuv qo'shish" style={{ display: "inline-flex", alignItems: "center", background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, boxShadow: THEME.shadowSm }}>
+              {actBtn("in", () => (onKirim ? onKirim(wLine, w) : onQuick("in")))}
+              <span style={{ width: 1, alignSelf: "stretch", margin: "8px 0", background: THEME.border }} />
+              {actBtn("out", () => onQuick("out"))}
+            </div>
+          ) : <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> Kirim / chiqim</Button>}
+          {canTransfer && <button type="button" onClick={onTransfer} data-testid="wallet-transfer" title="O'tkazma" aria-label="O'tkazma" style={{ width: 40, height: 40, borderRadius: 12, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, display: "grid", placeItems: "center", cursor: "pointer" }}><ArrowRightLeft size={16} /></button>}
+          {w === "naqd" && canCount && <Button onClick={() => onCount(wLine)} data-testid={`cash-count-${wLine}`} style={{ height: 40 }}><Calculator size={15} /> Sanash</Button>}
+        </div>
+      </div>
+      {freshUndo && (
+        <div data-testid="w-last" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, paddingTop: 10, borderTop: `1px solid ${THEME.border}`, fontSize: 12.5 }}>
+          <CheckCircle2 size={14} color={THEME.greenText} />
+          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Yozildi: <b style={{ color: freshUndo.kind === "out" ? THEME.rose : THEME.greenText }}>{freshUndo.kind === "out" ? "−" : "+"}{fmt(freshUndo.amount)}</b> · {freshUndo.label}</span>
+          <span style={{ flex: 1 }} />
+          <button type="button" onClick={onUndoLast} data-testid="w-undo" style={{ border: 0, background: "none", color: THEME.blue, fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}><RotateCcw size={13} /> Bekor qilish</button>
+        </div>
+      )}
+    </Card>
+  ) : null;
+  const chipsEl = att && att.chips.length ? (
+    <div data-testid="w-att" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {att.chips.map((c) => { const on = attSel === c.k, [bg, fg] = TONE[c.tone]; return (
+        <button key={c.k} type="button" data-att={c.k} aria-pressed={on} onClick={() => setAttSel(on ? "" : c.k)}
+          style={{ display: "inline-flex", alignItems: "center", gap: 7, borderRadius: 999, padding: "6px 12px", fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", border: `1px solid ${on ? fg : THEME.border}`, background: on ? bg : THEME.card, color: THEME.text }}>
+          <span>{c.icon}</span><span style={{ color: THEME.muted }}>{c.label}</span><b style={{ color: fg, fontVariantNumeric: "tabular-nums" }}>{c.val}</b>
+        </button>
+      ); })}
+    </div>
+  ) : null;
+  const attList = att && attSel ? (() => {
+    const rowS = { display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: `1px solid ${THEME.border}` };
+    const sm = { border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 8, padding: "4px 10px", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 5 };
+    const head = { pending: "Fakti kutilayotgan naqd to'lovlar — CRM'ga yozilgan, kassaga hali tushmagan", proms: "Va'da qilingan to'lovlar", pins: "Doimiy xarajatlar — yaqin kunlarda", unbound: "Bog'lanmagan naqd kirimlar" }[attSel];
+    const items = attSel === "pending" ? att.pending.map(({ o, p }) => (
+      <div key={p.id} data-att-item style={rowS}><span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5 }}>{o.orderNumber} · {o.customer}</div><div style={{ fontSize: 11.5, color: THEME.muted }}>{p.createdBy || ""} · {dayLabel(p.date)} · sanashda tasdiqlanadi</div></span><b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(p.amount)}</b>{onSverka && <button type="button" style={sm} onClick={onSverka}>Sverka →</button>}</div>
+    )) : attSel === "proms" ? att.proms.map((x) => (
+      <div key={x.id} data-att-item style={rowS}><span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5 }}>{x.customer} · {x.orderNumber}</div><div style={{ fontSize: 11.5, color: x.late ? THEME.rose : THEME.muted }}>{x.late ? `muddati o'tgan · ${dayLabel(x.date)}` : "bugun"}</div></span><b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(x.amount)}</b></div>
+    )) : attSel === "pins" ? att.pins.map((x) => (
+      <div key={`${x.id}${x.date}`} data-att-item style={rowS}><span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5 }}>📌 {x.name}</div><div style={{ fontSize: 11.5, color: x.late ? THEME.rose : THEME.muted }}>{x.late ? "muddati o'tgan · " : ""}{dayLabel(x.date)}</div></span><b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(x.amount)}</b>{onQuick && <button type="button" style={sm} onClick={() => onQuick("out")}>To'lash</button>}</div>
+    )) : att.unbound.map((x) => (
+      <div key={x.id} data-att-item style={rowS}><span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5 }}>{x.note || "Boshqa kirim"}</div><div style={{ fontSize: 11.5, color: THEME.muted }}>{x.createdBy || ""} · {dayLabel(x.date)}</div></span><b style={{ color: THEME.greenText, fontVariantNumeric: "tabular-nums" }}>+{fmt(x.amount)}</b>{onBindCash && <button type="button" style={sm} onClick={() => onBindCash(x)}><Link2 size={12} /> Bog'lash</button>}</div>
+    ));
+    return (
+      <Card data-testid="w-att-list" style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", padding: "9px 14px", fontSize: 12.5, fontWeight: 700, color: THEME.muted }}>{head}<button type="button" onClick={() => setAttSel("")} aria-label="Yopish" style={{ marginLeft: "auto", border: 0, background: "none", color: THEME.muted, cursor: "pointer", display: "grid", placeItems: "center" }}><X size={15} /></button></div>
+        {items}
+      </Card>
+    );
+  })() : null;
+
   return (
-    <div data-testid="wallet-panel" style={wide && (!fixed || w === "naqd") ? { display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(310px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
+    <div data-testid="wallet-panel" style={wide && !fixed ? { display: "grid", gridTemplateColumns: "minmax(0, 1.65fr) minmax(310px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
     <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
       {top}
       {!fixed && lines.length > 1 && (
@@ -157,12 +277,14 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         })}
       </div>}
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {!fixed && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {w === "naqd" && canCount && <Button onClick={() => onCount(wLine)} data-testid={`cash-count-${wLine}`}><Calculator size={14} /> Sanash</Button>}
         {canTransfer && <Button variant="ghost" onClick={onTransfer} data-testid="wallet-transfer"><ArrowRightLeft size={14} /> O'tkazma</Button>}
         {onKirim && <Button onClick={() => onKirim(wLine, w)} data-testid="wallet-kirim"><Plus size={14} /> Kirim</Button>}
         <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> {onKirim ? "Chiqim / boshqa" : "Kirim / chiqim"}</Button>
-      </div>
+      </div>}
+      {hero}
+      {chipsEl}
       {w === "naqd" && kassa[wLine]?.usd && (kassa[wLine].usd.in > 0 || kassa[wLine].usd.bal !== 0) && (
         <div data-testid="wallet-usd" style={{ border: `1px solid ${THEME.border}`, borderRadius: 12, padding: "10px 14px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <span style={{ fontSize: 12.5, color: THEME.muted }}>Naqd $ · {SHORT[wLine] || wLine}</span>
@@ -185,7 +307,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
           </span>}
         </div>
       )}
-      {!wide && (!fixed || w === "naqd") && todayEl}
+      {!wide && !fixed && todayEl}
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <button type="button" onClick={() => setMonth(addMonth(month, -1))} aria-label="Oldingi oy" data-testid="w-prev" style={navBtn()}><ChevronLeft size={16} /></button>
@@ -197,7 +319,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         </div>
       </div>
 
-      <Card data-testid="w-balance" style={{ padding: 0, overflow: "hidden" }}>
+      {!fixed && <><Card data-testid="w-balance" style={{ padding: 0, overflow: "hidden" }}>
         <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(${wide ? 105 : 140}px, 1fr))` }}>
           {[["O'tgan oydan", sgn(r.open), THEME.text, "open"], ["+ Kirim", r.in ? "+" + fmt(r.in) : "0", r.in ? THEME.greenText : THEME.text, "in"], ["− Chiqim", r.out ? "−" + fmt(r.out) : "0", r.out ? THEME.rose : THEME.text, "out"], ...(tr ? [["± O'tkazma", signed(tr), tr > 0 ? THEME.greenText : THEME.rose, "tr"]] : []), ["= Qoldiq", wide ? sgn(r.close) : money(r.close), r.close < 0 ? THEME.rose : THEME.text, "close"]].map(([l, v, c, k], i) => (
             <div key={k} data-w={k} style={{ padding: "11px 14px", borderLeft: i ? `1px solid ${THEME.border}` : 0, minWidth: 0 }}>
@@ -211,7 +333,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         ✓ {sgn(r.open)} + {fmt(r.in)} − {fmt(r.out)}{tr ? ` ${tr > 0 ? "+" : "−"} ${fmt(Math.abs(tr))}` : ""} = {sgn(calc)}
         {w === "naqd" && isCurMonth ? (cnt ? ` · bugun sanab tasdiqlangan${cnt.diff ? ` (farq ${signed(cnt.diff)})` : ""}` : " · bugun hali sanalmagan") : ""}
         {w === "karta" && wLine === CARD_LINE && cardCheck ? (cardCheck.diff === 0 ? " · CardXabar bilan mos" : ` · CardXabar farqi ${signed(cardCheck.diff)}`) : ""}
-      </div>
+      </div></>}
 
       {view === "cal" && (
         <Card data-testid="w-calendar" style={{ padding: 0, overflow: "hidden" }}>
@@ -222,7 +344,9 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
               return (
                 <button key={i} type="button" disabled={!d} onClick={() => d && setSelDay(sel ? "" : d)} data-day={d || undefined}
                   style={{ minHeight: 64, padding: "6px 7px", textAlign: "left", verticalAlign: "top", fontFamily: "inherit", border: 0, borderRight: (i % 7) < 6 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, background: sel ? (THEME.blueBg) : "transparent", outline: sel ? `2px solid ${THEME.blue}` : 0, outlineOffset: -2, cursor: d ? "pointer" : "default", color: THEME.text, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-                  {d && <span style={{ fontSize: 12.5, fontWeight: d === today ? 800 : 600, color: d === today ? THEME.blue : THEME.text }}>{Number(d.slice(8))}</span>}
+                  {d && <span style={{ fontSize: 12.5, fontWeight: d === today ? 800 : 600, color: d === today ? THEME.blue : THEME.text, display: "flex", alignItems: "center", gap: 5, width: "100%" }}>{Number(d.slice(8))}
+                    {naqdFixed && calDay.get(d)?.mark && <span data-mark={calDay.get(d).mark} title={{ ok: "Sanaldi — mos", diff: "Sanashda farq", wait: "Sanalmagan" }[calDay.get(d).mark]} style={{ marginLeft: "auto", width: 9, height: 9, borderRadius: 5, flexShrink: 0, boxSizing: "border-box", background: calDay.get(d).mark === "ok" ? THEME.greenText : calDay.get(d).mark === "diff" ? THEME.rose : "transparent", border: calDay.get(d).mark === "wait" ? `1.5px dashed ${THEME.muted}` : 0 }} />}</span>}
+                  {naqdFixed && d && (calDay.get(d)?.pins?.length || calDay.get(d)?.proms?.length) ? <span style={{ fontSize: 10.5, color: THEME.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{calDay.get(d)?.pins?.length ? `📌 ${fmt(calDay.get(d).pins.reduce((t, x) => t + (x.amount || 0), 0))}` : ""}{calDay.get(d)?.proms?.length ? ` 💰${calDay.get(d).proms.length}` : ""}</span> : null}
                   {x && x.in > 0 && <span style={{ fontSize: 11, color: THEME.greenText, fontVariantNumeric: "tabular-nums", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>+{fmt(x.in)}</span>}
                   {x && x.out > 0 && <span style={{ fontSize: 11, color: THEME.rose, fontVariantNumeric: "tabular-nums", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>−{fmt(x.out)}</span>}
                 </button>
@@ -232,7 +356,8 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         </Card>
       )}
 
-      <Card data-testid="w-list" style={{ padding: 0, overflow: "hidden" }}>
+      {attList}
+      {!attList && <Card data-testid="w-list" style={{ padding: 0, overflow: "hidden" }}>
         {selDay && <div style={{ display: "flex", alignItems: "center", padding: "8px 14px", fontSize: 12.5, borderBottom: `1px solid ${THEME.border}` }}><b>{dayLabel(selDay)}</b><button type="button" onClick={() => setSelDay("")} style={{ marginLeft: "auto", border: 0, background: "none", color: THEME.muted, fontFamily: "inherit", cursor: "pointer", fontSize: 12.5 }}>Butun oy ✕</button></div>}
         {groups.length === 0 ? <div style={{ padding: 18, textAlign: "center", color: THEME.muted, fontSize: 13 }}>{selDay ? "Bu kunda harakat yo'q" : "Bu oyda harakat yo'q"}</div> : groups.slice(0, 40).map((g) => (
           <div key={g.d} data-w-day={g.d}>
@@ -252,11 +377,11 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
             ))}
           </div>
         ))}
-      </Card>
+      </Card>}
 
       {children}
     </div>
-      {wide && <div style={{ position: "sticky", top: 12, minWidth: 0 }}>{(!fixed || w === "naqd") ? todayEl : null}</div>}
+      {wide && !fixed && <div style={{ position: "sticky", top: 12, minWidth: 0 }}>{todayEl}</div>}
       {addOpen && <AddModal line={wLine} wallet={w} canIncome={canTransfer} orders={orders} onPayOrder={onPayOrder ? async (x) => { await onPayOrder({ ...x, line: wLine, type: w }); setAddOpen(false); } : null} onClose={() => setAddOpen(false)}
         onExpense={() => { setAddOpen(false); onExpense({ paymentType: w, line: wLine }); }}
         onIncome={async (rec) => { await onIncome(rec); setAddOpen(false); }} />}
