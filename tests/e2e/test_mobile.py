@@ -115,7 +115,7 @@ async def main():
         stp = await m.evaluate("[...document.querySelectorAll('[data-testid=prod-steps] [data-step]')].map(x=>x.dataset.step+':'+x.dataset.state)")
         ok("bosqichlar: dizayn ✓, pechat — hozir", stp == ["design:done", "printing:now", "ready:todo", "delivered:todo"], stp)
         ok("pechat bosqichida ijrochi", "Jasur" in txt)
-        ok("ishlab chiqarish boshqaruvi saqlangan", await sh.locator("[data-testid=order-stage-select]").count() == 1 and await sh.locator("[data-testid=order-assign-print]").count() == 1)
+        ok("ishlab chiqarish: bosqich avtomatik, pechatchi ko'rinadi", await sh.locator("[data-testid=order-stage-chip]").count() == 1 and await sh.locator("[data-testid=order-who-print]").count() == 1)
         bb = await sh.bounding_box()
         ok("varaq pastga yopishgan", abs(bb["y"] + bb["height"] - 844) < 2, bb)
         await m.screenshot(path=S + "s5_sheet.png")
@@ -131,9 +131,8 @@ async def main():
         ok("«To'lov qabul qilish» → To'lov oynasi", await m.locator(".uvix-modal-backdrop").count() == 1)
         await close_modal(m)
         # bosqichni varaqdan o'zgartirish
-        await sh.locator("[data-testid=order-stage-select]").select_option("ready"); await m.wait_for_timeout(1200)
-        stp = await m.evaluate("[...document.querySelectorAll('[data-testid=prod-steps] [data-step]')].map(x=>x.dataset.state)")
-        ok("varaqdan holat → Tayyor", stp == ["done", "done", "now", "todo"], stp)
+        # 213 (B-8): bosqich vazifalardan o'zi suriladi — operator qo'lda o'zgartira olmaydi (tuzatish faqat rahbarda)
+        ok("operator: bosqichni qo'lda o'zgartirib bo'lmaydi", await sh.locator("[data-testid=order-stage-fix]").count() == 0 and await sh.locator("[data-testid=order-stage-select]").count() == 0)
         # tutqichdan pastga tortib yopish
         await drag(m, "[data-testid=sheet-handle]", 0, 260)
         await m.wait_for_timeout(400)

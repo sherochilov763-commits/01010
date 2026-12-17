@@ -78,6 +78,9 @@ async def main():
         # Buyurtma panelida UVONYX bosqichlari
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(800)
         await d.locator("tr.uvix-row", has_text="ON-261015-001").first.click(); await d.wait_for_timeout(800)
+        # 213 (B-8): bosqich avtomatik — qo'lda tanlash faqat rahbar «tuzatish» bossa
+        ok("buyurtma paneli: bosqich avtomatik (tanlov yopiq)", await d.locator("[data-testid=order-stage-select]").count() == 0 and await d.locator("[data-testid=order-stage-chip]").count() == 1)
+        await d.locator("[data-testid=order-stage-fix]").click(); await d.wait_for_timeout(300)
         opts = await d.evaluate("[...document.querySelectorAll('[data-testid=order-stage-select] option')].map(o=>o.value).join()")
         ok("buyurtma paneli: UVONYX bosqichlari (Material, O'rnatish)", opts == "new,design,material,printing,ready,install,delivered", opts)
         await d.screenshot(path=OUT + "stages_order.png")

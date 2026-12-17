@@ -28,13 +28,13 @@ async def main():
         b = await p.chromium.launch()
         d = await (await b.new_context(viewport={"width": 1440, "height": 950})).new_page(); d.on("pageerror", lambda e: errs.append(str(e)))
         await dlogin(d, "Administrator", "0000")
-        # Buyurtmalar har safar «Mijoz bo'yicha» ochiladi
+        # 213 (B-7): Buyurtmalar har safar «Kalendar» bilan ochiladi
         await d.evaluate("localStorage.removeItem('uvix_orders_view_def')")
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(800)
-        ok("Buyurtmalar — sukut bo'yicha «Mijoz bo'yicha»", await d.locator("[data-view=customers][aria-pressed=true]").count() == 1 and await d.locator("[data-testid=customer-groups]").count() == 1)
+        ok("Buyurtmalar — sukut bo'yicha «Kalendar»", await d.locator("[data-view=calendar][aria-pressed=true]").count() == 1 and await d.locator("[data-testid=orders-calendar]").count() == 1)
         await d.locator("[data-view=list]").click(); await d.wait_for_timeout(300)
         await nav(d, "Dashboard"); await nav(d, "Buyurtmalar"); await d.wait_for_timeout(600)
-        ok("qayta ochilganda yana «Mijoz bo'yicha»", await d.locator("[data-view=customers][aria-pressed=true]").count() == 1)
+        ok("qayta ochilganda yana «Kalendar»", await d.locator("[data-view=calendar][aria-pressed=true]").count() == 1)
         await d.evaluate("localStorage.setItem('uvix_orders_view_def','list')")
         await nav(d, "Dashboard"); await nav(d, "Buyurtmalar"); await d.wait_for_timeout(800)
         r = await rows(d)
