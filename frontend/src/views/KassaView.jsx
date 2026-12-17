@@ -268,7 +268,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
             style={{ flex: "0 0 auto", fontFamily: "inherit", color: THEME.muted, cursor: "pointer", background: "transparent", border: 0, padding: "10px 6px", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>Hisob boshi: {start.slice(8)}.{start.slice(5, 7)}.{start.slice(0, 4)}</button>}
         </div>
       )}
-      {cur === "bal" && curW?.kind === "card" && (cardView ? cardView(curW.card, setCardData) : null)}
+      {cur === "bal" && curW?.kind === "card" && (cardView ? cardView(curW.card, setCardData, { onBindChat: isAdmin ? (t) => openBind(t.dir === "out" ? "out" : "in", { id: t.id }, null) : null }) : null)}
       {cur === "in" && isAdmin && (
         <div role="group" aria-label="Kirimlar" data-testid="in-sub" style={{ display: "inline-flex", alignSelf: "flex-start", gap: 2, background: THEME.chip, borderRadius: 10, padding: 3 }}>
           {seg(inSub === "an", "Tahlil", "an", () => setInSub("an"))}

@@ -78,7 +78,7 @@ function StatusTag({ t }) {
   return t.dir === "in" ? tag("Buyurtmaga bog'lash", THEME.blueText, THEME.blueBg) : tag("Rasxodga yozish", THEME.amberText, THEME.amberBg);
 }
 
-export function CardView({ currentUser, settings, orders, transactions = [], categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onDeleteTxIds, onDeletePayment, onNewOrder, action = null, fixedCard = null, embedded = false, onData = null }) {
+export function CardView({ currentUser, settings, orders, transactions = [], categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onDeleteTxIds, onDeletePayment, onNewOrder, action = null, fixedCard = null, embedded = false, onData = null, onBindChat = null }) {
   const isMobile = useIsMobile();
   const narrow = useIsMobile(1099); // 169: keng ekranda ikki ustun
   const [data, setData] = useState(null);
@@ -170,6 +170,9 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
   const queueHidden = !!qHiddenAt && queueNewest <= qHiddenAt;
   const hideQueue = () => { try { localStorage.setItem("uvix:cardQueueHidden", queueNewest); } catch { /* */ } setQHiddenAt(queueNewest); };
   const showQueue = queue.length > 0 && !queueHidden;
+  // 201: ochilganda ish bo'lsa — darhol «Belgilanmagan» (bir marta)
+  const autoOpen = useRef(false);
+  useEffect(() => { if (!autoOpen.current && data && showQueue) { autoOpen.current = true; setFilter("open"); } }, [data, showQueue]);
 
   // ---- 169: tez belgilash amallari va «Bekor qilish» ----
   const [undo, setUndo] = useState(null);
@@ -227,6 +230,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
       if (s.kind === "personal") return act.personal(list, { rule });
       if (s.kind === "expense") return quickExpense(list, s, rule);
       if (s.kind === "link") return linkDirect(t, s.order);
+      if (s.kind === "bind") return onBindChat?.(t); // 201: chat oynasi (Kirimlardagi bilan bir xil)
       setSel(t); setSheet(false); setMode(s.kind === "linkPick" ? "order" : s.kind === "new" ? "new" : "expense");
     }),
     expenseForm: (t) => { setSel(t); setSheet(false); setMode("expense"); },
@@ -253,7 +257,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
 
   const inbox = showQueue || (queue.length === 0 && items.length > 0 && !narrow)
     ? <CardInbox queue={showQueue ? queue : []} items={items} transactions={transactions} orders={orders} rules={data?.rules || []} categories={categories} isMobile={isMobile}
-        act={act} onHide={hideQueue} onDeleteRule={guard(async (r) => { await delRules([r.id]); say("Qoida o'chirildi", async () => { const x = await saveCardRule({ merchant: r.title || r.match, act: r.act, category: r.category, subcategory: r.subcategory, line: r.line, paidFrom: r.paidFrom }); setData((d) => ({ ...d, rules: x.rules })); }); })} />
+        act={act} onHide={hideQueue} canBind={!!onBindChat} onDeleteRule={guard(async (r) => { await delRules([r.id]); say("Qoida o'chirildi", async () => { const x = await saveCardRule({ merchant: r.title || r.match, act: r.act, category: r.category, subcategory: r.subcategory, line: r.line, paidFrom: r.paidFrom }); setData((d) => ({ ...d, rules: x.rules })); }); })} />
     : null;
 
   function exportExcel() {
@@ -275,7 +279,8 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
         onUnlink={async () => { if (!window.confirm("Karta uchun Telegram akkaunt uzilsinmi? Yozilgan karta yozuvlari qoladi.")) return; setAccount(await disconnectCardAccount().catch(() => account)); load(); }} />}
 
       {data && (found || items.length > 0 || embedded) && (
-        <div style={narrow ? { display: "contents" } : { display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(360px, 1fr)", gap: 16, alignItems: "start" }}>
+        // 201: bitta ustun — kalendar to'liq kenglikda; o'ngdagi takroriy panel yo'q, ishlar kalendar ostida («Belgilanmagan»)
+        <div style={{ display: "contents" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {view === "cal" ? (
@@ -310,12 +315,11 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
             </div>
           )}
 
-          {narrow && inbox}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {FILTERS.map(([k, l]) => <Chip key={k} active={filter === k} onClick={() => setFilter(k)}>{l}{k === "open" && openCount ? ` · ${openCount}` : ""}</Chip>)}
           </div>
 
-          <div style={{ border: `1px solid ${THEME.border}`, borderRadius: 14, overflow: "hidden", background: THEME.card }}>
+          {filter === "open" && inbox ? <div data-testid="card-work">{inbox}</div> : <div style={{ border: `1px solid ${THEME.border}`, borderRadius: 14, overflow: "hidden", background: THEME.card }}>
             {groups.length === 0 && <div style={{ padding: "28px 16px", textAlign: "center", color: THEME.muted, fontSize: 13 }}>{view === "cal" ? `${dayTitle(selDay)} — yozuv yo'q` : "Bu davrda yozuv yo'q"}</div>}
             {groups.map(([k, list]) => (
               <div key={k}>
@@ -339,12 +343,11 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
                 ))}
               </div>
             ))}
-          </div>
+          </div>}
           <div style={{ display: "flex", gap: 8 }}>
             <Button variant="ghost" onClick={exportExcel} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Download size={15} /> Excel</Button>
           </div>
         </div>
-        {!narrow && <div style={{ position: "sticky", top: 12, display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>{inbox}</div>}
         </div>
       )}
       {undo && (
