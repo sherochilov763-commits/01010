@@ -1,4 +1,4 @@
-// permissions.js (brauzer nusxasi; asli: backend/permissions.js — unit test bir xilligini tekshiradi) — rollar va huquqlar (48 ta, 5 tasi faqat rahbarda qulflangan). Server va brauzer bir xil ro'yxatdan foydalanadi
+// permissions.js (brauzer nusxasi; asli: backend/permissions.js — unit test bir xilligini tekshiradi) — rollar va huquqlar (49 ta, 5 tasi faqat rahbarda qulflangan). Server va brauzer bir xil ro'yxatdan foydalanadi
 // (brauzer nusxasi: frontend/src/lib/permissions.js — unit test ikkalasi bir xilligini tekshiradi).
 //
 // Qiymat turlari:
@@ -20,6 +20,7 @@ const RAW = [
   ["orders.edit", "sales", "Buyurtmani tahrirlash", "", "scope", [N, O, L, A], [A, L, O, N, N, N]],
   ["orders.delete", "sales", "Buyurtmani o'chirish", "«So'rov» — rahbar tasdiqlaydi", "req", null, ["yes", "req", "req", "no", "no", "no"]],
   ["orders.price", "sales", "Narx va chegirmani o'zgartirish", "kelishilgan summani kamaytirish", "bool", null, [1, 1, 0, 0, 0, 0]],
+  ["orders.profit", "sales", "Buyurtma xarajati va foydasi", "buyurtma va mijoz kartasida; xira, 👁 bilan ochiladi", "bool", null, [1, 0, 0, 0, 0, 0]],
   ["payments.add", "sales", "To'lov qabul qilish", "", "bool", null, [1, 1, 1, 0, 0, 0]],
   ["payments.edit", "sales", "To'lovni o'zgartirish / o'chirish", "«So'rov» — rahbar tasdiqlaydi", "req", null, ["yes", "req", "req", "no", "no", "no"]],
   ["invoice", "sales", "Hisob-faktura, chek chiqarish", "", "bool", null, [1, 1, 1, 0, 0, 0]],

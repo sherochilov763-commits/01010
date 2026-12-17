@@ -18,6 +18,7 @@ import { TelegramLinkCard } from "../../components/TelegramLinkCard.jsx";
 import { CustMsgQueuePanel, useCustMsgQueue } from "../../components/CustMsgQueue.jsx";
 import { fetchCustMsgConfig, fetchCustMsgLog, fetchDebtConfig, fetchRemindPreview, saveCustMsgConfig, saveDebtConfig, sendDebtDigest } from "../../storage.js";
 import { InvoiceModal } from "../../components/InvoiceModal.jsx";
+import { orderCosts } from "../../lib/ordersView.js";
 import { takeOpenTab } from "../../lib/deeplink.js";
 
 const WD = ["Ya", "Du", "Se", "Ch", "Pa", "Ju", "Sh"];
@@ -89,7 +90,7 @@ export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, t
       {tab === "queue" && canSendMsg && <CustMsgQueuePanel q={queue} />}
       {tab === "msg" && canMsg && <MessagesTab />}
       {invoiceFor && <InvoiceModal order={invoiceFor.order} customer={invoiceFor.customer} isAdmin={isAdmin} onClose={() => setInvoiceFor(null)} />}
-      {open && <CustomerCard c={open} managerName={empName(open.managerId)} onClose={() => setOpenId(null)} onEdit={() => setEdit(open)} onPay={setPayFor} onInvoice={(order) => setInvoiceFor({ order, customer: open })} onOpenChat={onOpenChat} onOpenOrders={onOpenOrders} orders={orders} leads={leads} profiles={profiles} onLeadLinked={onLeadLinked} />}
+      {open && <CustomerCard c={open} managerName={empName(open.managerId)} onClose={() => setOpenId(null)} onEdit={() => setEdit(open)} onPay={setPayFor} onInvoice={(order) => setInvoiceFor({ order, customer: open })} onOpenChat={onOpenChat} onOpenOrders={onOpenOrders} orders={orders} leads={leads} profiles={profiles} onLeadLinked={onLeadLinked} transactions={transactions} canProfit={isAdmin || can("orders.profit")} />}
       {edit && <EditCustomer c={edit.id ? edit : null} all={all} managers={canAssign ? (employees || []).filter((e) => ["admin", "manager", "operator"].includes(e.role)) : null} onClose={() => setEdit(null)}
         onSave={(profile, merged) => { onSaveCustomer(profile, merged); setEdit(null); setOpenId(profile.id); }} />}
       {payFor && (
@@ -296,7 +297,9 @@ function DigestSettings() {
 }
 
 // ---------------- Mijoz kartasi ----------------
-function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpenChat, onOpenOrders, orders, leads, profiles, onLeadLinked }) {
+function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpenChat, onOpenOrders, orders, leads, profiles, onLeadLinked, transactions = [], canProfit = false }) {
+  const [showP, setShowP] = useState(false);
+  useEffect(() => { if (!showP) return undefined; const t = setTimeout(() => setShowP(false), 30000); return () => clearTimeout(t); }, [showP]);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkErr, setLinkErr] = useState("");
   const [tab, setTab] = useState(c.count ? "orders" : "leads");
@@ -340,6 +343,22 @@ function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpe
             </div>
           ))}
         </div>
+        {canProfit && c.orders.length > 0 && (() => {
+          // 213 (M-5): mijoz bo'yicha — tushum, xarajat (Pul'dan bog'langan), foyda; xira, 👁 bilan
+          const t = c.orders.reduce((a, o) => { const x = orderCosts(o, transactions); a.rev += o.agreementUzs || 0; a.cost += x.total; a.mat += x.by.Material || 0; return a; }, { rev: 0, cost: 0, mat: 0 });
+          const pr = t.rev - t.cost, pc = t.rev ? Math.round((pr / t.rev) * 100) : 0;
+          return (
+            <div data-testid="cust-profit" style={{ border: `1px solid ${THEME.border}`, borderRadius: 12, padding: "10px 12px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><span style={{ fontSize: 11.5, fontWeight: 700, color: THEME.muted, letterSpacing: ".05em" }}>MIJOZ BO'YICHA FOYDA</span>
+                <button type="button" onClick={() => setShowP((v) => !v)} data-testid="cust-profit-eye" style={{ border: 0, background: THEME.chip, color: THEME.blue || THEME.violet, borderRadius: 8, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{showP ? "🙈 Yopish" : "👁 Ko'rsatish"}</button></div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px,1fr))", gap: 8, marginTop: 8, filter: showP ? "none" : "blur(6px)", userSelect: showP ? "auto" : "none" }} aria-hidden={!showP}>
+                {[["Tushum", money(t.rev)], ["Xarajat", money(t.cost)], ["Material", t.rev ? `${Math.round((t.mat / t.rev) * 100)}%` : "—"], ["Foyda", `${money(pr)} · ${pc}%`, pc < 15 ? THEME.rose : THEME.green]].map(([l, v, col]) => (
+                  <div key={l}><div style={{ fontSize: 11.5, color: THEME.muted }}>{l}</div><div style={{ fontWeight: 700, color: col || THEME.text, fontVariantNumeric: "tabular-nums" }}>{v}</div></div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
         <Tabs tabs={[["orders", `Buyurtmalar (${c.count})`], ["payments", `To'lovlar (${c.payments.length})`], ["leads", `Lidlar (${c.leads.length})`]]} tab={tab} setTab={setTab} />
         <div style={{ maxHeight: 340, overflowY: "auto" }} className="uvix-scroll">
           {tab === "orders" && (c.orders.length ? c.orders.map((o) => {

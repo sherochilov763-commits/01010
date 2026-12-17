@@ -247,7 +247,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       .sort((a, b) => (globalLine.split ? (lineOfOrder(a.orders[0]) === lineOfOrder(b.orders[0]) ? 0 : lineOfOrder(a.orders[0]) === "UVIXPRINT" ? -1 : 1) : 0));
   }, [list, custByKey, orders, legacyIdx, globalLine.split]);
   const customerMode = viewMode === "customers";
-  const calMode = viewMode === "calendar" && !isMobile;
+  const calMode = viewMode === "calendar";
   const [calDay, setCalDay] = useState(null); // tanlangan kun (YYYY-MM-DD) yoki null = butun oy
   const [filtOpen, setFiltOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -445,7 +445,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const colCount = 4 + (ov.stages ? 1 : 0) + (ov.cost ? 3 : 0) + (ov.debt ? 2 : 0);
   const viewToggle = (
     <div role="group" aria-label="Ko'rinish" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 9, padding: 3, gap: 2, flexShrink: 0 }}>
-      {[["calendar", "▦ Kalendar"], ["list", "☰ Ro'yxat"], ["customers", "Mijoz bo'yicha"]].filter(([v]) => !isMobile || v !== "calendar").map(([v, l]) => (
+      {[["calendar", "▦ Kalendar"], ["list", "☰ Ro'yxat"], ["customers", "Mijoz bo'yicha"]].map(([v, l]) => (
         <button key={v} type="button" onClick={() => setViewMode(v)} aria-pressed={viewMode === v} data-view={v}
           style={{ height: 30, padding: "0 12px", border: 0, borderRadius: 7, cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "inherit", whiteSpace: "nowrap", background: viewMode === v ? THEME.card : "transparent", color: viewMode === v ? THEME.text : THEME.muted, boxShadow: viewMode === v ? THEME.shadowSm : "none" }}>{l}</button>
       ))}
@@ -477,11 +477,11 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       const sel = day === d; const isT = d === today; const future = d > today;
       cells.push(
         <button key={d} type="button" data-cal-day={d} disabled={!os.length} onClick={() => setCalDay(sel ? null : d)}
-          style={{ textAlign: "left", minHeight: 74, padding: "6px 8px", border: 0, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}`, fontFamily: "inherit", fontSize: 12, color: THEME.text, cursor: os.length ? "pointer" : "default", opacity: future ? 0.45 : 1,
+          style={{ textAlign: "left", minHeight: isMobile ? 50 : 74, padding: isMobile ? "4px 5px" : "6px 8px", border: 0, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}`, fontFamily: "inherit", fontSize: 12, color: THEME.text, cursor: os.length ? "pointer" : "default", opacity: future ? 0.45 : 1,
             background: sel ? THEME.navActiveBg : os.length ? (THEME.isDark ? "rgba(74,222,128,.07)" : "#F1FAF4") : "transparent", outline: sel ? `2px solid ${THEME.blue || THEME.violet}` : "none", outlineOffset: -2 }}>
           <b style={{ fontSize: 12.5, color: isT ? (THEME.blue || THEME.violet) : THEME.text }}>{n}</b>
-          {os.length > 0 && <span style={{ display: "block", marginTop: 3, color: THEME.green, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{os.length} · {short(sum)}</span>}
-          {debtN > 0 && <span style={{ display: "block", color: THEME.rose, fontSize: 11.5 }}>● {debtN} qarz</span>}
+          {os.length > 0 && <span style={{ display: "block", marginTop: 3, color: THEME.green, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontSize: isMobile ? 11 : 12 }}>{isMobile ? os.length : `${os.length} · ${short(sum)}`}</span>}
+          {debtN > 0 && <span style={{ display: "block", color: THEME.rose, fontSize: 11.5 }}>{isMobile ? "●" : `● ${debtN} qarz`}</span>}
         </button>
       );
     }
@@ -490,8 +490,8 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       const st = stageOf(o); const debt = orderDebt(o); const isSel = selected?.id === o.id;
       const col = !st ? THEME.dim : st === "delivered" ? THEME.green : prodColors(st).color;
       return (
-        <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={() => setSelectedId(isSel ? null : o.id)} onKeyDown={(e) => e.key === "Enter" && setSelectedId(o.id)} className="uvix-row"
-          style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined }}>
+        <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={() => (isMobile ? openSheet(o) : setSelectedId(isSel ? null : o.id))} onKeyDown={(e) => e.key === "Enter" && (isMobile ? openSheet(o) : setSelectedId(o.id))} className="uvix-row"
+          style={{ display: "flex", alignItems: "center", gap: 12, padding: isMobile ? "10px 12px" : "11px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined }}>
           <Avatar name={o.customer || orderTitle(o)} size={32} chatId={chatOf(o.customer)} />
           <span style={{ flex: 1, minWidth: 0 }}>
             <b style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", whiteSpace: "nowrap" }}><span title={st ? PROD_LABEL[st] : ""} style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span></b>
@@ -913,7 +913,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             phone={selectedPhone}
             canDelete={canDel(selected)}
             canFixStage={isAdmin}
-            canSeeProfit={isAdmin}
+            canSeeProfit={isAdmin || can("orders.profit")}
             onClose={() => setSelectedId(null)}
             onPayments={() => (isAdmin ? setKirimFor(selected) : setPaymentsFor(selected))}
             onInvoice={() => setInvoiceFor(selected)}
@@ -944,7 +944,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             onTelegram={ct.onTelegram}
             canDelete={canDel(sheetOrder)}
             canFixStage={isAdmin}
-            canSeeProfit={isAdmin}
+            canSeeProfit={isAdmin || can("orders.profit")}
             onClose={() => setSheetId(null)}
             onPayments={() => (isAdmin ? setKirimFor(sheetOrder) : setPaymentsFor(sheetOrder))}
             onInvoice={() => setInvoiceFor(sheetOrder)}
