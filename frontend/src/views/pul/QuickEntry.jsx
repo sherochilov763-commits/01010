@@ -82,7 +82,7 @@ export function QuickEntry({ mode: mode0 = "out", line: line0, lines = ["UVIXPRI
 
   const accent = isOut ? THEME.rose : THEME.greenText;
   const lab = { fontSize: 11.5, fontWeight: 600, color: THEME.muted, margin: "12px 0 6px" };
-  const chip = (on, extra = {}) => ({ border: `1px solid ${on ? THEME.text : THEME.border}`, background: on ? THEME.text : "transparent", color: on ? THEME.card : THEME.text, borderRadius: 999, padding: "5px 11px", fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap", ...extra });
+  const chip = (on, extra = {}) => ({ border: `1px solid ${on ? THEME.blue : THEME.border}`, background: on ? THEME.blue : "transparent", color: on ? "#0b1626" : THEME.text, borderRadius: 999, padding: "5px 11px", fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap", ...extra });
   const inp = { width: "100%", boxSizing: "border-box", background: THEME.isDark ? "rgba(0,0,0,.25)" : THEME.surface, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: "9px 11px", color: THEME.text, fontFamily: "inherit", fontSize: 14, outline: "none" };
   const row = (o, right, on) => (
     <button key={o.id} type="button" onClick={() => setOrderId(on ? "" : o.id)} data-qe-order={o.id} aria-pressed={on}
