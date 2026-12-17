@@ -14,7 +14,7 @@
 //  Kechki sanash: har kuni settings.cashCountTime (standart 20:00, Toshkent) — «✓ Mos» yoki haqiqiy summa;
 //  farq uvix:transfers'ga { kind: "count", diff } bo'lib yoziladi («Hisobsiz farq»). Ilovadagi «Sanash» ham shu yerga.
 const crypto = require("crypto");
-const { LINES, cashDay, confirmPays, pulStart, lineOfOrder, isFactPay, payType } = require("./cash-calc");
+const { LINES, cashDay, computeKassa, confirmPays, pulStart, lineOfOrder, isFactPay, payType } = require("./cash-calc");
 const ins = require("./cash-insights");
 
 const TZ = "Asia/Tashkent";
@@ -820,8 +820,11 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
   }
   function kassaText(line) {
     const d = day(line);
+    // 213 (B-14): «Naqd $» bo'lsa — alohida qator (dollarda)
+    let usdLine = "";
+    try { const kk = computeKassa(list("uvix:orders"), list("uvix:transactions"), list("uvix:transfers"))[line]; if (kk?.usd && (kk.usd.in || kk.usd.bal)) usdLine = `\n💵 Naqd $: <b>$${String(kk.usd.bal).replace(".", ",")}</b>`; } catch { /* ixtiyoriy */ }
     const st = d.count ? (d.count.diff ? `🔴 sanalgan: ${fmt(d.count.counted)} (farq ${sgn(d.count.diff)})` : `🟢 sanalgan: ${fmt(d.count.counted)} — mos`) : "⚠ bugun hali sanalmagan";
-    return `💵 <b>${NAME[line]} naqd · bugun, ${dayLabel(today())}</b>\nErtalab: ${fmt(d.open)} · Kirim: <b>+${fmt(d.in)}</b> · Chiqim: <b>−${fmt(d.out)}</b>${d.tr ? ` · O'tkazma: ${sgn(d.tr)}` : ""}\nKassada bo'lishi kerak: <b>${fmt(d.expected)}</b>\n${st}\n<i>🟢 mos · 🔴 farq · ⚠ sanalmagan · kunni bosing</i>`;
+    return `💵 <b>${NAME[line]} naqd · bugun, ${dayLabel(today())}</b>\nErtalab: ${fmt(d.open)} · Kirim: <b>+${fmt(d.in)}</b> · Chiqim: <b>−${fmt(d.out)}</b>${d.tr ? ` · O'tkazma: ${sgn(d.tr)}` : ""}\nKassada bo'lishi kerak: <b>${fmt(d.expected)}</b>${usdLine}\n${st}\n<i>🟢 mos · 🔴 farq · ⚠ sanalmagan · kunni bosing</i>`;
   }
   // 188: mini-ilova tugmasi — faqat shaxsiy chatda (Telegram guruhda web_app tugmasiga ruxsat bermaydi)
   const appUrl = () => { const u = typeof webAppUrl === "function" ? webAppUrl() : webAppUrl; return u ? `${String(u).replace(/\/$/, "")}/tg/kalendar` : null; };

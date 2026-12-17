@@ -54,7 +54,7 @@ function computeKassa(orders, txs, transfers, { from, to } = {}) {
     if (r.kind === "income") { if (LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].in += Number(r.amount) || 0; continue; }
     if (r.kind === "count") {
       const d = Number(r.diff) || 0;
-      if (d && LINES.includes(r.line)) k[r.line][payType(r.type)][d > 0 ? "in" : "out"] += Math.abs(d);
+      if (d && LINES.includes(r.line)) k[r.line][r.type === "usd" ? "usd" : payType(r.type)][d > 0 ? "in" : "out"] += Math.abs(d); // 213: Naqd $ sanash — dollarda
       continue;
     }
     // 213: dollarni almashtirish — Naqd $ dan chiqadi, Naqd so'mga kiradi

@@ -52,7 +52,7 @@ export function computeKassa(orders, txs, transfers, { to } = {}) {
     if (r.kind === "income") { if (LINES.includes(r.to?.line)) k[r.to.line][payType(r.to.type)].in += Number(r.amount) || 0; continue; }
     if (r.kind === "count") {
       const d = Number(r.diff) || 0;
-      if (d && LINES.includes(r.line)) k[r.line][payType(r.type)][d > 0 ? "in" : "out"] += Math.abs(d);
+      if (d && LINES.includes(r.line)) k[r.line][r.type === "usd" ? "usd" : payType(r.type)][d > 0 ? "in" : "out"] += Math.abs(d); // 213: Naqd $ sanash — dollarda
       continue;
     }
     // 213: dollarni almashtirish — Naqd $ dan chiqadi, Naqd so'mga kiradi
@@ -109,7 +109,7 @@ export function kassaMoves(orders, txs, transfers, { from, to } = {}) {
     if (!r || r.deletedAt || !inP(r.date)) continue;
     if (r.kind === "opening") { if (r.date === start && LINES.includes(r.to?.line) && Number(r.amount)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.to.line, type: payType(r.to.type), amount: Number(r.amount) || 0, title: "Boshlang'ich qoldiq (sanab kiritilgan)", who: r.createdBy || "", via: "ilova" }); continue; }
     if (r.kind === "income") { if (LINES.includes(r.to?.line)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.to.line, type: payType(r.to.type), amount: Number(r.amount) || 0, title: `Boshqa kirim${r.note && r.note !== "Boshqa kirim" ? ` · ${r.note}` : ""}`, who: r.createdBy || "", via: r.via === "bot" ? "bot" : "ilova" }); continue; }
-    if (r.kind === "count") { const d = Number(r.diff) || 0; if (d && LINES.includes(r.line)) out.push({ date: r.date, at: r.createdAt || "", kind: d > 0 ? "in" : "out", line: r.line, type: payType(r.type), amount: Math.abs(d), title: `Hisobsiz farq (sanash)${r.note ? ` · ${r.note}` : ""}`, who: r.createdBy || "", via: r.via === "bot" ? "bot" : "ilova" }); continue; }
+    if (r.kind === "count") { const d = Number(r.diff) || 0; if (d && LINES.includes(r.line)) out.push({ date: r.date, at: r.createdAt || "", kind: d > 0 ? "in" : "out", line: r.line, type: r.type === "usd" ? "usd" : payType(r.type), amount: Math.abs(d), title: `Hisobsiz farq (sanash)${r.note ? ` · ${r.note}` : ""}`, who: r.createdBy || "", via: r.via === "bot" ? "bot" : "ilova" }); continue; }
     if (r.kind === "fx") { if (LINES.includes(r.line)) out.push({ date: r.date, at: r.createdAt || "", kind: "in", line: r.line, type: "naqd", amount: Number(r.amount) || 0, title: `Dollar almashtirildi · $${String(r.usd).replace(".", ",")}`, who: r.createdBy || "", via: "ilova" }); continue; }
     if (r.kind) continue;
     out.push({ date: r.date, at: r.createdAt || "", kind: "transfer", line: r.from?.line, type: payType(r.from?.type), toLine: r.to?.line, toType: payType(r.to?.type), amount: Number(r.amount) || 0, title: r.note || "Ichki o'tkazma", who: r.createdBy || "", via: "ilova" });

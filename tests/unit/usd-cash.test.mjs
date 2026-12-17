@@ -24,3 +24,11 @@ test("Naqd $ alohida, so'm kassaga kirmaydi; almashtirish $ → so'm", () => {
   }
   assert.equal(front.computeKassa(orders, [], transfers).totals.UVIXPRINT, 1012000); // $ jamilarga kirmaydi
 });
+
+test("Naqd $ sanash: farq dollarda, so'm kassaga ta'sir qilmaydi", () => {
+  const tr2 = [...transfers, { id: "c1", kind: "count", date: "2026-12-13", line: "UVIXPRINT", type: "usd", expected: 60, counted: 55, diff: -5 }];
+  for (const k of [calc.computeKassa(orders, [], tr2), front.computeKassa(orders, [], tr2)]) {
+    assert.equal(k.UVIXPRINT.usd.bal, 55);
+    assert.equal(k.UVIXPRINT.naqd.bal, 1012000);
+  }
+});

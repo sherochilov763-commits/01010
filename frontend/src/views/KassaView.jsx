@@ -292,6 +292,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
 
       {cur === "bal" && curW?.kind === "cash" && <>
         <WalletPanel fixed={{ line: curW.line, type: curW.type }} lines={lines} orders={orders} onKirim={isAdmin ? (l, t) => setKirim({ line: l, wallet: t }) : null}
+          onUsdCount={(isAdmin || currentUser?.role === "manager") ? async ({ line: cl, counted, expected }) => { const diff = Math.round((counted - expected) * 100) / 100; await save([{ id: uid(), kind: "count", date: todayStr(), line: cl, type: "usd", expected, counted, diff, via: "app", createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }, ...(transfers || [])]); showToast?.(diff ? `Naqd $ sanaldi: farq ${diff > 0 ? "+" : "−"}$${Math.abs(diff)}` : "Naqd $ sanaldi — mos"); } : null}
           onFx={isAdmin ? async ({ line: fl, usd: fu, amount: fa }) => { await save([{ id: uid(), kind: "fx", date: todayStr(), line: fl, usd: fu, amount: fa, rate: Math.round(fa / fu), createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }, ...(transfers || [])]); showToast?.(`Almashtirildi: $${fu} → ${money(fa)}`); } : null}
           onPayOrder={({ order, amount, line: pl, type, note }) => onAddPayment?.(order.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: note || `Pul · ${PAY_LABEL[type]}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }])} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
           isAdmin={isAdmin} canCount={isAdmin || currentUser?.role === "manager"} canTransfer={canTransfer}
@@ -302,6 +303,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           top={onSaveTx ? <QuickExpense key={curW.key} wallet={{ line: curW.line, type: curW.type, short: SH[curW.line] }} categories={categories} transactions={transactions} orders={orders} employees={employees} currentUser={currentUser}
             onSave={(tx) => { onSaveTx(tx); showToast?.(`Rasxod yozildi: ${money(tx.amount)} · ${tx.category}`); }} /> : null}>
         <div style={{ fontWeight: 700, fontSize: 14, marginTop: 8 }}>Barcha kassalar</div>
+        {["UVIXPRINT", "UVONYX"].some((l) => k[l]?.usd && (k[l].usd.in || k[l].usd.bal)) && (
+          <div data-testid="kassa-usd" style={{ fontSize: 13, color: THEME.muted }}>Naqd $ (alohida, jamiga kirmaydi): {["UVIXPRINT", "UVONYX"].filter((l) => k[l]?.usd && (k[l].usd.in || k[l].usd.bal)).map((l) => <b key={l} style={{ color: THEME.text, marginLeft: 8 }}>{SH[l]} ${String(k[l].usd.bal).replace(".", ",")}</b>)}</div>
+        )}
         <div data-testid="kassa-total" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
           {[[`${periodLabel} boshida`, sgn(tot.open), THEME.text], ["Kirim", "+" + fmt(tot.in), THEME.greenText], ["Chiqim", tot.out ? "−" + fmt(tot.out) : "0", tot.out ? THEME.rose : THEME.text], [per.mode === "all" ? "Hozir" : `${periodLabel} oxirida`, sgn(tot.close), tot.close < 0 ? THEME.rose : THEME.text]].map(([l, v, c], i) => (
             <Card key={l} style={{ padding: "12px 14px", border: i === 3 ? `1.5px solid ${THEME.text}` : undefined }}><div style={{ fontSize: 12, color: THEME.muted }}>{l}</div><div data-kpi={i} style={{ fontSize: 20, fontWeight: 700, color: c, fontVariantNumeric: "tabular-nums" }}>{v}</div></Card>

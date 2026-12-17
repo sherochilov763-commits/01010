@@ -24,7 +24,8 @@ const prevDay = (d) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDat
 const dayLabel = (d) => { const t = todayStr(); if (d === t) return "Bugun"; if (d === prevDay(t)) return "Kecha"; const [, m, dd] = d.split("-").map(Number); return `${dd}-${MONTHS[m - 1].toLowerCase()}`; };
 const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" });
 
-export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, onKirim = null, onFx = null, children }) {
+export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, onKirim = null, onFx = null, onUsdCount = null, children }) {
+  const [usdCnt, setUsdCnt] = useState(null); // 213: Naqd $ sanash — sanalgan $
   const [fx, setFx] = useState(null); // 213: dollarni almashtirish — { usd, uzs }
   // 171: «Pul» → Hamyonlar: hamyon tepadagi qatordan tanlanadi (fixed = { line, type }), bu yerda tanlov yo'q
   const [wLineSel, setWLine] = useState(lines[0]);
@@ -167,6 +168,13 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
           <span style={{ fontSize: 12.5, color: THEME.muted }}>Naqd $ · {SHORT[wLine] || wLine}</span>
           <b style={{ fontSize: 18, fontVariantNumeric: "tabular-nums" }}>${String(kassa[wLine].usd.bal).replace(".", ",")}</b>
           <span style={{ flex: 1 }} />
+          {onUsdCount && !fx && usdCnt == null && <Button variant="ghost" onClick={() => setUsdCnt("")} data-testid="usd-count"><Calculator size={14} /> Sanash</Button>}
+          {usdCnt != null && <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <input autoFocus value={usdCnt} onChange={(e) => setUsdCnt(e.target.value.replace(/[^\d.,]/g, ""))} placeholder="sanalgan $" inputMode="decimal" data-testid="usd-count-val" style={{ ...getInputStyle(), width: 110, height: 34, minHeight: 34, textAlign: "right" }} />
+            {usdCnt !== "" && (() => { const c = Math.round((Number(String(usdCnt).replace(",", ".")) || 0) * 100) / 100, dd = Math.round((c - kassa[wLine].usd.bal) * 100) / 100; return <span style={{ fontSize: 12.5, color: dd ? THEME.rose : THEME.green }}>{dd ? `farq ${dd > 0 ? "+" : "−"}$${String(Math.abs(dd)).replace(".", ",")}` : "mos"}</span>; })()}
+            <Button data-testid="usd-count-save" onClick={async () => { const c = Math.round((Number(String(usdCnt).replace(",", ".")) || 0) * 100) / 100; if (!(c >= 0) || usdCnt === "") return; await onUsdCount({ line: wLine, counted: c, expected: kassa[wLine].usd.bal }); setUsdCnt(null); }}>Saqlash</Button>
+            <Button variant="ghost" onClick={() => setUsdCnt(null)}>✕</Button>
+          </span>}
           {onFx && !fx && kassa[wLine].usd.bal > 0 && <Button variant="ghost" onClick={() => setFx({ usd: "", uzs: "" })} data-testid="usd-fx">Almashtirish → so'm</Button>}
           {fx && <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <input value={fx.usd} onChange={(e) => setFx({ ...fx, usd: e.target.value.replace(/[^\d.,]/g, "") })} placeholder="$" inputMode="decimal" data-testid="usd-fx-usd" style={{ ...getInputStyle(), width: 90, height: 34, minHeight: 34, textAlign: "right" }} />
