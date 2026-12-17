@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CreditCard, FileText, MoreHorizontal, Pencil, Phone, QrCode, Send, Trash2, X } from "lucide-react";
 import { Avatar, Button } from "../../components/ui.jsx";
-import { OrderThumb, PlaceTag, orderTitle } from "../../components/OrderVisual.jsx";
+import { PlaceTag, orderTitle } from "../../components/OrderVisual.jsx";
 import { PhotoGrid } from "../../components/PhotoViewer.jsx";
 import { orderAddedValue, orderBrakSum, orderDebt, orderMaterialSum, orderOverpaid, orderTotalPaid } from "../../lib/finance.js";
 import { fmt, money, paymentTypeLabel, shortDateUz, usd } from "../../lib/format.js";
@@ -24,7 +24,8 @@ const fmtTime = (iso) => {
 };
 
 // variant="sheet" — telefonda pastki varaq: tutqichdan pastga tortib, fonni bosib yoki «orqaga» bilan yopiladi
-export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, phoneHref, pending, onLabel }) {
+export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, phoneHref, pending, onLabel, canFixStage = false }) {
+  const [fixStage, setFixStage] = useState(false);
   const sheet = variant === "sheet";
   const sheetRef = useRef(null);
   const drag = useSheetDrag(onClose, sheetRef);
@@ -76,10 +77,10 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
           <button type="button" onClick={onClose} aria-label="Panelni yopish" className="uvix-iconbtn" style={{ background: "none", border: 0, padding: 5, borderRadius: 6, cursor: "pointer", color: THEME.muted, display: "flex" }}><X size={16} /></button>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 11, marginTop: 6 }}>
-          <OrderThumb order={order} size={48} />
+          <Avatar name={order.customer || orderTitle(order)} size={48} chatId={chatId} />
           <div style={{ minWidth: 0 }}>
             <div data-testid="panel-title" style={{ fontSize: 17, fontWeight: 650, letterSpacing: -0.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{orderTitle(order)}</div>
-            <div style={{ fontSize: 13, color: THEME.mutedDark, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}><Avatar name={order.customer} size={chatId ? 22 : 18} chatId={chatId} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{order.customer || "Mijoz ko'rsatilmagan"}</span></div>
+            <div style={{ fontSize: 13, color: THEME.mutedDark, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>{chatId && <span title="Telegram chat bog'langan" style={{ color: "#2AABEE", fontSize: 12 }}>✈</span>}<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{order.customer || "Mijoz ko'rsatilmagan"}</span></div>
             {phone && <div style={{ fontSize: 12.5, color: THEME.dim }}>{phone}</div>}
           </div>
         </div>
@@ -128,11 +129,20 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
           <div data-testid="order-production" style={{ marginTop: 16, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>Ishlab chiqarish</span>
-              <select value={stage || ""} disabled={busy} onChange={(e) => e.target.value && run(() => onStage(e.target.value))} aria-label="Holat" data-testid="order-stage-select"
-                style={{ height: 30, borderRadius: 15, border: 0, padding: "0 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", color: prodColors(stage).color, background: prodColors(stage).bg }}>
-                {!stage && <option value="">Holat belgilanmagan</option>}
-                {stagesFor(order.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT").map((s) => <option key={s} value={s}>{prodLabel(s, order.subcategory)}</option>)}
-              </select>
+              {/* B-8: bosqich vazifalardan o'zi suriladi — qo'lda tanlash faqat rahbar «Tuzatish» bossa */}
+              {fixStage && canFixStage ? (
+                <select value={stage || ""} disabled={busy} onChange={(e) => { if (e.target.value) { run(() => onStage(e.target.value)); setFixStage(false); } }} aria-label="Holat" data-testid="order-stage-select" autoFocus
+                  style={{ height: 30, borderRadius: 15, border: 0, padding: "0 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", color: prodColors(stage).color, background: prodColors(stage).bg }}>
+                  {!stage && <option value="">Holat belgilanmagan</option>}
+                  {stagesFor(order.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT").map((s) => <option key={s} value={s}>{prodLabel(s, order.subcategory)}</option>)}
+                </select>
+              ) : (
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <span data-testid="order-stage-chip" style={{ height: 26, display: "inline-flex", alignItems: "center", padding: "0 10px", borderRadius: 13, fontSize: 12.5, fontWeight: 600, color: prodColors(stage).color, background: prodColors(stage).bg }}>{stage ? prodLabel(stage, order.subcategory) : "Navbatda"}</span>
+                  <span style={{ fontSize: 11.5, color: THEME.dim }}>avtomatik</span>
+                  {canFixStage && <button type="button" onClick={() => setFixStage(true)} data-testid="order-stage-fix" title="Faqat xato bo'lsa — rahbar" style={{ border: 0, background: "none", color: THEME.muted, fontSize: 11.5, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline" }}>tuzatish</button>}
+                </span>
+              )}
             </div>
             {stage && <StageTimeline order={order} stage={stage} />}
             {sheet && stage && <ProdSteps order={order} stage={stage} employees={employees} />}
@@ -144,18 +154,21 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
                 <div key={kind} style={{ display: "grid", gridTemplateColumns: "84px 1fr", alignItems: "center", gap: 8, marginTop: 8, fontSize: 13 }}>
                   <span style={{ color: THEME.muted }}>{label}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                    {t?.assigneeId ? (
+                      <span data-testid={`order-who-${kind}`} style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(people.find((p) => p.id === t.assigneeId) || {}).name || "—"}{t.status === "done" ? " ✓" : ""}</span>
+                    ) : (
                     <select value={t?.assigneeId || ""} disabled={busy} onChange={(e) => e.target.value && run(() => onAssign(kind, e.target.value))} aria-label={label} data-testid={`order-assign-${kind}`}
                       style={{ height: 30, flex: 1, minWidth: 0, borderRadius: 7, border: `1px solid ${THEME.border2}`, background: THEME.card, color: THEME.text, fontSize: 12.5, padding: "0 6px", fontFamily: "inherit" }}>
                       <option value="">— tayinlash</option>
                       {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
+                    )}
                     {t && <span style={{ fontSize: 11.5, color: t.status === "done" ? THEME.green : THEME.dim, whiteSpace: "nowrap" }}>{t.status ? TASK_STATUS[t.status] || t.status : "keyin"}</span>}
                   </div>
                 </div>
               );
             })}
             {stage === "ready" && <Button onClick={() => run(() => onStage("delivered"))} disabled={busy} style={{ width: "100%", marginTop: 10 }} data-testid="order-deliver">Mijozga topshirildi</Button>}
-            {(stage === "printing" || stage === "new") && <Button variant="ghost" onClick={() => run(() => onStage("ready"))} disabled={busy} style={{ width: "100%", marginTop: 10 }}>Tayyor deb belgilash</Button>}
             {err && <div role="alert" style={{ color: THEME.rose, fontSize: 12.5, marginTop: 6 }}>{err}</div>}
             {siblings?.length > 1 && (
               <div style={{ marginTop: 12, borderTop: `1px solid ${THEME.border}`, paddingTop: 10 }}>

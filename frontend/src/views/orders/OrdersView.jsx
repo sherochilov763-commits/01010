@@ -490,9 +490,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       return (
         <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={() => setSelectedId(isSel ? null : o.id)} onKeyDown={(e) => e.key === "Enter" && setSelectedId(o.id)} className="uvix-row"
           style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined }}>
-          <span title={st ? PROD_LABEL[st] : ""} style={{ width: 9, height: 9, borderRadius: 5, background: col, flex: "none" }} />
+          <Avatar name={o.customer || orderTitle(o)} size={32} chatId={chatOf(o.customer)} />
           <span style={{ flex: 1, minWidth: 0 }}>
-            <b style={{ fontWeight: 600, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{orderTitle(o)}</b>
+            <b style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", whiteSpace: "nowrap" }}><span title={st ? PROD_LABEL[st] : ""} style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span></b>
             <span style={{ display: "block", fontSize: 12, color: THEME.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "—"} · {o.orderNumber}</span>
           </span>
           <span style={{ textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
@@ -910,6 +910,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             transactions={transactions}
             phone={selectedPhone}
             canDelete={canDel(selected)}
+            canFixStage={isAdmin}
             onClose={() => setSelectedId(null)}
             onPayments={() => setPaymentsFor(selected)}
             onInvoice={() => setInvoiceFor(selected)}
@@ -939,6 +940,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             phoneHref={ct.phoneHref}
             onTelegram={ct.onTelegram}
             canDelete={canDel(sheetOrder)}
+            canFixStage={isAdmin}
             onClose={() => setSheetId(null)}
             onPayments={() => setPaymentsFor(sheetOrder)}
             onInvoice={() => setInvoiceFor(sheetOrder)}
