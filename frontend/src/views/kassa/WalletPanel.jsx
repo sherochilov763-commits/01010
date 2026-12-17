@@ -24,7 +24,7 @@ const prevDay = (d) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDat
 const dayLabel = (d) => { const t = todayStr(); if (d === t) return "Bugun"; if (d === prevDay(t)) return "Kecha"; const [, m, dd] = d.split("-").map(Number); return `${dd}-${MONTHS[m - 1].toLowerCase()}`; };
 const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" });
 
-export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, children }) {
+export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, onKirim = null, children }) {
   // 171: «Pul» → Hamyonlar: hamyon tepadagi qatordan tanlanadi (fixed = { line, type }), bu yerda tanlov yo'q
   const [wLineSel, setWLine] = useState(lines[0]);
   const wLine = fixed?.line || wLineSel;
@@ -158,7 +158,8 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {w === "naqd" && canCount && <Button onClick={() => onCount(wLine)} data-testid={`cash-count-${wLine}`}><Calculator size={14} /> Sanash</Button>}
         {canTransfer && <Button variant="ghost" onClick={onTransfer} data-testid="wallet-transfer"><ArrowRightLeft size={14} /> O'tkazma</Button>}
-        <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> Kirim / chiqim</Button>
+        {onKirim && <Button onClick={() => onKirim(wLine, w)} data-testid="wallet-kirim"><Plus size={14} /> Kirim</Button>}
+        <Button variant="ghost" onClick={() => setAddOpen(true)} data-testid="wallet-add"><Plus size={14} /> {onKirim ? "Chiqim / boshqa" : "Kirim / chiqim"}</Button>
       </div>
       {!wide && (!fixed || w === "naqd") && todayEl}
 

@@ -14,6 +14,7 @@ import { useBackToClose } from "../../lib/history.js";
 import { KIND_LABEL } from "../../lib/quoteCalc.js";
 import { PENDING_LABEL } from "../../lib/approvals.jsx";
 import { useSheetDrag } from "../../lib/sheetDrag.js";
+import { orderCosts } from "../../lib/ordersView.js";
 
 const TASK_STATUS = { new: "navbatda", in_progress: "jarayonda", done: "tugadi", unassigned: "tayinlanmagan" };
 
@@ -24,8 +25,12 @@ const fmtTime = (iso) => {
 };
 
 // variant="sheet" — telefonda pastki varaq: tutqichdan pastga tortib, fonni bosib yoki «orqaga» bilan yopiladi
-export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, phoneHref, pending, onLabel, canFixStage = false }) {
+export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, phoneHref, pending, onLabel, canFixStage = false, canSeeProfit = false }) {
   const [fixStage, setFixStage] = useState(false);
+  const [showProfit, setShowProfit] = useState(false);
+  // 213 (B-12): foyda — yonidagi odam ko'rmasin: 30 soniyadan keyin o'zi yopiladi
+  useEffect(() => { if (!showProfit) return undefined; const t = setTimeout(() => setShowProfit(false), 30000); return () => clearTimeout(t); }, [showProfit]);
+  useEffect(() => { setShowProfit(false); }, [order?.id]);
   const sheet = variant === "sheet";
   const sheetRef = useRef(null);
   const drag = useSheetDrag(onClose, sheetRef);
@@ -121,9 +126,32 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
             </div>
           ))}
         </div>
+        {Number(order.fxDiff) ? <div data-testid="order-fxdiff" style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: THEME.amber, marginTop: 8 }}><span>Kurs farqi</span><b style={{ fontVariantNumeric: "tabular-nums" }}>{order.fxDiff > 0 ? "+" : "−"}{fmt(Math.abs(order.fxDiff))}</b></div> : null}
         <div style={{ height: 6, borderRadius: 3, background: THEME.chip, marginTop: 12, overflow: "hidden" }} aria-label={`${Math.round(pct)}% to'langan`}>
           <div style={{ width: `${pct}%`, height: "100%", background: debt > 0 ? THEME.violet : THEME.green }} />
         </div>
+
+        {canSeeProfit && (() => {
+          const c = orderCosts(order, transactions);
+          const rows = Object.entries(c.by).sort((a, b) => b[1] - a[1]);
+          const pr = total ? Math.round((c.profit / total) * 100) : 0;
+          return (
+            <div data-testid="order-profit" style={{ marginTop: 14, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: "10px 12px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".05em", color: THEME.muted }}>XARAJAT VA FOYDA</span>
+                <button type="button" onClick={() => setShowProfit((v) => !v)} data-testid="profit-eye" style={{ border: 0, background: THEME.chip, color: THEME.blue || THEME.violet, borderRadius: 8, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{showProfit ? "🙈 Yopish" : "👁 Ko'rsatish"}</button>
+              </div>
+              <div style={{ filter: showProfit ? "none" : "blur(6px)", userSelect: showProfit ? "auto" : "none", transition: "filter .15s", marginTop: 8, fontSize: 13 }} aria-hidden={!showProfit}>
+                {rows.length === 0 ? <div style={{ color: THEME.muted }}>Hali rasxod bog'lanmagan — Pul'da rasxodni shu buyurtmaga bog'lang</div> : rows.map(([k, v]) => (
+                  <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}><span style={{ color: THEME.muted }}>{k}</span><b style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{fmt(v)}</b></div>
+                ))}
+                <div style={{ display: "flex", justifyContent: "space-between", borderTop: `1px solid ${THEME.border}`, marginTop: 6, paddingTop: 6, fontWeight: 700 }}>
+                  <span>Foyda</span><span data-testid="order-profit-sum" style={{ color: pr < 15 ? THEME.rose : THEME.green, fontVariantNumeric: "tabular-nums" }}>{fmt(c.profit)} · {pr}%</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {onStage && (
           <div data-testid="order-production" style={{ marginTop: 16, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: 12 }}>

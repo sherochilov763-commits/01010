@@ -46,6 +46,9 @@ function orderExtras(b) {
   const o = {};
   if (typeof b?.place === "string") o.place = str(b.place, 160);
   if (typeof b?.materialTypeName === "string" && b.materialTypeName.trim()) o.materialType = str(b.materialTypeName, 80);
+  // 213 (B-15): kurs farqi — mijoz biroz kam/ko'p bergani (kelishilgan narx shu farq bilan)
+  const fx = Math.round(Number(b?.fxDiff) || 0);
+  if (fx && Math.abs(fx) <= 1e8) o.fxDiff = fx;
   return o;
 }
 // To'lov qatorlari: [{ amount, paymentType }]
@@ -258,7 +261,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     };
     const batchId = paid > 0 ? rid() : null;
     // 174/180: rahbar Pul'dan karta xabari bilan ochsa — to'lov darhol fakt
-    for (const l of lines) order.payments.push({ id: rid(), amount: l.amount, date: fact?.date || date, paymentType: l.paymentType, comment: fact ? `Karta ••${fact.card || ""} · Pul'dan` : `Smeta ${no} avansi`, createdBy: user.name, createdAt: at, batchId, ...(fact ? { fact: { by: fact.by || "card", ref: fact.ref, card: fact.card || "", at, who: user.name } } : {}) });
+    for (const l of lines) order.payments.push({ id: rid(), amount: l.amount, date: fact?.date || date, paymentType: l.paymentType, comment: fact ? (fact.by === "card" ? `Karta ••${fact.card || ""} · Pul'dan` : "Pul · Kirim") : `Smeta ${no} avansi`, createdBy: user.name, createdAt: at, batchId, ...(fact && (fact.by === "card" || l.paymentType !== "karta") ? { fact: fact.by === "card" ? { by: "card", ref: fact.ref, card: fact.card || "", at, who: user.name } : { by: fact.by, via: "pul", at, who: user.name } } : {}) });
 
     lead.quote = { ...(lead.quote || {}), v: 2, no, items: calc.items, total, itemsTotal: calc.total, ustama: calc.ustama, agreed: calc.agreed || undefined, totalUsd: calc.totalUsd, rate: calc.usd ? calc.rate : 0, status: "converted", subcategory, convertedAt: at, convertedBy: user.name, orderIds: [order.id], createdAt: lead.quote?.createdAt || at, updatedAt: at, advanceForced: paid < need ? true : undefined, request: lead.quote?.request ? { ...lead.quote.request, status: approvedBy ? "approved" : lead.quote.request.status } : undefined };
     lead.orderIds = [...new Set([...(lead.orderIds || []), order.id])];
@@ -278,7 +281,9 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     if (req.can && (!req.can("crm.edit") || !req.can("orders.create"))) throw new Bad("Buyurtma yaratish uchun ruxsat yo'q — rahbar «Rollar va huquqlar»da beradi", 403);
     const b = req.body || {};
     try {
-      const fact = isAdmin(req.user) && b.fact && typeof b.fact.ref === "string" ? { by: "card", ref: b.fact.ref.slice(0, 80), card: String(b.fact.card || "").slice(0, 8), date: /^\d{4}-\d{2}-\d{2}$/.test(b.fact.date || "") ? b.fact.date : null } : null;
+      // 213 (B-13): Pul → «Kirim» oynasidan — naqd/bank pul qo'lda, rahbar yozadi: to'lov darhol fakt
+      const fact = isAdmin(req.user) && b.fact && typeof b.fact.ref === "string" ? { by: "card", ref: b.fact.ref.slice(0, 80), card: String(b.fact.card || "").slice(0, 8), date: /^\d{4}-\d{2}-\d{2}$/.test(b.fact.date || "") ? b.fact.date : null }
+        : isAdmin(req.user) && b.fact && (b.fact.by === "cash" || b.fact.by === "bank") ? { by: b.fact.by, via: "pul" } : null;
       const r = createOrder(b, req.user, { scope: req.lineScope, force: !!b.force && isAdmin(req.user), fact });
       res.json({ order: r.order, orders: [r.order], lead: r.lead });
     } catch (e) {

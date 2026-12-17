@@ -788,10 +788,12 @@ function AppInner() {
     addLog(`Buyurtma butunlay o'chirildi: ${order.orderNumber}`);
     showToast("Butunlay o'chirildi");
   }
-  function addPayment(orderId, paymentsArr) {
+  // opts.fxDiff — 213 (B-15): mijoz biroz kam berdi, farq «Kurs farqi» bo'lib yopiladi (summa kamayadi, kassa — haqiqiy)
+  function addPayment(orderId, paymentsArr, opts = {}) {
     const list = Array.isArray(paymentsArr) ? paymentsArr : [paymentsArr];
     const order = orders.find((o) => o.id === orderId);
-    const next = orders.map((o) => (o.id === orderId ? { ...o, payments: [...(o.payments || []), ...list] } : o));
+    const fx = Math.round(Number(opts.fxDiff) || 0);
+    const next = orders.map((o) => (o.id === orderId ? { ...o, payments: [...(o.payments || []), ...list], ...(fx > 0 ? { agreementUzs: (Number(o.agreementUzs) || 0) - fx, fxDiff: (Number(o.fxDiff) || 0) - fx } : {}) } : o));
     persistOrders(next);
     const total = list.reduce((s, p) => s + p.amount, 0);
     const methods = [...new Set(list.map((p) => paymentTypeLabel(p.paymentType)))].join(" + ");
@@ -1375,7 +1377,7 @@ function AppInner() {
                 section={view} onSection={goView}
                 onQuickExpense={(prefill) => setQuickAdd({ kind: "expense", n: Date.now(), prefill })}
                 categories={categories} employees={employees} settings={settings} onSaveTx={saveTransaction} onUpdateTxs={updateTransactions} onLinkCard={linkCardToOrder}
-                onConfirmPayments={confirmPayments} onOrdersFromServer={ordersFromServer} onAddPayment={addPayment} onDeletePayment={deletePayment} onDeleteTxIds={deleteTransactionIds} leads={leads} customerProfiles={customers} onServerChange={onServerChange}
+                onConfirmPayments={confirmPayments} onOrdersFromServer={ordersFromServer} onAddPayment={addPayment} onAddSubcategory={addSubcategory} onDeletePayment={deletePayment} onDeleteTxIds={deleteTransactionIds} leads={leads} customerProfiles={customers} onServerChange={onServerChange}
                 cardView={isAdmin ? (card, onData) => (
                   <CardView key={card} fixedCard={card} embedded onData={onData} currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
                     onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}

@@ -12,6 +12,7 @@ import { QuickExpense } from "./pul/QuickExpense.jsx";
 import { AnalysisView } from "./pul/AnalysisView.jsx";
 import { CardsManager } from "./pul/CardsManager.jsx";
 import { WalletPanel } from "./kassa/WalletPanel.jsx";
+import { IncomeOrderModal } from "./pul/IncomeOrderModal.jsx";
 import { LineHeader } from "../components/LineSelector.jsx";
 import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
 import { monthsBetween } from "../lib/pnl.js";
@@ -64,9 +65,10 @@ export function ExportButtons({ onExcel, onPdf, busy }) {
 // 171: «Pul» — Hamyonlar · Kirimlar · Rasxodlar · Kartalar (+ Foyda va zarar, Harakatlar). Karta bo'limi shu yerga ko'chdi.
 // cardView(card, onData) — App beradi: CardView'ni bitta karta uchun (embedded) chizadi.
 export function KassaView({ orders, transactions, isAdmin, canCash, currentUser, showToast, section = "kassa", onSection, opsView = null, onQuickExpense,
-  cardView = null, categories = {}, employees = [], settings = null, onSaveTx, onUpdateTxs, onLinkCard, onConfirmPayments, onOrdersFromServer, onAddPayment, onDeletePayment, onDeleteTxIds, leads = [], customerProfiles = [], onServerChange }) {
+  cardView = null, categories = {}, employees = [], settings = null, onSaveTx, onUpdateTxs, onLinkCard, onConfirmPayments, onOrdersFromServer, onAddPayment, onAddSubcategory, onDeletePayment, onDeleteTxIds, leads = [], customerProfiles = [], onServerChange }) {
   const { line, split } = useLine();
   const transfers = useTransfers();
+  const [kirim, setKirim] = useState(null); // 213: «Kirim» oynasi — { line, wallet }
   const [form, setForm] = useState(false);
   const [del, setDel] = useState(null);
   const [tabRaw, setTabRaw] = useState(() => { try { return localStorage.getItem("uvix:pulTab") || "bal"; } catch { return "bal"; } });
@@ -289,7 +291,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       {cur === "cards" && isAdmin && <CardsManager settings={settings} data={cardData} onData={setCardData} />}
 
       {cur === "bal" && curW?.kind === "cash" && <>
-        <WalletPanel fixed={{ line: curW.line, type: curW.type }} lines={lines} orders={orders}
+        <WalletPanel fixed={{ line: curW.line, type: curW.type }} lines={lines} orders={orders} onKirim={isAdmin ? (l, t) => setKirim({ line: l, wallet: t }) : null}
           onPayOrder={({ order, amount, line: pl, type, note }) => onAddPayment?.(order.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: note || `Pul · ${PAY_LABEL[type]}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }])} rep={wRep} kassa={k} moves={wMoves} transfers={active} month={wMonth} setMonth={setWMonth}
           isAdmin={isAdmin} canCount={isAdmin || currentUser?.role === "manager"} canTransfer={canTransfer}
           onCount={setCounting} onTransfer={() => setForm(true)}
@@ -321,6 +323,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           ))}
         </Card>
         </WalletPanel>
+        {kirim && <IncomeOrderModal line={kirim.line} wallet={kirim.wallet} orders={orders} materials={categories?.Material || []} onAddMaterial={onAddSubcategory ? (nm) => onAddSubcategory("Material", nm) : null}
+          onClose={() => setKirim(null)} onServerChange={onServerChange} showToast={showToast}
+          onPay={(o, amount, type, fxDiff) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: "Pul · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })} />}
       </>}
 
       {cur === "pnl" && canPnl && (

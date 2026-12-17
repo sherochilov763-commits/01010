@@ -17,6 +17,7 @@ import { useApprovals } from "../../lib/approvals.jsx";
 import { ApprovalRequestModal } from "../../components/ApprovalRequestModal.jsx";
 import { InvoiceModal } from "../../components/InvoiceModal.jsx";
 import { OrderPanel } from "./OrderPanel.jsx";
+import { IncomeOrderModal } from "../pul/IncomeOrderModal.jsx";
 import { Avatar } from "../../components/ui.jsx";
 import { BatchPayModal } from "./BatchPayModal.jsx";
 import { PROD_LABEL, PROD_STAGES, legacyLeadIndex, orderStage, prodColors, stageHint } from "../../lib/production.js";
@@ -157,6 +158,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const stageOf = (o) => orderStage(o, legacyIdx);
   const [confirmDel, setConfirmDel] = useState(null);
   const [paymentsFor, setPaymentsFor] = useState(null); // order object
+  const [kirimFor, setKirimFor] = useState(null); // 213 (B-13): rahbar — bitta «Kirim» oynasi, to'lov darhol fakt
   const [labelFor, setLabelFor] = useState(null); // QR yorliq oynasi
   const [search, setSearch] = useState(initialFilter?.search || "");
   // Ctrl+K yoki boshqa bo'limdan qayta kelinganda filtrni yangilaymiz
@@ -911,8 +913,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             phone={selectedPhone}
             canDelete={canDel(selected)}
             canFixStage={isAdmin}
+            canSeeProfit={isAdmin}
             onClose={() => setSelectedId(null)}
-            onPayments={() => setPaymentsFor(selected)}
+            onPayments={() => (isAdmin ? setKirimFor(selected) : setPaymentsFor(selected))}
             onInvoice={() => setInvoiceFor(selected)}
             onEdit={canEdit(selected) ? () => (onEditOrder ? onEditOrder(selected) : setModal({ edit: selected })) : null}
             onDelete={() => setConfirmDel(selected)}
@@ -941,8 +944,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             onTelegram={ct.onTelegram}
             canDelete={canDel(sheetOrder)}
             canFixStage={isAdmin}
+            canSeeProfit={isAdmin}
             onClose={() => setSheetId(null)}
-            onPayments={() => setPaymentsFor(sheetOrder)}
+            onPayments={() => (isAdmin ? setKirimFor(sheetOrder) : setPaymentsFor(sheetOrder))}
             onInvoice={() => setInvoiceFor(sheetOrder)}
             onEdit={canEdit(sheetOrder) ? () => (onEditOrder ? onEditOrder(sheetOrder) : setModal({ edit: sheetOrder })) : null}
             onDelete={() => setConfirmDel(sheetOrder)}
@@ -978,6 +982,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
           prefillCustomer={modal.prefillCustomer}
         />
       )}
+      {kirimFor && <IncomeOrderModal line={kirimFor.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT"} order={kirimFor} orders={orders} onClose={() => setKirimFor(null)} showToast={showToast}
+        onPay={(o, amount, type, fxDiff) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, comment: "Buyurtma · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })}
+        onMore={() => { setPaymentsFor(kirimFor); setKirimFor(null); }} />}
       {invoiceFor && <InvoiceModal order={invoiceFor} customer={invoiceCustomer} isAdmin={isAdmin} onClose={() => setInvoiceFor(null)} />}
       {batchFor && (
         <BatchPayModal customerName={batchFor.name} orders={batchFor.orders} onClose={() => setBatchFor(null)}
