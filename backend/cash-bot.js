@@ -847,7 +847,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const out = [];
     for (const o of orders) {
       if (!o || o.deletedAt || lineOfOrder(o) !== line) continue;
-      for (const p of o.payments || []) if (p && isFactPay(p) && p.date === date && payType(p.paymentType) === "naqd") out.push({ at: p.createdAt, t: `${o.customer} · ${o.orderNumber}`, a: Number(p.amount) || 0, kind: "pay", label: `${o.customer} · ${o.orderNumber}`, who: p.createdBy || "", via: p.fact?.via === "bot" ? "bot" : p.fact?.via === "tgapp" ? "mini" : "ilova", id: p.id, orderId: o.id });
+      for (const p of o.payments || []) if (p && isFactPay(p) && p.date === date && payType(p.paymentType) === "naqd" && p.cur !== "usd") out.push({ at: p.createdAt, t: `${o.customer} · ${o.orderNumber}`, a: Number(p.amount) || 0, kind: "pay", label: `${o.customer} · ${o.orderNumber}`, who: p.createdBy || "", via: p.fact?.via === "bot" ? "bot" : p.fact?.via === "tgapp" ? "mini" : "ilova", id: p.id, orderId: o.id });
     }
     for (const x of txs) {
       if (!x || x.deletedAt || x.date !== date || payType(x.paymentType) !== "naqd") continue;
