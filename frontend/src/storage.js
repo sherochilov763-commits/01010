@@ -928,3 +928,5 @@ async function kwReq(method = "GET", body) {
 }
 export const fetchCatKeywords = () => kwReq();
 export const saveCatKeywords = (keywords) => kwReq("PUT", { keywords });
+// 201: Naqd hamyon — server kalendari (sanash belgisi, doimiy xarajatlar, va'dalar)
+export const fetchKassaCalendar = (line, ym) => apiReq(`/kassa/calendar?line=${encodeURIComponent(line)}&ym=${encodeURIComponent(ym)}`);

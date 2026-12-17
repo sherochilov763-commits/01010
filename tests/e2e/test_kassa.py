@@ -24,6 +24,7 @@ async def main():
         d = await (await b.new_context(viewport={"width": 1280, "height": 900}, timezone_id="Asia/Tashkent")).new_page(); d.on("pageerror", lambda e: errs.append("D:" + str(e)))
         await dlogin(d, "Administrator", "0000")
         await nav(d, "Kassalar"); await d.wait_for_timeout(1200)
+        if await d.locator("[data-testid=all-kassa-toggle][aria-expanded=false]").count(): await d.locator("[data-testid=all-kassa-toggle]").click(); await d.wait_for_timeout(300)
         bal = lambda key: d.locator(f"[data-kassa-row='{key}'] [data-bal]").inner_text()
         ok("UVONYX karta: 400 000 − 50 000", await bal("UVONYX:karta") == f(350000), await bal("UVONYX:karta"))
         ok("UVONYX naqd: ijara shu kassadan (−1 000 000)", await bal("UVONYX:naqd") == f(-1000000), await bal("UVONYX:naqd"))

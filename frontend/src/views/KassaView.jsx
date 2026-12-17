@@ -1,14 +1,14 @@
 // KassaView.jsx — yo'nalishlar bo'yicha alohida kassalar (UVIXPRINT / UVONYX × naqd / karta / bank) va ichki o'tkazma.
 // Rahbar hammasini ko'radi va o'tkazma qiladi; katta menejer (kassa huquqi bilan) — faqat o'z yo'nalishi kassasini.
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, CreditCard, FileSpreadsheet, FileText, Landmark, List, Plus, Send, Settings2, Trash2, TrendingUp, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, ChevronDown, ChevronRight, CreditCard, FileSpreadsheet, FileText, Landmark, List, Plus, Send, Settings2, Trash2, TrendingUp, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
 import { bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, markCardTx, restoreIncome, saveCashCount } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
 import { BindChatModal } from "./pul/BindChatModal.jsx";
-import { QuickExpense } from "./pul/QuickExpense.jsx";
+import { QuickEntry } from "./pul/QuickEntry.jsx";
 import { AnalysisView } from "./pul/AnalysisView.jsx";
 import { CardsManager } from "./pul/CardsManager.jsx";
 import { WalletPanel } from "./kassa/WalletPanel.jsx";
@@ -68,6 +68,11 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const { line, split } = useLine();
   const transfers = useTransfers();
   const [form, setForm] = useState(false);
+  // 201: «＋ Kirim» / «− Rasxod» oynasi (doim ochiq «Tez rasxod» o'rniga) va oxirgi yozuvni bekor qilish (5 daqiqa)
+  const [entry, setEntry] = useState(null); // { mode, line }
+  const [lastEntry, setLastEntry] = useState(null);
+  const [hdrMenu, setHdrMenu] = useState(false);
+  const [allOpen, setAllOpen] = useState(false);
   const [del, setDel] = useState(null);
   const [tabRaw, setTabRaw] = useState(() => { try { return localStorage.getItem("uvix:pulTab") || "bal"; } catch { return "bal"; } });
   const setTab = (v) => { setTabRaw(v); try { localStorage.setItem("uvix:pulTab", v); } catch { /* */ } };
@@ -213,6 +218,29 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     const at = c && localDateStr(c) === r.date ? r.createdAt : new Date(`${r.date}T12:00:00`).toISOString();
     return { id: `cash:${r.id}`, cashId: r.id, src: "cash", dir: "in", amount: Number(r.amount) || 0, at, merchant: r.note || "Boshqa kirim", kind: "Naqd", line: r.to?.line || "UVIXPRINT", who: r.createdBy || "", card: "" };
   }), [active]);
+  const canQuick = !!onSaveTx && (isAdmin || !!canCash);
+  const onNaqdPage = cur === "bal" && curW?.kind === "cash" && curW?.type === "naqd";
+  const openEntry = (mode, line) => { setHdrMenu(false); setEntry({ mode, line: line || (curW?.kind === "cash" ? curW.line : lines[0]), n: Date.now() }); };
+  async function undoEntry(e) {
+    if (!e || e.undone) return;
+    e.undone = true;
+    setLastEntry((x) => (x && x.id === e.id ? null : x));
+    try {
+      if (e.kind === "out") onDeleteTxIds?.([e.id]);
+      else if (e.kind === "pay") onDeletePayment?.(e.orderId, e.id);
+      else await save((transfers || []).filter((x) => x.id !== e.id));
+      showToast?.("Bekor qilindi");
+    } catch (er) { showToast?.(er?.message || "Bekor qilinmadi"); }
+  }
+  useEffect(() => {
+    if (!canQuick) return undefined;
+    const h = (e) => {
+      if (entry || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || document.querySelector("[role=dialog]")) return;
+      const k = e.key.toLowerCase();
+      if (k === "k" || k === "r") { e.preventDefault(); openEntry(k === "k" ? "in" : "out"); }
+    };
+    window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const openCard = (dir) => [...cardItems.filter((t) => t.dir === dir && !t.personal && !t.orderId && !t.txId), ...(dir === "in" ? cashIn : [])].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const openBind = (dir, item0, day, mode = "one") => { const q = openCard(dir); const item = item0?.id ? q.find((x) => x.id === item0.id) || item0 : item0; if (q.length) setBind({ dir, id: item?.id || null, day: day || (item?.at ? localDateStr(new Date(item.at)) : null), mode }); };
   const rxFlag = transactions.filter((t) => !t.deletedAt && (t.type || "chiqim") === "chiqim" && (!t.category || t.category === "Kategoriyasiz") && String(t.date).startsWith(curMonth)).length;
@@ -228,12 +256,31 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         {canTransfer && <Button variant="ghost" onClick={() => setForm(true)} data-testid="transfer-new"><ArrowRightLeft size={14} /> O'tkazma</Button>}
         <ExportButtons busy={busy} onExcel={() => doExport("xlsx")} onPdf={() => doExport("pdf")} />
       </div>}
-      <div role="tablist" className="uvix-noscrollbar" style={{ display: "flex", gap: 22, borderBottom: `1px solid ${THEME.border}`, overflowX: "auto", overflowY: "hidden" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, borderBottom: `1px solid ${THEME.border}` }}>
+      <div role="tablist" className="uvix-noscrollbar" style={{ display: "flex", gap: 22, flex: 1, minWidth: 0, overflowX: "auto", overflowY: "hidden" }}>
         {[["bal", "Hamyonlar", Wallet], ["in", "Kirimlar", ArrowDownLeft, inFlag + pendN], ["rx", "Rasxodlar", ArrowUpRight, rxFlag], ...(isAdmin ? [["cards", "Kartalar", Settings2]] : []), ...(canPnl ? [["pnl", "Foyda va zarar", TrendingUp]] : []), ["moves", "Harakatlar", List]].map(([v, l, I, n]) => (
           <button key={v} type="button" role="tab" aria-selected={cur === v} data-tab={v} onClick={() => pick(v)}
             style={{ border: 0, background: "none", padding: "10px 2px", marginBottom: -1, borderBottom: `2.5px solid ${cur === v ? THEME.text : "transparent"}`, color: cur === v ? THEME.text : THEME.muted, fontWeight: cur === v ? 700 : 600, whiteSpace: "nowrap", fontSize: 14.5, fontFamily: "inherit", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}><I size={15} />{l}
             {n ? <span data-tab-n={n} style={{ fontSize: 11, fontWeight: 700, background: THEME.amberBg, color: THEME.amber, borderRadius: 6, padding: "1px 6px" }}>{n}</span> : null}</button>
         ))}
+      </div>
+      {canQuick && !onNaqdPage && (
+        <div style={{ position: "relative", flexShrink: 0, marginBottom: 6 }}>
+          <div role="group" style={{ display: "inline-flex", borderRadius: 10, overflow: "hidden", border: `1px solid ${THEME.border}`, background: THEME.card, boxShadow: THEME.shadowSm }}>
+            <button type="button" onClick={() => openEntry("out")} data-testid="hdr-rasxod" title="Rasxod (R)" style={{ height: 34, padding: "0 12px 0 9px", border: 0, background: "transparent", color: THEME.text, display: "inline-flex", alignItems: "center", gap: 7, fontFamily: "inherit", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+              <span style={{ width: 22, height: 22, borderRadius: 7, background: THEME.roseBg, color: THEME.rose, display: "grid", placeItems: "center" }}><ArrowUpRight size={13} strokeWidth={2.5} /></span>Rasxod</button>
+            <button type="button" onClick={() => setHdrMenu(!hdrMenu)} data-testid="hdr-more" aria-label="Boshqa yozuvlar" style={{ height: 34, width: 30, border: 0, borderLeft: `1px solid ${THEME.border}`, background: "transparent", color: THEME.muted, cursor: "pointer", display: "grid", placeItems: "center" }}><ChevronDown size={14} /></button>
+          </div>
+          {hdrMenu && (
+            <div data-testid="hdr-menu" style={{ position: "absolute", right: 0, top: 40, zIndex: 40, width: 190, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 5, boxShadow: "0 16px 36px rgba(0,0,0,.28)" }}>
+              {[["in", "Kirim", ArrowDownLeft, THEME.greenText], ["out", "Rasxod", ArrowUpRight, THEME.rose], ...(canTransfer ? [["tr", "O'tkazma", ArrowRightLeft, THEME.text]] : [])].map(([k, l, I, c]) => (
+                <button key={k} type="button" data-hdr={k} onClick={() => { setHdrMenu(false); if (k === "tr") setForm(true); else openEntry(k); }}
+                  style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "8px 10px", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><I size={15} color={c} />{l}{k !== "tr" && <kbd style={{ marginLeft: "auto", font: `600 10px ${THEME.font}`, color: THEME.muted, border: `1px solid ${THEME.border}`, borderBottomWidth: 2, borderRadius: 5, padding: "0 5px" }}>{k === "in" ? "K" : "R"}</kbd>}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       </div>
 
       {cur === "moves" && opsView && (
@@ -286,6 +333,11 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} startMode={bind.mode} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}
         onLinkPay={(oid, pays) => onAddPayment?.(oid, pays)} onConfirmCard={confirmCard} onSaveTx={(tx) => onSaveTx?.(tx)} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)} onDeleteTxIds={(ids) => onDeleteTxIds?.(ids)}
         onConfirmPayments={(items) => onConfirmPayments?.(items)} onCardItems={mergeCard} onTransfers={(list) => setTransfersLocal(list)} onOrdersFromServer={(os) => onOrdersFromServer?.(os)} onClose={() => setBind(null)} />}
+      {entry && <QuickEntry key={entry.n} mode={entry.mode} line={entry.line} lines={lines} categories={categories} transactions={transactions} orders={orders} currentUser={currentUser}
+        onClose={() => setEntry(null)}
+        onSaveTx={(tx) => onSaveTx(tx)} onAddPayment={(oid, pays) => onAddPayment?.(oid, pays)}
+        onIncome={(rec) => save([rec, ...(transfers || [])])}
+        onSaved={(r) => { const rec = { ...r, at: Date.now() }; setEntry(null); setLastEntry(rec); showToast?.(`${r.kind === "out" ? "Rasxod" : "Kirim"} yozildi: ${r.kind === "out" ? "−" : "+"}${money(r.amount)}`, () => undoEntry(rec)); }} />}
       {cur === "cards" && isAdmin && <CardsManager settings={settings} data={cardData} onData={setCardData} />}
 
       {cur === "bal" && curW?.kind === "cash" && <>
@@ -296,9 +348,12 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           onExpense={(prefill) => onQuickExpense?.(prefill)}
           onIncome={async (rec) => { await save([{ ...rec, createdBy: currentUser?.name || "" }, ...(transfers || [])]); showToast?.(`Kirim yozildi: ${money(rec.amount)}`); }}
           today={todayData} wide={!narrowK}
-          top={onSaveTx ? <QuickExpense key={curW.key} wallet={{ line: curW.line, type: curW.type, short: SH[curW.line] }} categories={categories} transactions={transactions} orders={orders} employees={employees} currentUser={currentUser}
-            onSave={(tx) => { onSaveTx(tx); showToast?.(`Rasxod yozildi: ${money(tx.amount)} · ${tx.category}`); }} /> : null}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginTop: 8 }}>Barcha kassalar</div>
+          onQuick={canQuick && curW.type === "naqd" ? (m) => openEntry(m, curW.line) : null} lastEntry={lastEntry} onUndoLast={() => undoEntry(lastEntry)}
+          onBindCash={isAdmin ? (inc) => openBind("in", { id: `cash:${inc.id}` }, null) : null} onSverka={isAdmin ? () => { setTab("in"); setInSub("sv"); } : null}>
+        <button type="button" onClick={() => setAllOpen(!allOpen)} data-testid="all-kassa-toggle" aria-expanded={allOpen}
+          style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", marginTop: 8, padding: "11px 14px", borderRadius: 14, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, fontFamily: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer", textAlign: "left" }}>
+          {allOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />} Barcha kassalar<span style={{ fontSize: 12, fontWeight: 500, color: THEME.muted }}>· oy bo'yicha jadval, ichki o'tkazmalar</span></button>
+        {allOpen && <>
         <div data-testid="kassa-total" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
           {[[`${periodLabel} boshida`, sgn(tot.open), THEME.text], ["Kirim", "+" + fmt(tot.in), THEME.greenText], ["Chiqim", tot.out ? "−" + fmt(tot.out) : "0", tot.out ? THEME.rose : THEME.text], [per.mode === "all" ? "Hozir" : `${periodLabel} oxirida`, sgn(tot.close), tot.close < 0 ? THEME.rose : THEME.text]].map(([l, v, c], i) => (
             <Card key={l} style={{ padding: "12px 14px", border: i === 3 ? `1.5px solid ${THEME.text}` : undefined }}><div style={{ fontSize: 12, color: THEME.muted }}>{l}</div><div data-kpi={i} style={{ fontSize: 20, fontWeight: 700, color: c, fontVariantNumeric: "tabular-nums" }}>{v}</div></Card>
@@ -320,6 +375,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
             </div>
           ))}
         </Card>
+        </>}
         </WalletPanel>
       </>}
 
