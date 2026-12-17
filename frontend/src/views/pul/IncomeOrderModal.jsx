@@ -21,7 +21,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
   const [mode, setMode] = useState(fixedOrder ? "old" : "new");
   const [w, setW] = useState(wallet);
   const [customer, setCustomer] = useState("");
-  const [rows, setRows] = useState([{ id: uid(), m: materials[0] || "", w: "", h: "", n: "1" }]);
+  const [rows, setRows] = useState([{ id: uid(), m: "", w: "", h: "", n: "1" }]);
   const [cur, setCur] = useState("usd");
   const [price, setPrice] = useState("");
   const [rate, setRate] = useState("");
@@ -33,6 +33,10 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
   const [err, setErr] = useState("");
   const [newMat, setNewMat] = useState(null); // { rowId, name }
   const [cfg, setCfg] = useState(null);
+  const [actRow, setActRow] = useState(null); // material chipi shu qatorga qo'yiladi
+  const [moreMat, setMoreMat] = useState(false);
+  // 213 (B-16): eng ko'p ishlatiladigan materiallar birinchi
+  const mats = useMemo(() => { const cnt = new Map(materials.map((m) => [m, 0])); for (const o of orders || []) { const t = String(o?.materialType || "").toLowerCase(); for (const m of materials) if (t && t.includes(m.toLowerCase())) cnt.set(m, cnt.get(m) + 1); } return [...materials].sort((a, b) => cnt.get(b) - cnt.get(a)); }, [materials, orders]);
 
   useEffect(() => { fetchSalesConfig().then((c) => { setCfg(c || null); if (c?.fx?.rate) setRate((r) => r || fmt(Math.round(c.fx.rate))); }).catch(() => {}); }, []);
 
@@ -56,8 +60,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
   const canDiff = mode === "new" ? small : small && diff > 0; // mavjud buyurtmada ortiqchani hozircha yozmaymiz
 
   const setRow = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
-  const addRow = () => setRows((rs) => [...rs, { id: uid(), m: rs[rs.length - 1]?.m || materials[0] || "", w: "", h: "", n: "1" }]);
-  const cycleMat = (r) => { if (!materials.length) return; const i = materials.indexOf(r.m); setRow(r.id, "m", materials[(i + 1) % materials.length]); };
+  const addRow = () => { const id = uid(); setRows((rs) => [...rs, { id, m: rs[rs.length - 1]?.m || "", w: "", h: "", n: "1" }]); setActRow(id); };
 
   async function save() {
     setErr(""); setBusy(true);
@@ -119,19 +122,8 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
             const a = (num(r.w) * num(r.h) * (num(r.n) || 1)) / 1e6;
             return (
               <div key={r.id} data-io-row={i} style={{ display: "grid", gridTemplateColumns: "104px 1fr 10px 1fr 10px 54px 62px 20px", gap: 6, alignItems: "center", marginBottom: 6, fontSize: 13 }}>
-                {newMat?.rowId === r.id ? (
-                  <input autoFocus value={newMat.name} onChange={(e) => setNewMat({ ...newMat, name: e.target.value })} placeholder="Nomi" data-testid="io-newmat"
-                    onKeyDown={async (e) => { if (e.key === "Enter" && newMat.name.trim()) { const nm = newMat.name.trim(); try { await onAddMaterial?.(nm); } catch { /* ro'yxatga keyin */ } setRow(r.id, "m", nm); setNewMat(null); } if (e.key === "Escape") setNewMat(null); }}
-                    onBlur={() => setNewMat(null)} style={{ ...getInputStyle(), height: 34, minHeight: 34, padding: "0 8px", fontSize: 12.5 }} />
-                ) : (
-                  <select value={r.m} onChange={(e) => (e.target.value === "__new" ? setNewMat({ rowId: r.id, name: "" }) : setRow(r.id, "m", e.target.value))} data-testid="io-mat" title="Material"
-                    style={{ height: 34, borderRadius: 8, border: `1px solid ${THEME.border2}`, background: THEME.navActiveBg, color: THEME.text, fontSize: 12.5, fontFamily: "inherit", padding: "0 4px" }}>
-                    <option value="">— material</option>
-                    {materials.map((m) => <option key={m} value={m}>{m}</option>)}
-                    {r.m && !materials.includes(r.m) && <option value={r.m}>{r.m}</option>}
-                    {onAddMaterial && <option value="__new">＋ Yangi…</option>}
-                  </select>
-                )}
+                <button type="button" onClick={() => setActRow(r.id)} data-testid="io-mat" title="Material — pastdagi chipdan tanlang"
+                  style={{ height: 34, borderRadius: 8, border: `1px solid ${(actRow || rows[rows.length - 1].id) === r.id ? THEME.blue || THEME.violet : THEME.border2}`, background: THEME.navActiveBg, color: r.m ? THEME.text : THEME.muted, fontSize: 12.5, fontFamily: "inherit", padding: "0 6px", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.m || "material"}</button>
                 <input value={r.w} onChange={(e) => setRow(r.id, "w", e.target.value.replace(/\D/g, ""))} placeholder="Eni mm" inputMode="numeric" data-testid="io-w" style={inp} />
                 <span style={{ color: THEME.dim, textAlign: "center" }}>×</span>
                 <input value={r.h} onChange={(e) => setRow(r.id, "h", e.target.value.replace(/\D/g, ""))} placeholder="Bo'yi mm" inputMode="numeric" data-testid="io-h" style={inp} />
@@ -142,6 +134,17 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
               </div>
             );
           })}
+          <div data-testid="io-mats" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", margin: "4px 0 6px" }}>
+            <span style={{ fontSize: 11.5, color: THEME.muted }}>{rows.length > 1 ? `${rows.findIndex((x) => x.id === (actRow || rows[rows.length - 1].id)) + 1}-qator:` : "Material:"}</span>
+            {(moreMat ? mats : mats.slice(0, 5)).map((m) => { const rr = rows.find((x) => x.id === (actRow || rows[rows.length - 1].id)); const on = rr?.m === m; return (
+              <button key={m} type="button" data-io-matchip={m} onClick={() => rr && setRow(rr.id, "m", m)} style={chipS(on)}>{m}</button>); })}
+            {mats.length > 5 && <button type="button" onClick={() => setMoreMat((v) => !v)} style={{ ...chipS(false), borderStyle: "dashed" }}>{moreMat ? "Kamroq" : `Yana ${mats.length - 5}…`}</button>}
+            {onAddMaterial && (newMat ? (
+              <input autoFocus value={newMat.name} onChange={(e) => setNewMat({ ...newMat, name: e.target.value })} placeholder="Yangi material, Enter" data-testid="io-newmat"
+                onKeyDown={async (e) => { if (e.key === "Enter" && newMat.name.trim()) { const nm = newMat.name.trim(); try { await onAddMaterial(nm); } catch { /* keyin */ } const rid = actRow || rows[rows.length - 1].id; setRow(rid, "m", nm); setNewMat(null); } if (e.key === "Escape") setNewMat(null); }}
+                onBlur={() => setNewMat(null)} style={{ ...getInputStyle(), height: 30, minHeight: 30, width: 170, padding: "0 8px", fontSize: 12.5 }} />
+            ) : <button type="button" onClick={() => setNewMat({ name: "" })} data-testid="io-newmat-btn" style={{ ...chipS(false), borderStyle: "dashed" }}>＋ Yangi</button>)}
+          </div>
           <button type="button" onClick={addRow} data-testid="io-add" style={{ alignSelf: "flex-start", border: 0, background: "none", color: THEME.blue || THEME.violet, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "2px 0" }}>＋ O'lcham</button>
 
           <div style={{ marginTop: 10, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>

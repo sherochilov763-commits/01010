@@ -463,6 +463,15 @@ function AppInner() {
     return true;
   }
   function addSubcategory(cat, sub) {
+    // 213 (B-16): bir nechtasi birdan (massiv) — Material ro'yxatini buyurtmalardan yig'ish
+    if (Array.isArray(sub)) {
+      const list = categories[cat] || [];
+      const add = [...new Set(sub.map((x) => String(x || "").trim()).filter((x) => x && !list.includes(x)))];
+      if (!cat || !add.length) return false;
+      persistCategories({ ...categories, [cat]: [...list, ...add] });
+      addLog(`"${cat}" kategoriyasiga qo'shildi: ${add.map((x) => `"${x}"`).join(", ")}`);
+      return true;
+    }
     const clean = (sub || "").trim();
     if (!cat || !clean) return false;
     const list = categories[cat] || [];
@@ -1456,6 +1465,7 @@ function AppInner() {
             {view === "categories" && (
               <CategoriesView
                 transactions={activeTransactions}
+                orders={activeOrders}
                 categories={categories}
                 isAdmin={isAdmin}
                 onAddCategory={addCategory}

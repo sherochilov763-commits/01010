@@ -7,7 +7,7 @@ import { THEME } from "../theme.js";
 import { fetchCatKeywords, saveCatKeywords } from "../storage.js";
 
 /* ---------------- KATEGORIYALAR ---------------- */
-export function CategoriesView({ transactions, categories, isAdmin: isAdminProp, onAddCategory, onAddSubcategory, onRenameCategory, onDeleteCategory, onDeleteSubcategory, settings, onSaveSettings }) {
+export function CategoriesView({ transactions, orders = [], categories, isAdmin: isAdminProp, onAddCategory, onAddSubcategory, onRenameCategory, onDeleteCategory, onDeleteSubcategory, settings, onSaveSettings }) {
   // Rollar va huquqlar: kategoriyalarni boshqarish / yirik rasxod chegarasi
   const { can } = usePerms();
   const isAdmin = isAdminProp || can("categories.manage");
@@ -34,6 +34,21 @@ export function CategoriesView({ transactions, categories, isAdmin: isAdminProp,
   const [renameVal, setRenameVal] = useState("");
   const [confirmDelCat, setConfirmDelCat] = useState(null);
   const [confirmDelSub, setConfirmDelSub] = useState(null);
+  // 213 (B-16): material — bitta ro'yxat. Eski buyurtmalardagi erkin yozilgan nomlar (o'xshashlari birlashtirilib) — tasdiqlab qo'shiladi
+  const [matPick, setMatPick] = useState(null); // { [nom]: true }
+  const matCandidates = useMemo(() => {
+    const norm = (x) => String(x || "").toLowerCase().replace(/[\s.,_-]+/g, "").replace(/мм|mm/g, "mm");
+    const have = new Set((categories?.Material || []).map(norm));
+    const m = new Map();
+    for (const o of orders || []) {
+      if (!o || o.deletedAt) continue;
+      for (const raw of String(o.materialType || "").split(",")) {
+        const nm = raw.trim(); if (!nm) continue; const k = norm(nm); if (have.has(k)) continue;
+        const g = m.get(k) || { name: nm, n: 0, variants: new Set() }; g.n++; g.variants.add(nm); m.set(k, g);
+      }
+    }
+    return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 40);
+  }, [orders, categories]);
   const catNames = Object.keys(categories || {});
   const curMonth = todayStr().slice(0, 7);
 
@@ -159,6 +174,22 @@ export function CategoriesView({ transactions, categories, isAdmin: isAdminProp,
                     ))}
                     {subs.length === 0 && <span style={{ fontSize: 11.5, color: THEME.muted }}>Subkategoriya yo'q</span>}
                   </div>
+                  {isAdmin && cat === "Material" && matCandidates.length > 0 && (
+                    <div data-testid="mat-merge" style={{ margin: "4px 0 12px", padding: 10, borderRadius: 10, background: THEME.surface }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 2 }}>Buyurtmalardagi materiallar — ro'yxatga qo'shish</div>
+                      <div style={{ fontSize: 11.5, color: THEME.muted, marginBottom: 8, lineHeight: 1.45 }}>Eski buyurtmalarda qo'lda yozilgan nomlar (o'xshash yozilganlari birlashtirilgan). Belgilaganlaringiz ro'yxatga qo'shiladi — Kirim oynasi va rasxodlarda bir xil nom bo'ladi.</div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {matCandidates.map((g) => { const on = matPick ? !!matPick[g.name] : false; return (
+                          <button key={g.name} type="button" data-mat-cand={g.name} onClick={() => setMatPick((p) => ({ ...(p || {}), [g.name]: !on }))} title={[...g.variants].join(" · ")}
+                            style={{ border: `1px solid ${on ? THEME.blue || THEME.violet : THEME.border2}`, background: on ? THEME.navActiveBg : THEME.card, color: THEME.text, borderRadius: 14, padding: "4px 10px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
+                            {on ? "✓ " : ""}{g.name} <span style={{ color: THEME.muted }}>· {g.n}{g.variants.size > 1 ? ` · ${g.variants.size} xil yozilgan` : ""}</span>
+                          </button>); })}
+                      </div>
+                      {matPick && Object.values(matPick).some(Boolean) && (
+                        <Button style={{ marginTop: 8 }} data-testid="mat-merge-add" onClick={() => { onAddSubcategory("Material", Object.entries(matPick).filter(([, v]) => v).map(([nm]) => nm)); setMatPick(null); }}>Belgilanganlarni qo'shish ({Object.values(matPick).filter(Boolean).length})</Button>
+                      )}
+                    </div>
+                  )}
                   {isAdmin && kw && subs.length > 0 && (
                     <div data-testid={`kw-${cat}`} style={{ margin: "4px 0 12px", padding: 10, borderRadius: 10, background: THEME.surface }}>
                       <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 2 }}>🔑 Bot uchun kalit so'zlar</div>
