@@ -391,6 +391,8 @@ const attPhotoStore = {
     return removed;
   },
 };
+// Optional automation bridge: enabled only when UVIX_AI_BRIDGE_SECRET is configured.
+require("./ai-bridge")(app, { getStmt, readEmployees });
 const staffBot = require("./telegram-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin });
 // 188: Telegram mini-ilova (naqd kalendar) — Telegram imzosi bilan kirish (parolsiz). Faqat Telegram'i ulangan rahbar / katta menejer.
 app.post("/api/tg-webapp/auth", (req, res) => {
