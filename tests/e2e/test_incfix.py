@@ -22,7 +22,13 @@ async def main():
         row = d.locator("[data-an-row='i:e2e-fx1']")
         ok("Kirimlar: «Boshqa kirim» qatori bor", await row.count() == 1)
         ok("qatorda ⋯ tugmasi", await row.locator("[data-testid=an-row-more]").count() == 1)
-        ok("buyurtma to'lovi qatorida ⋯ yo'q", await d.locator("[data-kind=pay] [data-testid=an-row-more]").count() == 0)
+        # 214 (P-6): amallar yozuv turiga bog'langan — buyurtma to'lovida ham ⋯ (Buyurtmani ochish), lekin tahrirlash yo'q
+        pr = d.locator("[data-kind=pay]").first
+        ok("buyurtma to'lovi qatorida ⋯ bor", await d.locator("[data-kind=pay]").count() == 0 or await pr.locator("[data-testid=an-row-more]").count() == 1)
+        if await d.locator("[data-kind=pay]").count():
+            await pr.locator("[data-testid=an-row-more]").click(); await d.wait_for_timeout(250)
+            ok("to'lov menyusi: Buyurtmani ochish, tahrirlash yo'q", await d.locator("[data-testid=an-more-menu] [data-more=order]").count() == 1 and await d.locator("[data-testid=an-more-menu] [data-more=edit]").count() == 0)
+            await d.mouse.click(5, 5); await d.wait_for_timeout(200)
         await row.locator("[data-testid=an-row-more]").click(); await d.wait_for_timeout(300)
         m = d.locator("[data-testid=an-more-menu]")
         ok("menyu: Tahrirlash / Bog'lash / O'chirish", [await m.locator(f"[data-more={k}]").count() for k in ("edit", "bind", "del")] == [1, 1, 1])

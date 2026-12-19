@@ -9,6 +9,7 @@ import { lastCount } from "../../lib/kassa.js";
 import { fmt, money, todayStr, uid } from "../../lib/format.js";
 import { fetchCardTx, fetchKassaCalendar } from "../../storage.js";
 import { monthBalance } from "../card/CardView.jsx";
+import { RowActions } from "../pul/RowActions.jsx";
 import { THEME } from "../../theme.js";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
@@ -25,7 +26,7 @@ const prevDay = (d) => { const x = new Date(`${d}T12:00:00`); x.setDate(x.getDat
 const dayLabel = (d) => { const t = todayStr(); if (d === t) return "Bugun"; if (d === prevDay(t)) return "Kecha"; const [, m, dd] = d.split("-").map(Number); return `${dd}-${MONTHS[m - 1].toLowerCase()}`; };
 const pill = (bg, c) => ({ fontSize: 11.5, fontWeight: 600, padding: "3px 8px", borderRadius: 7, display: "inline-flex", alignItems: "center", gap: 4, background: bg, color: c, whiteSpace: "nowrap", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis" });
 
-export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, onKirim = null, onFx = null, onUsdCount = null, children,
+export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMonth, isAdmin, canCount, canTransfer, onCount, onTransfer, onExpense, onIncome, today: tday, wide = false, fixed = null, top = null, orders = [], onPayOrder = null, onKirim = null, onFx = null, onUsdCount = null, rowApi = null, children,
   onQuick = null, lastEntry = null, onUndoLast = null, onBindCash = null, onSverka = null }) {
   const [usdCnt, setUsdCnt] = useState(null); // 213: Naqd $ sanash — sanalgan $
   const [fx, setFx] = useState(null); // 213: dollarni almashtirish — { usd, uzs }
@@ -375,6 +376,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
                   <b style={{ color: m.delta > 0 ? THEME.greenText : THEME.rose, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{signed(m.delta)}</b>
                   <div style={{ fontSize: 11, color: THEME.muted, fontVariantNumeric: "tabular-nums" }}>{sgn(m.bal)}</div>
                 </span>
+                {rowApi && m.ref && <RowActions row={m.ref} api={rowApi} compact />}
               </div>
             ))}
           </div>

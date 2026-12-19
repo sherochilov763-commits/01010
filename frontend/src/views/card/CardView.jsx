@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, Check, ChevronDown, CreditCard, Download, List, LogOut, Link2, Package, RefreshCw, Search, Send, User, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
+import { RowActions } from "../pul/RowActions.jsx";
 import { THEME } from "../../theme.js";
 import { bulkMarkCardTx, cardAccountLogin, deleteCardRule, disconnectCardAccount, fetchCardAccount, fetchCardTx, markCardTx, saveCardRule, syncCardTx } from "../../storage.js";
 import { CardInbox, normMerchant } from "./CardInbox.jsx";
@@ -78,7 +79,7 @@ function StatusTag({ t }) {
   return t.dir === "in" ? tag("Buyurtmaga bog'lash", THEME.blueText, THEME.blueBg) : tag("Rasxodga yozish", THEME.amberText, THEME.amberBg);
 }
 
-export function CardView({ currentUser, settings, orders, transactions = [], categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onDeleteTxIds, onDeletePayment, onNewOrder, action = null, fixedCard = null, embedded = false, onData = null, onBindChat = null }) {
+export function CardView({ currentUser, settings, orders, transactions = [], categories, employees, onAddCategory, onAddSubcategory, onSaveTx, onAddPayment, onDeleteTxIds, onDeletePayment, onNewOrder, action = null, fixedCard = null, embedded = false, onData = null, onBindChat = null, rowApi = null }) {
   const isMobile = useIsMobile();
   const narrow = useIsMobile(1099); // 169: keng ekranda ikki ustun
   const [data, setData] = useState(null);
@@ -327,7 +328,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
               <div key={k}>
                 <div style={{ padding: "8px 14px", fontSize: 12, fontWeight: 700, color: THEME.muted, background: THEME.surface, borderBottom: `1px solid ${THEME.border}` }}>{dayTitle(k)}</div>
                 {list.map((t) => (
-                  <button key={t.id} type="button" onClick={() => { setSel(t); setMode(null); setSheet(true); }} data-testid="card-row"
+                  <div key={t.id} role="button" tabIndex={0} onClick={() => { setSel(t); setMode(null); setSheet(true); }} onKeyDown={(e) => { if (e.key === "Enter") { setSel(t); setMode(null); setSheet(true); } }} data-testid="card-row"
                     style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", border: 0, borderBottom: `1px solid ${THEME.border}`, background: "transparent", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: THEME.text, opacity: t.personal ? 0.65 : 1 }}>
                     <span style={{ width: 32, height: 32, borderRadius: 10, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: t.dir === "in" ? THEME.greenBg : THEME.roseBg, color: t.dir === "in" ? THEME.greenText : THEME.roseText }}>
                       {t.dir === "in" ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
@@ -341,7 +342,8 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
                     <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", fontFamily: THEME.fontNum, color: t.dir === "in" ? THEME.greenText : THEME.roseText }}>
                       {t.dir === "in" ? "+" : "−"}{sum(t.amount)}
                     </span>
-                  </button>
+                    {rowApi && <RowActions row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard, personal: (c) => mark(c, { personal: true }), seen: (c) => mark(c, { seen: true }) }} compact />}
+                  </div>
                 ))}
               </div>
             ))}
