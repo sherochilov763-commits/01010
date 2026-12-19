@@ -8,6 +8,8 @@ import { LINE_META } from "../../lib/lines.js";
 import { lastCount } from "../../lib/kassa.js";
 import { fmt, money, todayStr, uid } from "../../lib/format.js";
 import { fetchCardTx, fetchKassaCalendar } from "../../storage.js";
+import { openMarks, openTotals } from "../../lib/openMarks.js";
+import { DayMarks, DayClean, OpenSummary } from "../../components/OpenMarks.jsx";
 import { monthBalance } from "../card/CardView.jsx";
 import { RowActions } from "../pul/RowActions.jsx";
 import { THEME } from "../../theme.js";
@@ -62,6 +64,11 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
     return () => { ok = false; };
   }, [naqdFixed, wLine, month, moves.length, (transfers || []).length]); // eslint-disable-line react-hooks/exhaustive-deps
   const calDay = useMemo(() => new Map((cal?.days || []).map((d) => [d.date, d])), [cal]);
+  // 215: kalendar belgilari — ↙N bog'lanmagan «Boshqa kirim» (naqd)
+  const [onlyOpen, setOnlyOpen] = useState("");
+  useEffect(() => setOnlyOpen(""), [month, wLine, w]);
+  const marks = useMemo(() => (naqdFixed ? openMarks({ transfers, line: wLine, cards: false, dirs: ["in"], today: todayStr() }) : null), [naqdFixed, transfers, wLine]);
+  const mTot = useMemo(() => { if (!marks) return null; const m = new Map([...marks].filter(([d]) => d.startsWith(month))); return openTotals(m); }, [marks, month]);
   const [attSel, setAttSel] = useState("");
   useEffect(() => setAttSel(""), [wLine, w, month]);
   const att = useMemo(() => {
@@ -338,20 +345,24 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         {w === "karta" && wLine === CARD_LINE && cardCheck ? (cardCheck.diff === 0 ? " · CardXabar bilan mos" : ` · CardXabar farqi ${signed(cardCheck.diff)}`) : ""}
       </div></>}
 
+      {view === "cal" && mTot && <div data-testid="w-open-sum"><OpenSummary t={mTot} only={onlyOpen} setOnly={setOnlyOpen} show="in" /></div>}
       {view === "cal" && (
         <Card data-testid="w-calendar" style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
             {WD.map((d) => <div key={d} style={{ padding: "7px 0", textAlign: "center", fontSize: 11.5, color: THEME.muted, borderBottom: `1px solid ${THEME.border}` }}>{d}</div>)}
             {cells.map((d, i) => {
               const x = d && byDay.get(d), sel = d && d === selDay;
+              const om = d && marks?.get(d), dim = onlyOpen && d && !(om && om[onlyOpen]);
               return (
                 <button key={i} type="button" disabled={!d} onClick={() => d && setSelDay(sel ? "" : d)} data-day={d || undefined}
-                  style={{ minHeight: 64, padding: "6px 7px", textAlign: "left", verticalAlign: "top", fontFamily: "inherit", border: 0, borderRight: (i % 7) < 6 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, background: sel ? (THEME.blueBg) : "transparent", outline: sel ? `2px solid ${THEME.blue}` : 0, outlineOffset: -2, cursor: d ? "pointer" : "default", color: THEME.text, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                  style={{ position: "relative", opacity: dim ? 0.35 : 1, minHeight: 64, padding: "6px 7px", textAlign: "left", verticalAlign: "top", fontFamily: "inherit", border: 0, borderRight: (i % 7) < 6 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, background: sel ? (THEME.blueBg) : "transparent", outline: sel ? `2px solid ${THEME.blue}` : 0, outlineOffset: -2, cursor: d ? "pointer" : "default", color: THEME.text, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                   {d && <span style={{ fontSize: 12.5, fontWeight: d === today ? 800 : 600, color: d === today ? THEME.blue : THEME.text, display: "flex", alignItems: "center", gap: 5, width: "100%" }}>{Number(d.slice(8))}
                     {naqdFixed && calDay.get(d)?.mark && <span data-mark={calDay.get(d).mark} title={{ ok: "Sanaldi — mos", diff: "Sanashda farq", wait: "Sanalmagan" }[calDay.get(d).mark]} style={{ marginLeft: "auto", width: 9, height: 9, borderRadius: 5, flexShrink: 0, boxSizing: "border-box", background: calDay.get(d).mark === "ok" ? THEME.greenText : calDay.get(d).mark === "diff" ? THEME.rose : "transparent", border: calDay.get(d).mark === "wait" ? `1.5px dashed ${THEME.muted}` : 0 }} />}</span>}
                   {naqdFixed && d && (calDay.get(d)?.pins?.length || calDay.get(d)?.proms?.length) ? <span style={{ fontSize: 10.5, color: THEME.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{calDay.get(d)?.pins?.length ? `📌 ${fmt(calDay.get(d).pins.reduce((t, x) => t + (x.amount || 0), 0))}` : ""}{calDay.get(d)?.proms?.length ? ` 💰${calDay.get(d).proms.length}` : ""}</span> : null}
                   {x && x.in > 0 && <span style={{ fontSize: 11, color: THEME.greenText, fontVariantNumeric: "tabular-nums", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>+{fmt(x.in)}</span>}
                   {x && x.out > 0 && <span style={{ fontSize: 11, color: THEME.rose, fontVariantNumeric: "tabular-nums", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>−{fmt(x.out)}</span>}
+                  {marks && <DayMarks x={om} show="in" />}
+                  {marks && d && !om && x && d <= today && !calDay.get(d)?.mark && <span style={{ position: "absolute", top: 6, right: 6 }}><DayClean /></span>}
                 </button>
               );
             })}

@@ -368,7 +368,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => openBind("in", { id: `cash:${inc.id}` }, null, "split") : null}
         removed={isAdmin ? removedInc : []} incomeApi={isAdmin ? incomeApi : null} rowApi={rowApi} />}
-      {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
+      {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} openCards={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} rowApi={rowApi} />}
       {rowModals}
       {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} startMode={bind.mode} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}

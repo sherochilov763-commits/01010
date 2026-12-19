@@ -16,6 +16,8 @@ import { KORXONA } from "./QuickExpense.jsx";
 import { LineTag } from "../../components/LineSwitcher.jsx";
 import { RowActions } from "./RowActions.jsx";
 import { THEME } from "../../theme.js";
+import { openMarks, openTotals, isOpenCard } from "../../lib/openMarks.js";
+import { DayMarks, DayClean, OpenSummary } from "../../components/OpenMarks.jsx";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
 const WD = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
@@ -57,7 +59,7 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   return out;
 }
 
-export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, onSplitCash = null, removed = [], incomeApi = null, rowApi = null }) {
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, onSplitCash = null, removed = [], incomeApi = null, rowApi = null, openCards = null }) {
   const [bindMenu, setBindMenu] = useState(null);
   const [more, setMore] = useState(null); // 198: «Boshqa kirim» ⋯ menyusi
   // Menyular ro'yxat kartasi (overflow: hidden) ichida qirqilmasin — ekranga nisbatan (fixed), pastda joy bo'lmasa tepaga ochiladi
@@ -106,6 +108,13 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   // Kalendar: kun → { sum, cats }
   const byDay = useMemo(() => { const m = new Map(); for (const r of base) { if (!m.has(r.date)) m.set(r.date, { sum: 0, cats: {} }); const x = m.get(r.date); x.sum += r.amount; const c = r.cat || UNCAT; x.cats[c] = (x.cats[c] || 0) + r.amount; } return m; }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
   const maxDay = Math.max(1, ...[...byDay.values()].map((x) => x.sum));
+  // 215: kalendar belgilari — kirimda ↙N bog'lanmagan (naqd «Boshqa kirim» + karta), rasxodda ↗N rasxodga yozilmagan karta chiqimi
+  const [onlyOpen, setOnlyOpen] = useState("");
+  const oDir = isIn ? "in" : "out";
+  const oCards = openCards || cardItems || [];
+  const aMarks = useMemo(() => openMarks({ transfers, cardItems: oCards, cardsCfg: cardsCfg || {}, dirs: [oDir], cash: isIn }), [transfers, oCards, cardsCfg, oDir, isIn]);
+  const aTot = useMemo(() => openTotals(new Map([...aMarks].filter(([d]) => d.startsWith(month)))), [aMarks, month]);
+  const dayOpenOut = !isIn && day ? oCards.filter((t) => t.dir === "out" && isOpenCard(t) && !(t.card && cardsCfg?.[t.card]?.hidden) && localDateStr(new Date(t.at)) === day) : [];
   const [y, mo] = month.split("-").map(Number);
   const lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7, days = new Date(y, mo, 0).getDate();
   const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
@@ -228,20 +237,23 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
           </span>
         </div>
 
+        {view === "cal" && <div data-testid="an-open-sum"><OpenSummary t={aTot} only={onlyOpen} setOnly={setOnlyOpen} show={oDir} /></div>}
         {view === "cal" && (
           <Card data-testid="an-calendar" style={{ padding: 0, overflow: "hidden" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
               {WD.map((d) => <div key={d} style={{ padding: "7px 0", textAlign: "center", fontSize: 11.5, color: THEME.muted, borderBottom: `1px solid ${THEME.border}` }}>{d}</div>)}
               {cells.map((d, i) => {
                 const x = d && byDay.get(d), on = d && d === day;
+                const om = d && aMarks.get(d), dim = onlyOpen && d && !(om && om[onlyOpen]);
                 const top = x ? Object.entries(x.cats).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
                 const a = x ? 0.08 + 0.42 * (x.sum / maxDay) : 0;
                 return (
                   <button key={i} type="button" disabled={!d} onClick={() => d && setDay(on ? "" : d)} data-day={d || undefined} data-sum={x ? x.sum : undefined}
-                    style={{ minHeight: isMobile ? 56 : 74, padding: "6px 7px", textAlign: "left", fontFamily: "inherit", border: 0, borderRight: (i % 7) < 6 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, background: x ? `rgba(${heat},${a})` : "transparent", outline: on ? `2px solid ${THEME.blue}` : 0, outlineOffset: -2, cursor: d ? "pointer" : "default", color: THEME.text, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+                    style={{ position: "relative", opacity: dim ? 0.35 : 1, minHeight: isMobile ? 56 : 74, padding: "6px 7px", textAlign: "left", fontFamily: "inherit", border: 0, borderRight: (i % 7) < 6 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, background: x ? `rgba(${heat},${a})` : "transparent", outline: on ? `2px solid ${THEME.blue}` : 0, outlineOffset: -2, cursor: d ? "pointer" : "default", color: THEME.text, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
                     {d && <span style={{ fontSize: 12, fontWeight: d === todayStr() ? 800 : 600, color: d === todayStr() ? THEME.blue : THEME.text }}>{Number(d.slice(8))}</span>}
                     {x && <span style={{ fontSize: 11.5, fontWeight: 700, color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{short(x.sum)}</span>}
                     {!isMobile && top.map(([c]) => <span key={c} style={{ fontSize: 10.5, color: THEME.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c}</span>)}
+                    {d && (om ? <DayMarks x={om} show={oDir} /> : x && d <= todayStr() ? <span style={{ position: "absolute", top: 6, right: 6 }}><DayClean /></span> : null)}
                   </button>
                 );
               })}
@@ -249,6 +261,16 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
           </Card>
         )}
 
+        {dayOpenOut.length > 0 && <Card data-testid="an-day-open" style={{ padding: 0, overflow: "hidden", border: `1px solid ${THEME.rose}` }}>
+          <div style={{ padding: "8px 14px", fontSize: 11.5, fontWeight: 800, letterSpacing: ".04em", color: THEME.rose, borderBottom: `1px solid ${THEME.border}` }}>RASXODGA YOZILMAGAN · {dayOpenOut.length} ta</div>
+          {dayOpenOut.map((t) => (
+            <div key={t.id} data-open-row={t.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}` }}>
+              <span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.merchant || t.kind || "Karta chiqimi"}</div><div style={{ fontSize: 11.5, color: THEME.muted }}>{cardsCfg?.[t.card]?.name || `Karta ••${t.card || ""}`}</div></span>
+              <b style={{ color: THEME.rose, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>−{fmt(Number(t.amount) || 0)}</b>
+              {rowApi && <RowActions row={{ kind: "card", card: t, src: t }} api={rowApi} compact />}
+            </div>
+          ))}
+        </Card>}
         <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 }}>
             <b>{shown.length} ta{remOn ? " o'chirilgan" : ""}</b><span style={{ color: THEME.muted }}>·</span><b data-testid="an-total" style={{ color: remOn ? THEME.muted : amtColor, textDecoration: remOn ? "line-through" : "none", fontVariantNumeric: "tabular-nums" }}>{sign}{fmt(total)}</b>

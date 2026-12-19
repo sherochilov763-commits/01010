@@ -14,6 +14,8 @@ import { fmt, localDateStr, money, uid } from "../../lib/format.js";
 import { orderDebt } from "../../lib/finance.js";
 import { exportRows } from "../../lib/excel.js";
 import { TransactionForm } from "../expenses/TransactionForm.jsx";
+import { openMarks, openTotals } from "../../lib/openMarks.js";
+import { DayMarks, DayClean, OpenSummary } from "../../components/OpenMarks.jsx";
 
 const MONTHS = ["yan", "fev", "mar", "apr", "may", "iyun", "iyul", "avg", "sen", "okt", "noy", "dek"];
 const pad = (n) => String(n).padStart(2, "0");
@@ -164,6 +166,9 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
   const totOut = inPeriod.filter((t) => t.dir === "out").reduce((s, t) => s + t.amount, 0);
   const latest = items.find((t) => (card === "all" || t.card === card) && t.balance != null);
   const openCount = inPeriod.filter(isOpen).length;
+  // 215: kalendar belgilari — ↙N bog'lanmagan kirim, ↗N rasxodga yozilmagan chiqim
+  const [onlyOpen, setOnlyOpen] = useState("");
+  const cMarks = useMemo(() => (view === "cal" ? openMarks({ cardItems: inPeriod, cash: false }) : null), [inPeriod, view]);
   const queue = useMemo(() => items.filter((t) => isOpen(t) && !t.seen && (card === "all" || t.card === card)), [items, card]);
   // «Belgilash kerak» blokini ✕ bilan yopish: shu qurilmada eslab qolinadi, keyin yangi pul tushsa yana chiqadi
   const [qHiddenAt, setQHiddenAt] = useState(() => { try { return localStorage.getItem("uvix:cardQueueHidden") || ""; } catch { return ""; } });
@@ -304,7 +309,8 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
             </span>
           </div>
           {view === "cal" && monthBal && <MonthBalance b={monthBal} isMobile={isMobile} />}
-          {view === "cal" && <CalendarGrid ym={calYm} items={inPeriod} selDay={selDay} onPick={setSelDay} isMobile={isMobile} />}
+          {view === "cal" && cMarks && <div data-testid="card-open-sum"><OpenSummary t={openTotals(cMarks)} only={onlyOpen} setOnly={setOnlyOpen} /></div>}
+          {view === "cal" && <CalendarGrid ym={calYm} items={inPeriod} selDay={selDay} onPick={setSelDay} isMobile={isMobile} marks={cMarks} only={onlyOpen} />}
           {view !== "cal" && <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0,1fr))" : "repeat(3, minmax(0,1fr))", gap: 10 }}>
             <Metric label="Kirim" value={`+${sum(totIn)}`} color={THEME.greenText} />
             <Metric label="Chiqim" value={`−${sum(totOut)}`} color={THEME.roseText} />
@@ -603,7 +609,7 @@ function MonthBalance({ b, isMobile }) {
 }
 const WD = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
 const short = (n) => { const a = Math.abs(n); return a >= 1e6 ? `${String(Math.round(a / 1e5) / 10).replace(".", ",")} mln` : a >= 1e3 ? `${Math.round(a / 1e3)} ming` : sum(a); };
-function CalendarGrid({ ym, items, selDay, onPick, isMobile }) {
+function CalendarGrid({ ym, items, selDay, onPick, isMobile, marks = null, only = "" }) {
   const [y, m] = ym;
   const days = new Date(y, m + 1, 0).getDate(), lead = (new Date(y, m, 1).getDay() + 6) % 7;
   const today = localDateStr(new Date());
@@ -622,12 +628,13 @@ function CalendarGrid({ ym, items, selDay, onPick, isMobile }) {
         {cells.map((k, i) => {
           const d = k && byDay.get(k);
           const sel = k === selDay;
+          const om = k && marks?.get(k), dim = only && k && !(om && om[only]);
           return (
             <button key={k || `e${i}`} type="button" disabled={!k} onClick={() => k && onPick(k)} data-day={k || undefined}
-              style={{ position: "relative", minHeight: isMobile ? 58 : 78, border: 0, borderRight: (i + 1) % 7 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, padding: isMobile ? "4px 3px" : "6px 7px",
+              style={{ opacity: dim ? 0.35 : 1, position: "relative", minHeight: isMobile ? 58 : 78, border: 0, borderRight: (i + 1) % 7 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, padding: isMobile ? "4px 3px" : "6px 7px",
                 background: sel ? THEME.blueBg : "transparent", outline: sel ? `2px solid ${THEME.blue}` : "none", outlineOffset: -2, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, cursor: k ? "pointer" : "default", fontFamily: "inherit", color: THEME.text, minWidth: 0, textAlign: "left", opacity: k ? 1 : 0.3 }}>
               {k && <span style={{ fontSize: 12, fontWeight: 600, padding: k === today ? "0 6px" : 0, borderRadius: 7, background: k === today ? THEME.blue : "transparent", color: k === today ? "#fff" : THEME.text }}>{Number(k.slice(8))}</span>}
-              {d?.open > 0 && <span data-open={d.open} style={{ position: "absolute", top: isMobile ? 3 : 6, right: isMobile ? 3 : 6, minWidth: 17, height: 17, borderRadius: 9, background: THEME.amber, color: "#2a1d00", fontSize: 10.5, fontWeight: 700, display: "grid", placeItems: "center", padding: "0 4px" }}>{d.open}</span>}
+              {k && marks && (om ? <span style={{ position: "absolute", top: isMobile ? 3 : 6, right: isMobile ? 3 : 6 }}><DayMarks x={om} /></span> : d && k <= today ? <span style={{ position: "absolute", top: isMobile ? 3 : 6, right: isMobile ? 3 : 6 }}><DayClean /></span> : null)}
               {d?.i > 0 && <span style={{ fontSize: isMobile ? 10 : 11.5, fontWeight: 600, color: THEME.greenText, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>+{isMobile ? short(d.i) : sum(d.i)}</span>}
               {d?.o > 0 && <span style={{ fontSize: isMobile ? 10 : 11.5, fontWeight: 600, color: THEME.roseText, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>−{isMobile ? short(d.o) : sum(d.o)}</span>}
             </button>
