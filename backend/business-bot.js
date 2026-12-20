@@ -495,6 +495,14 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (changed) save();
   }
 
+  // Eski holat: ulanish saqlangan, lekin egasi hali qulflanmagan — bugungi ulanish egasi bilan qulflaymiz
+  function migrateOwner() {
+    if (lockedOwner() || !st.conn?.ownerId) return;
+    saveCfg({ ownerId: String(st.conn.ownerId) });
+    log(`egasi qulflandi (saqlangan ulanish): user id ${st.conn.ownerId}`);
+  }
+  migrateOwner();
+
   // ---------- Telegram yangilanishlari ----------
   const nameOf = (u) => [u?.first_name, u?.last_name].filter(Boolean).join(" ") || (u?.username ? "@" + u.username : "Mijoz");
   const mediaOf = (m) => {
@@ -506,6 +514,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   };
   async function handleUpdate(u) {
     st = load();
+    migrateOwner();
     if (u.business_connection) {
       const bc = u.business_connection;
       const uid = String(bc.user?.id || "");

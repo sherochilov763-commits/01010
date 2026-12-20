@@ -453,3 +453,10 @@ test("Business ulanishi kelmagan bo'lsa ham egasining /start'iga javob bor (ulan
   assert.equal(s3.bot.owner(), "");
   assert.equal(s3.calls.length, 0);
 });
+
+test("ulanish saqlangan, egasi hali yo'q bo'lsa — o'sha ulanish egasi bilan qulflanadi va ishlaydi", async () => {
+  const s = setup({ owner: "", db: { "uvix:bizBot": { conn: { id: CONN, ownerId: String(OWNER), ownerChat: String(OWNER), canReply: true, enabled: true } } } });
+  assert.equal(s.bot.owner(), String(OWNER));
+  await s.fromClient("Assalomu alaykum");
+  assert.equal(s.toClient().length, 1);
+});
