@@ -329,7 +329,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     c.lastAuto = "";
     if (!canAuto(c)) return false;
     c.autoCount++;
-    const out = intro || !c.introduced ? withIntro(text, c) : text;
+    const signed = [SIGN, SIGN_RU].some((x) => String(text).endsWith(x)); // imzo bor — «men yordamchiman» shart emas
+    const out = !signed && (intro || !c.introduced) ? withIntro(text, c) : text;
     c.introduced = true; c.lastAuto = out;
     await say(c, out, rows);
     return out;
@@ -411,7 +412,10 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     c._n = false; c._welcomed = false;
     await route(c, msg);
     const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
-    if (c._n && canTalk && (c.mode === "bot" || c._welcomed) && !isWork() && !hours.externalAway?.() && (!c.awaySentAt || ms() - c.awaySentAt > AWAY_REPEAT_MS)) {
+    // Eski mijozga ham (bot boshqa paytda jim turadi): ish vaqtidan tashqari yozsa — «ertalab javob beramiz».
+    // Siz shu chatda 10 daqiqa ichida yozgan bo'lsangiz — yubormaydi.
+    const isNew = c.mode === "bot" || c._welcomed;
+    if ((isNew ? c._n : true) && canTalk && !isWork() && !hours.externalAway?.() && ms() - (c.lastOwnerAt || 0) > OWNER_RECENT_MS && (!c.awaySentAt || ms() - c.awaySentAt > AWAY_REPEAT_MS)) {
       if (await initiate(c, L(c).away(workFrom()))) { c.awaySentAt = ms(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
     }
     // Guruh ulangan bo'lsa: mijozning har xabari (bot o'zi javob bergan bo'lsa ham) uning mavzusida ko'rinadi

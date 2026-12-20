@@ -363,7 +363,7 @@ test("mijoz 30 daqiqa javob kutsa — sizga bir marta eslatma; javob bersangiz e
   assert.equal(s2.toClient().length, 0, "siz javob bergansiz — uzr yo'q");
 });
 
-test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; Chatlar avtojavobi yoqilgan bo'lsa yo'q; eski mijozga yo'q", async () => {
+test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; Chatlar avtojavobi yoqilgan bo'lsa yo'q; eski mijozga ham bir marta", async () => {
   const hours = { isWork: () => false, from: () => "09:00", externalAway: () => false };
   const NIGHT = new Date(T0.getTime() + 11 * 3600 * 1000); // 21:00 — botning ish vaqti 10:00–19:00
   const s = setup({ hours }); s.clock.t = NIGHT; await s.connect(); s.clear();
@@ -383,7 +383,15 @@ test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; 
   const s3 = setup({ hours, db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * DAY } });
   s3.clock.t = NIGHT; await s3.connect(); s3.clear();
   await s3.fromClient("Narxi qancha?");
-  assert.equal(s3.toClient().length, 0);
+  assert.equal(s3.toClient().length, 1);
+  assert.equal(s3.toClient()[0].body.text, "Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab soat 10:00 dan keyin beramiz.\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
+  s3.clear();
+  await s3.fromClient("Yana bir savol");
+  assert.equal(s3.toClient().length, 0, "bir kechada bir marta");
+  s3.clock.t = new Date(NIGHT.getTime() + 13 * 3600 * 1000); // ertasi kun, ish vaqti
+  s3.clear();
+  await s3.fromClient("Narxi qancha?");
+  assert.equal(s3.toClient().length, 0, "ish vaqtida eski mijozga bot jim");
 });
 
 test("bot o'zi boshlagan xabar bitta mijozga kuniga bitta: salomdan keyin uzr ketmaydi, savollarga javob beriladi", async () => {
