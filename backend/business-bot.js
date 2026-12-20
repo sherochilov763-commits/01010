@@ -234,27 +234,45 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const q = read(KEY_QS, null) || { items: [] };
     const from = ms() - QS_DAYS * 24 * 3600 * 1000;
     q.items = (q.items || []).filter((x) => x.at >= from);
-    q.items.push({ at: ms(), ch: c.ch, tag: c.tag || "", text: t.slice(0, 300), key });
+    q.items.push({ at: ms(), ch: c.ch, id: String(c.id), tag: c.tag || "", text: t.slice(0, 300), key });
     if (q.items.length > QS_MAX) q.items = q.items.slice(-QS_MAX);
     write(KEY_QS, q);
   }
+  // Manbalar: bot yig'gan savollar + CRM «Chatlar»da saqlangan mijoz xabarlari (shaxsiy chatlar, faqat kiruvchi).
+  // Bir xabar ikkala joyda bo'lsa (bir mijoz, bir xil savol, 10 daqiqa ichida) — bir marta sanaladi.
   function questionStats(days = 30, top = 15) {
     const from = ms() - days * 24 * 3600 * 1000;
-    const items = ((read(KEY_QS, null) || {}).items || []).filter((x) => x.at >= from);
+    const botItems = ((read(KEY_QS, null) || {}).items || []).filter((x) => x.at >= from).map((x) => ({ ...x, src: "bot" }));
+    let crmItems = [];
+    try {
+      crmItems = (crm.clientMessages?.(from) || []).map((m) => {
+        const t = String(m.text || "").trim();
+        if (!t || greetOnly(norm(t)) || /^\d{1,3}$/.test(t)) return null;
+        const key = qKey(t); if (!key) return null;
+        const id = String(m.chatId).replace(/^on:/, "");
+        return { at: m.at, ch: "tg", id, tag: `crm:${m.chatId}`, text: t.slice(0, 300), key, src: "crm" };
+      }).filter(Boolean);
+    } catch (e) { log("CRM chatlari o'qilmadi:", e.message); }
+    const seen = new Set();
+    const items = [];
+    for (const x of [...botItems, ...crmItems]) {
+      const d = `${x.id || x.tag}|${x.key}|${Math.floor(x.at / 600000)}`;
+      if (seen.has(d)) continue; seen.add(d); items.push(x);
+    }
     const groups = new Map();
     for (const x of items) {
       const g = groups.get(x.key) || { count: 0, clients: new Set(), example: "", lastAt: 0 };
-      g.count++; g.clients.add(x.tag); if (x.at >= g.lastAt) { g.lastAt = x.at; g.example = x.text; }
+      g.count++; g.clients.add(x.id || x.tag); if (x.at >= g.lastAt) { g.lastAt = x.at; g.example = x.text; }
       groups.set(x.key, g);
     }
     const list = [...groups.values()].map((g) => ({ question: g.example, count: g.count, clients: g.clients.size, lastAt: new Date(g.lastAt).toISOString() }))
       .sort((a, b) => b.clients - a.clients || b.count - a.count).slice(0, top);
     const topics = TOPICS.map(([label, k]) => ({ topic: label, count: items.filter((x) => RX[k].test(norm(x.text))).length })).filter((x) => x.count).sort((a, b) => b.count - a.count);
-    return { days, total: items.length, clients: new Set(items.map((x) => x.tag)).size, topics, top: list };
+    return { days, total: items.length, fromBot: items.filter((x) => x.src === "bot").length, fromCrm: items.filter((x) => x.src === "crm").length, clients: new Set(items.map((x) => x.id || x.tag)).size, topics, top: list };
   }
   function questionStatsText(s) {
     if (!s.total) return `So'nggi ${s.days} kunda mijozlardan savol yozilmadi. Bot yig'ib boryapti.`;
-    const lines = [`<b>Eng ko'p so'ralgan savollar</b> (so'nggi ${s.days} kun: ${s.total} ta xabar, ${s.clients} mijoz)`];
+    const lines = [`<b>Eng ko'p so'ralgan savollar</b> (so'nggi ${s.days} kun: ${s.total} ta xabar, ${s.clients} mijoz; CRM chatlaridan ${s.fromCrm}, botdan ${s.fromBot})`];
     if (s.topics.length) lines.push("", "Mavzular: " + s.topics.map((t) => `${esc(t.topic)} ${t.count}`).join(", "));
     lines.push("");
     s.top.forEach((q, i) => lines.push(`${i + 1}. «${esc(q.question).slice(0, 120)}» — ${q.clients} mijoz${q.count > q.clients ? `, ${q.count} marta` : ""}`));
@@ -711,8 +729,9 @@ function verifyMetaSignature(raw, header, secret) {
 
 // ---------- CRM'dan: oldin yozganmi, ochiq buyurtmasi bormi ----------
 function createCrmLookup(read, db = null) {
-  let lastQ = null;
+  let lastQ = null, inQ = null;
   try { if (db) lastQ = db.prepare("SELECT MAX(date) AS d FROM chat_messages WHERE chat_id = ? AND date < ?"); } catch { lastQ = null; }
+  try { if (db) inQ = db.prepare("SELECT chat_id, date, data FROM chat_messages WHERE out = 0 AND auto IS NULL AND date >= ? ORDER BY date DESC LIMIT 20000"); } catch { inQ = null; }
   const uname = (s) => String(s || "").replace(/^@/, "").toLowerCase();
   const leadsOf = (id, username) => {
     const ls = read("uvix:leads", []); if (!Array.isArray(ls)) return [];
@@ -724,6 +743,18 @@ function createCrmLookup(read, db = null) {
     lastContactAt(id, beforeMs) {
       if (!lastQ) return 0;
       try { const r = lastQ.get(String(id), new Date(beforeMs).toISOString()); const t = Date.parse(r?.d || ""); return Number.isFinite(t) ? t : 0; } catch { return 0; }
+    },
+    // CRM «Chatlar»: shaxsiy chatlardagi mijozdan kelgan matnli xabarlar (guruh/kanal, sizning va avtojavob xabarlari — yo'q)
+    clientMessages(fromMs) {
+      if (!inQ) return [];
+      const out = [];
+      for (const r of inQ.all(new Date(fromMs).toISOString())) {
+        if (!/^(on:)?\d{1,20}$/.test(String(r.chat_id))) continue;
+        let m = null; try { m = JSON.parse(r.data); } catch { /* buzuq */ }
+        const t = Date.parse(r.date);
+        if (m?.text && Number.isFinite(t)) out.push({ chatId: String(r.chat_id), at: t, text: String(m.text) });
+      }
+      return out;
     },
     isKnown(id, username) {
       const contacts = read("uvix:telegramContacts", {}) || {};
@@ -786,6 +817,12 @@ function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdm
       try { const me = await tg("getMe", {}); botName = me.username || ""; say(`ishga tushdi: @${botName}`); }
       catch (e) { say(`kalit ishlamadi (getMe): ${e.code || ""} ${e.message}`); }
       try { const wh = await tg("getWebhookInfo", {}); say(`webhook: ${wh?.url ? "bor (o'chiriladi)" : "yo'q"}, kutayotgan yangilanishlar: ${wh?.pending_update_count ?? "?"}`); if (wh?.url) await tg("deleteWebhook", {}); } catch { /* ixtiyoriy */ }
+      // Ishga tushganda bir marta: so'nggi 30 kunlik savollar xulosasi (telefon, email, @username yashiriladi)
+      try {
+        const mask = (t) => String(t).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]").replace(/@\w{3,}/g, "@…").replace(/\+?\d[\d\s()-]{6,}\d/g, "[raqam]");
+        const q = bot.questionStats(30, 20);
+        say("savollar xulosasi:", JSON.stringify({ days: q.days, total: q.total, fromCrm: q.fromCrm, fromBot: q.fromBot, clients: q.clients, topics: q.topics, top: q.top.map((x) => ({ q: mask(x.question).slice(0, 120), clients: x.clients, count: x.count })) }));
+      } catch (e) { say("savollar xulosasi tuzilmadi:", e.message); }
       say(`egasi: ${bot.owner() || "hali yo'q"}; Business ulanishi: ${bot.state().conn?.id ? (bot.state().conn.enabled ? "bor" : "o'chirilgan") : "kelmagan"}`);
     }
     while (!stopped) {

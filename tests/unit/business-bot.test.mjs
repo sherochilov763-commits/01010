@@ -478,3 +478,26 @@ test("savollar yig'iladi: eng ko'p so'ralgani birinchi, /savollar bilan ko'rsati
   await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "/savollar" } });
   assert.match(s.toOwner()[0].body.text, /Eng ko'p so'ralgan savollar[\s\S]*1\. «banner narxi qancha!!» — 3 mijoz/);
 });
+
+test("savollar statistikasiga CRM Chatlar'dagi o'tgan mijoz xabarlari ham qo'shiladi (takror sanalmaydi)", async () => {
+  const D = breq("better-sqlite3");
+  const db = new D(":memory:");
+  db.exec("CREATE TABLE chat_messages (chat_id TEXT, id TEXT, date TEXT, out INTEGER, auto TEXT, channel TEXT, data TEXT)");
+  const ins = db.prepare("INSERT INTO chat_messages VALUES (?,?,?,?,?,?,?)");
+  const at = (h) => new Date(T0.getTime() - h * 3600 * 1000).toISOString();
+  ins.run("900", "a", at(48), 0, null, "telegram", JSON.stringify({ text: "Banner narxi qancha?" }));
+  ins.run("901", "b", at(30), 0, null, "telegram", JSON.stringify({ text: "Qancha banner narxi" }));
+  ins.run("on:902", "c", at(20), 0, null, "telegram", JSON.stringify({ text: "Ish vaqtingiz qanday?" }));
+  ins.run("900", "d", at(47), 1, null, "telegram", JSON.stringify({ text: "Narxi 50 ming" }));
+  ins.run("-100", "e", at(10), 0, null, "telegram", JSON.stringify({ text: "guruh xabari narxi" }));
+  ins.run("903", "f", at(24 * 40), 0, null, "telegram", JSON.stringify({ text: "eski savol narxi" }));
+  ins.run(String(CLIENT), "g", T0.toISOString(), 0, null, "telegram", JSON.stringify({ text: "Banner narxi qancha?" }));
+  const s = setup(); await s.connect();
+  const crm = BB.createCrmLookup(() => ({}), db);
+  const bot = BB.createBusinessBot({ read: (k, d) => (k in s.db ? s.db[k] : d), write: (k, v) => { s.db[k] = v; }, tg: async () => ({ message_id: 1 }), crm, now: () => T0 });
+  await bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id: CLIENT, type: "private" }, from: { id: CLIENT, first_name: "Aziz" }, text: "Banner narxi qancha?" } });
+  const st = bot.questionStats(30);
+  assert.equal(st.fromCrm, 3, "sizning javobingiz, guruh va 30 kundan eskisi kirmaydi; botdagi bilan bir xili bir marta");
+  assert.equal(st.fromBot, 1);
+  assert.equal(st.top[0].clients, 3);
+});
