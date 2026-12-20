@@ -34,6 +34,8 @@ const STYLES = [
 // Bot «Ha, qilib beramiz» deyishi mumkin bo'lgan ishlar (so'z boshlari). Qolganiga — «aniqlab aytaman».
 const DEFAULT_PRODUCTS = ["akril", "harf", "yozuv", "peshtoq", "vivyeska", "viveska", "lazer", "shisha", "uv", "pechat", "stiker", "nakleyka", "tablichka", "laytboks", "lightbox", "orgsteklo", "pvx", "forex", "logotip", "oyna", "вывеск", "букв", "акрил", "стекл", "лазер", "наклейк", "табличк"];
 
+// Mijozga botning birinchi xabari shu bilan boshlanadi (bot ekanini bilsin). Siz yozgan xabarlarga hech narsa qo'shilmaydi.
+const INTRO = "Assalomu alaykum! Men UVIX'ning sun'iy intellekt yordamchisiman.";
 const T = {
   greet: "Va alaykum assalom! UVIX Print'ga xush kelibsiz. Sizni nima qiziqtiryapti?",
   hello: "Assalomu alaykum! UVIX Print'ga xush kelibsiz. Sizni nima qiziqtiryapti?",
@@ -43,7 +45,7 @@ const T = {
   priceAsk: "Qaysi ish narxini bilmoqchisiz? O'lchamini yozib, rasm yuborsangiz, hozir aniqlab aytamiz.",
   gotPhoto: "Rasmni oldim, ko'rib chiqib hozir javob beraman.",
   got: "Xabaringizni oldim, hozir javob beraman.",
-  welcomeBack: "Assalomu alaykum, yaxshimisiz? Xabaringizni oldim, hozir javob beraman.",
+  welcomeBack: "Yaxshimisiz? Xabaringizni oldim, hozir javob beraman.",
   addrLater: "Manzilni hozir aniqlab aytaman.",
   hoursLater: "Ish vaqtini hozir aniqlab aytaman.",
   fileLine: "Fayl yoki rasmni shu chatga tashlab yuborsangiz bo'ladi.",
@@ -163,7 +165,17 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (c.autoDay !== d) { c.autoDay = d; c.autoCount = 0; }
     return c.autoCount < AUTO_DAILY_MAX;
   }
-  async function auto(c, text, rows) { if (!canAuto(c)) return false; c.autoCount++; await say(c, text, rows); return true; }
+  // Avtojavob. Mijozga botning birinchi xabari (va 2 haftadan keyingi iliq salom) INTRO bilan boshlanadi.
+  const withIntro = (text) => `${INTRO} ${String(text).replace(/^(Va alaykum assalom|Assalomu alaykum)[!,.]?\s*/i, "")}`;
+  async function auto(c, text, rows, { intro = false } = {}) {
+    c.lastAuto = "";
+    if (!canAuto(c)) return false;
+    c.autoCount++;
+    const out = intro || !c.introduced ? withIntro(text) : text;
+    c.introduced = true; c.lastAuto = out;
+    await say(c, out, rows);
+    return out;
+  }
   const menuRows = () => [
     [{ text: "Narx bilish", data: "bc:m:price" }, { text: "Qilgan ishlarimiz", data: "bc:m:works" }],
     [{ text: "Dizayn g'oyalari", data: "bc:m:design" }, { text: "Manzil", data: "bc:m:addr" }],
@@ -185,8 +197,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       const away = !prevAt || ms() - prevAt >= cfg().returnDays * 24 * 3600 * 1000;
       if (c.mode === "silent" && away && !openOrder(c) && (c.ch === "ig" ? !!ig : !!st.conn?.canReply)) {
         log("eski mijoz uzoq vaqtdan keyin yozdi — iliq salom");
-        await auto(c, T.welcomeBack);
-        await notify(c, { text, media, tags: ["Eski mijoz qaytdi"], sentToClient: T.welcomeBack });
+        const sent = await auto(c, T.welcomeBack, undefined, { intro: true });
+        await notify(c, { text, media, tags: ["Eski mijoz qaytdi"], sentToClient: sent || "" });
         return save();
       }
       if (ms() - (c.lastNotifAt || 0) > QUIET_NOTIFY_MS) await notify(c, { text, media, tags: silentTags(c) });
@@ -199,7 +211,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
         c.stage = null;
         const said = T.picked(v.n);
         await auto(c, said);
-        await notify(c, { text: `${v.n}-variantni tanladi · ${v.src}${v.page ? "\n" + v.page : ""}`, tags: ["Dizayn tanladi", v.src.startsWith("Pinterest") ? "G'oya" : "Sotib olish kerak"], sentToClient: said });
+        await notify(c, { text: `${v.n}-variantni tanladi · ${v.src}${v.page ? "\n" + v.page : ""}`, tags: ["Dizayn tanladi", v.src.startsWith("Pinterest") ? "G'oya" : "Sotib olish kerak"], sentToClient: c.lastAuto || said });
         return save();
       }
     }
@@ -210,18 +222,18 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     // 3) faqat salom
     if (!media && t && greetOnly(t)) { if (first) await auto(c, T.greet, menuRows()); return save(); }
     // 4) narx — hech qachon o'zi aytmaydi
-    if (RX.price.test(t)) { c.price = true; const s = pre(T.price); await auto(c, s); await notify(c, { text, media, tags: ["Narx so'radi"], sentToClient: s }); return save(); }
+    if (RX.price.test(t)) { c.price = true; const s = pre(T.price); await auto(c, s); await notify(c, { text, media, tags: ["Narx so'radi"], sentToClient: c.lastAuto || s }); return save(); }
     // 5) manzil / ish vaqti
     if (!media && (RX.addr.test(t) || RX.hours.test(t))) { await infoAnswer(c, RX.addr.test(t) ? "addr" : "hours", text, pre); return save(); }
     // 6) «qila olasizmi?» — ha (ma'lum ish) yoki «aniqlab aytaman»; «qila olmaymiz» yo'q
-    if (RX.can.test(t)) { const s = pre(knownProduct(t) ? T.can : T.unknown); await auto(c, s); await notify(c, { text, media, tags: knownProduct(t) ? [] : ["Aniqlash kerak"], sentToClient: s }); return save(); }
+    if (RX.can.test(t)) { const s = pre(knownProduct(t) ? T.can : T.unknown); await auto(c, s); await notify(c, { text, media, tags: knownProduct(t) ? [] : ["Aniqlash kerak"], sentToClient: c.lastAuto || s }); return save(); }
     // 7) dizayn / qilgan ishlar so'zlari
     if (!media && RX.design.test(t)) { await designStart(c, hi); return save(); }
     if (!media && RX.works.test(t)) { await worksMenu(c, hi); return save(); }
     // 8) boshqa hammasi: qisqa javob + sizga
     const s = pre(media && media.kind === "photo" ? T.gotPhoto : T.got);
     await auto(c, s, first ? menuRows() : undefined);
-    await notify(c, { text, media, sentToClient: s });
+    await notify(c, { text, media, sentToClient: c.lastAuto || s });
     return save();
   }
 
@@ -230,14 +242,14 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (v) { await auto(c, pre(which === "addr" ? `Manzil: ${v}\n${T.fileLine}` : `Ish vaqti: ${v}`)); return; }
     const s = pre(which === "addr" ? T.addrLater : T.hoursLater);
     await auto(c, s);
-    await notify(c, { text: text || (which === "addr" ? "Manzilni so'radi" : "Ish vaqtini so'radi"), tags: ["Aniqlash kerak"], sentToClient: s });
+    await notify(c, { text: text || (which === "addr" ? "Manzilni so'radi" : "Ish vaqtini so'radi"), tags: ["Aniqlash kerak"], sentToClient: c.lastAuto || s });
   }
 
   // ---------- qilgan ishlar ----------
   const catsWithItems = () => { const cats = cfg().cats; return cats.map((name, i) => ({ name, i, n: st.portfolio.items.filter((x) => x.cat === name).length })).filter((x) => x.n > 0); };
   async function worksMenu(c, hi) {
     const list = catsWithItems();
-    if (!list.length || c.ch === "ig") { const s = hi ? `Va alaykum assalom! ${T.worksLater}` : T.worksLater; await auto(c, s); await notify(c, { text: "Qilgan ishlarimizni ko'rmoqchi", tags: ["Namuna so'radi"], sentToClient: s }); return; }
+    if (!list.length || c.ch === "ig") { const s = hi ? `Va alaykum assalom! ${T.worksLater}` : T.worksLater; await auto(c, s); await notify(c, { text: "Qilgan ishlarimizni ko'rmoqchi", tags: ["Namuna so'radi"], sentToClient: c.lastAuto || s }); return; }
     const rows = []; for (let k = 0; k < list.length; k += 2) rows.push(list.slice(k, k + 2).map((x) => ({ text: x.name, data: `bc:w:${x.i}:0` })));
     await auto(c, hi ? `Va alaykum assalom! ${T.worksAsk}` : T.worksAsk, rows);
   }
@@ -261,7 +273,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     c.stage = null;
     let found = [];
     if (search) { try { found = await search(query, 10); } catch (e) { log("search:", e.message); } }
-    if (!found.length) { await auto(c, T.variantsLater); await notify(c, { text: note, tags: ["Dizayn g'oyasi"], sentToClient: T.variantsLater }); return; }
+    if (!found.length) { await auto(c, T.variantsLater); await notify(c, { text: note, tags: ["Dizayn g'oyasi"], sentToClient: c.lastAuto || T.variantsLater }); return; }
     c.variants = found.slice(0, 10).map((v, i) => ({ n: i + 1, src: v.src, page: v.page || "", thumb: v.thumb }));
     if (!canAuto(c)) return; c.autoCount++;
     await sayMedia(c, c.variants.map((v) => ({ type: "photo", src: v.thumb, caption: `${v.n} · ${v.src}` })));

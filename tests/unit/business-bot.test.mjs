@@ -11,6 +11,7 @@ const breq = createRequire(path.resolve(here, "../../backend/package.json"));
 const BB = breq("./business-bot.js");
 
 const OWNER = 111, CLIENT = 555, CONN = "bc-1";
+const INTRO = "Assalomu alaykum! Men UVIX'ning sun'iy intellekt yordamchisiman.";
 const T0 = new Date("2026-12-21T10:00:00+05:00");
 
 function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {} } = {}) {
@@ -52,7 +53,7 @@ test("yangi mijoz salom bersa — salom va 5 mavzu tugmasi, faqat bir marta", as
   await s.fromClient("Assalomu alaykum");
   const out = s.toClient();
   assert.equal(out.length, 1);
-  assert.match(out[0].body.text, /xush kelibsiz.*nima qiziqtiryapti/i);
+  assert.equal(out[0].body.text, `${INTRO} UVIX Print'ga xush kelibsiz. Sizni nima qiziqtiryapti?`);
   const labels = out[0].body.reply_markup.inline_keyboard.flat().map((b) => b.text);
   assert.deepEqual(labels, ["Narx bilish", "Qilgan ishlarimiz", "Dizayn g'oyalari", "Manzil", "Ish vaqti"]);
   s.clear();
@@ -84,7 +85,7 @@ test("narx va muddatni bot o'zi aytmaydi, sizga «Narx so'radi» bilan keladi", 
   const s = setup(); await s.connect(); s.clear();
   await s.fromClient("Assalomu alaykum. 1x2 metr banner qancha turadi?");
   const t = s.toClient()[0].body.text;
-  assert.equal(t, "Va alaykum assalom! Narxini hozir aniqlab aytamiz.");
+  assert.equal(t, `${INTRO} Narxini hozir aniqlab aytamiz.`);
   assert.doesNotMatch(t, /\d/);
   assert.match(allText(s.toOwner()), /Narx so'radi/);
   assert.equal(s.bot.summary().waiting[0].price, true);
@@ -93,21 +94,24 @@ test("narx va muddatni bot o'zi aytmaydi, sizga «Narx so'radi» bilan keladi", 
 test("«qila olasizmi?» — ma'lum ishga «Ha, qilib beramiz», noma'lumiga «aniqlab aytaman»; «qila olmaymiz» hech qachon", async () => {
   const s = setup(); await s.connect(); s.clear();
   await s.fromClient("Akril harflar qilasizlarmi?");
-  assert.equal(s.toClient()[0].body.text, "Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.");
+  assert.equal(s.toClient()[0].body.text, `${INTRO} Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.`);
+  s.clear();
+  await s.fromClient("Endi peshtoq ham qilasizlarmi?");
+  assert.equal(s.toClient()[0].body.text, "Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.", "tanishtirish faqat birinchi xabarda");
   s.clear();
   await s.fromClient("Mebel ham qilasizlarmi?", {}, 556, "Malika");
   assert.match(s.toClient()[0].body.text, /aniqlab aytaman/);
   assert.match(allText(s.toOwner()), /Aniqlash kerak/);
   s.clear();
   await s.fromClient("Uyimni yuvish xizmati bormi?", {}, 557, "Jasur");
-  assert.equal(s.toClient()[0].body.text, "Buni hozir aniqlab aytaman.", "«uv» so'z ichida mos kelmaydi");
+  assert.equal(s.toClient()[0].body.text, `${INTRO} Buni hozir aniqlab aytaman.`, "«uv» so'z ichida mos kelmaydi");
   assert.doesNotMatch(allText(s.calls), /qila olmaymiz|qilmaymiz/i);
 });
 
 test("rasm yuborsa — mijozga qisqa javob, sizga rasm va tugmalar", async () => {
   const s = setup(); await s.connect(); s.clear();
   await s.fromClient(undefined, { caption: "Shunaqa yozuv qilib berasizmi? Eni 2 metr.", photo: [{ file_id: "small" }, { file_id: "big" }] });
-  assert.equal(s.toClient()[0].body.text, "Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.");
+  assert.equal(s.toClient()[0].body.text, `${INTRO} Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.`);
   const n = s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(OWNER));
   assert.equal(n.body.photo, "big");
   assert.deepEqual(n.body.reply_markup.inline_keyboard[0].map((b) => b.text), ["Javob berish", "Keyinroq"]);
@@ -292,9 +296,9 @@ test("2 haftadan ko'p yozmagan eski mijozga faqat iliq salom (menyusiz), xabar s
   await s.fromClient("Assalomu alaykum, yana bir ish bor edi");
   const out = s.toClient();
   assert.equal(out.length, 1);
-  assert.equal(out[0].body.text, "Assalomu alaykum, yaxshimisiz? Xabaringizni oldim, hozir javob beraman.");
+  assert.equal(out[0].body.text, `${INTRO} Yaxshimisiz? Xabaringizni oldim, hozir javob beraman.`);
   assert.equal(out[0].body.reply_markup, undefined, "menyu yo'q");
-  assert.match(allText(s.toOwner()), /Eski mijoz qaytdi[\s\S]*Mijozga ketdi/);
+  assert.match(allText(s.toOwner()), /Eski mijoz qaytdi[\s\S]*Mijozga ketdi: «Assalomu alaykum! Men UVIX'ning/);
   s.clear();
   await s.fromClient("Peshtoq kerak edi");
   assert.equal(s.toClient().length, 0, "salom bir marta, keyin jim");
@@ -314,4 +318,14 @@ test("ochiq buyurtmasi bor yoki yaqinda yozishgan eski mijozga — jim; muddatni
   await s.fromClient("Salom");
   assert.equal(s.toClient().length, 0, "20 kun < 30 kun — jim");
   assert.match(allText(s.toOwner()), /Ochiq buyurtma[\s\S]*Eski mijoz/);
+});
+
+test("siz yozgan javobga hech narsa qo'shilmaydi", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Assalomu alaykum");
+  await s.bot.handleUpdate({ callback_query: { id: "q", from: { id: OWNER }, data: `bb:r:tg:${CLIENT}`, message: { message_id: 1, chat: { id: OWNER } } } });
+  s.clear();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "ertaga keling" } });
+  assert.equal(s.toClient()[0].body.text, "Chiroyli: ertaga keling");
+  assert.doesNotMatch(allText(s.toClient()), /yordamchisiman/);
 });
