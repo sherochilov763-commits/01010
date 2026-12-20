@@ -1,0 +1,634 @@
+// business-bot.js — mijozlarga Telegram Business orqali (Sherzod akkauntidan, uning nomidan) javob beruvchi bot
+// + Instagram Direct (Meta rasmiy API). 2026-12-20 eskizi (ma'qullangan) bo'yicha:
+//  • Salom va menyu faqat BIRINCHI marta yozgan mijozga. Oldin yozgan, CRM'da bor yoki ochiq buyurtmasi bor
+//    mijozga bot hech narsa yozmaydi — xabar to'g'ri sizga (bot chatiga) keladi.
+//  • Bot «Ha, qilib beramiz» deyishi mumkin, lekin MUDDAT va NARXni hech qachon o'zi aytmaydi: «hozir aniqlab aytaman».
+//  • «Qila olmaymiz» hech qachon demaydi: bilmagan narsasiga «aniqlab aytaman» deydi va sizga yuboradi.
+//  • Mavzular: Narx bilish, Qilgan ishlarimiz, Dizayn g'oyalari, Manzil, Ish vaqti.
+//  • Qilgan ishlar — yopiq kanalingizdan (kanalga rasm qo'ysangiz, bot bo'limini so'raydi).
+//  • Dizayn: 5 uslub + «O'z fikringiz bormi?»; variantlar Adobe Stock / Shutterstock (suv belgili) va Pinterest (g'oya).
+//  • Mijoz xabari → sizga bildirishnoma (Javob berish / Keyinroq). Javobingiz (matn yoki ovoz) chiroyli qilib
+//    mijozga sizning nomingizdan ketadi; «Qaytarib olish» bilan o'chirsa bo'ladi.
+//  • Ertalab 08:30 — xulosa: kim yozdi, kim javob kutyapti, kim narx so'radi.
+// Token: Railway o'zgaruvchisi BUSINESS_BOT_TOKEN (chatga hech qachon yozilmaydi).
+// Saqlash: uvix:bizBot (holat), uvix:bizBotCfg (manzil, ish vaqti, bo'limlar).
+
+const crypto = require("crypto");
+
+const KEY = "uvix:bizBot";
+const KEY_CFG = "uvix:bizBotCfg";
+const SESSION_MS = 24 * 3600 * 1000; // yangi mijoz bilan bot shuncha vaqt gaplashadi, keyin «oldin yozgan» bo'ladi
+const AUTO_DAILY_MAX = 8; // bitta mijozga kuniga ko'pi bilan shuncha avtojavob
+const QUIET_NOTIFY_MS = 3 * 3600 * 1000; // eski mijoz suhbati davom etsa — bildirishnoma 3 soatda 1 marta
+const PENDING_MS = 30 * 60 * 1000;
+const MAX_NOTIF = 300, MAX_ITEMS = 400, MAX_SENT = 200;
+
+const DEFAULT_CATS = ["Shisha", "Akril harflar", "Banner", "Lazer kesish", "Vivyeska", "UV pechat"];
+const STYLES = [
+  { label: "Abstrakt", q: "abstract wall art" },
+  { label: "Tabiat", q: "nature landscape wall art" },
+  { label: "Shahar", q: "city skyline wall art" },
+  { label: "Minimalizm", q: "minimalist wall art" },
+  { label: "Bolalar uchun", q: "kids cartoon wall art" },
+];
+// Bot «Ha, qilib beramiz» deyishi mumkin bo'lgan ishlar (so'z boshlari). Qolganiga — «aniqlab aytaman».
+const DEFAULT_PRODUCTS = ["akril", "harf", "yozuv", "peshtoq", "vivyeska", "viveska", "lazer", "shisha", "uv", "pechat", "stiker", "nakleyka", "tablichka", "laytboks", "lightbox", "orgsteklo", "pvx", "forex", "logotip", "oyna", "вывеск", "букв", "акрил", "стекл", "лазер", "наклейк", "табличк"];
+
+const T = {
+  greet: "Va alaykum assalom! UVIX Print'ga xush kelibsiz. Sizni nima qiziqtiryapti?",
+  hello: "Assalomu alaykum! UVIX Print'ga xush kelibsiz. Sizni nima qiziqtiryapti?",
+  can: "Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.",
+  unknown: "Buni hozir aniqlab aytaman.",
+  price: "Narxini hozir aniqlab aytamiz.",
+  priceAsk: "Qaysi ish narxini bilmoqchisiz? O'lchamini yozib, rasm yuborsangiz, hozir aniqlab aytamiz.",
+  gotPhoto: "Rasmni oldim, ko'rib chiqib hozir javob beraman.",
+  got: "Xabaringizni oldim, hozir javob beraman.",
+  addrLater: "Manzilni hozir aniqlab aytaman.",
+  hoursLater: "Ish vaqtini hozir aniqlab aytaman.",
+  fileLine: "Fayl yoki rasmni shu chatga tashlab yuborsangiz bo'ladi.",
+  worksAsk: "Qaysi turdagi ishlarni ko'rmoqchisiz?",
+  worksLater: "Namunalarni hozir yuborib beraman.",
+  worksEmpty: "Bu bo'limda boshqa namuna qolmadi. Boshqa turni ko'rasizmi?",
+  styleAsk: "Qaysi uslub yoqadi?",
+  ownIdea: "O'z fikringiz bormi? Yozib yuboring, shunga qarab aniqlashtirib taklif beramiz.",
+  variantsLater: "Zo'r, shunga qarab variantlarni tayyorlab yuboramiz.",
+  pickLine: "Yoqqanining raqamini yozing. Stock rasmlarda suv belgisi bor, tanlaganingizni toza holda olib beramiz. Pinterest rasmlari faqat g'oya uchun.",
+  picked: (n) => `Zo'r, ${n}-variantni tanladingiz. O'lchamini kelishib, hozir aniqlab aytamiz.`,
+};
+
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const norm = (s) => String(s || "").toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").replace(/\s+/g, " ").trim();
+const RX = {
+  greet: /(assalom|salom|salam|ассалом|салом|привет|здравствуй|добрый (день|вечер)|\bhello\b|\bhi\b)/,
+  price: /(narx|нарх|qancha|necha pul|nechpul|qanchadan|qanchaga|цена|цены|стоимост|сколько|прайс|price)/,
+  addr: /(manzil|qayerda|qayerdasiz|lokatsiya|location|mo'ljal|адрес|где вы|где находит)/,
+  hours: /(ish vaqt|soat nech|qachongacha|nechagacha|ochiqmisiz|dam olish kun|график|до скольки|режим работ|часы работ)/,
+  can: /(qila olasiz|qilasiz|qilasizlar|qilib ber|qilsa bo'ladimi|qilish mumkin|tayyorlaysiz|chiqarasiz|bormi|делаете|можете|сделаете|изготов)/,
+  design: /(dizayn|g'oya|goya|chiroyli|дизайн|идея|красив)/,
+  works: /(ishlaringiz|qilgan ish|namuna|portfolio|работы|пример)/,
+};
+const greetOnly = (t) => RX.greet.test(t) && norm(t).replace(RX.greet, "").replace(/(alaykum|aleykum|алейкум|алайкум|yaxshimisiz|qalaysiz)/g, "").replace(/[^\p{L}\p{N}]/gu, "").length < 4;
+const tashkent = (d, opts) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", ...opts }).format(d);
+const tashDay = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const hhmm = (d) => tashkent(d, { hour: "2-digit", minute: "2-digit", hour12: false });
+
+function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, now = () => new Date(), log = () => {} }) {
+  const blank = () => ({ conn: null, clients: {}, notif: {}, pending: null, portfolio: { channelId: null, channelTitle: "", items: [], lastCat: null }, sent: {}, igThread: null, lastSummaryDay: "" });
+  const load = () => { const s = read(KEY, null); return s && typeof s === "object" ? { ...blank(), ...s, portfolio: { ...blank().portfolio, ...(s.portfolio || {}) } } : blank(); };
+  let st = load();
+  const save = () => write(KEY, st);
+  const cfg = () => { const c = read(KEY_CFG, {}) || {}; return { address: c.address || "", hours: c.hours || "", cats: Array.isArray(c.cats) && c.cats.length ? c.cats : DEFAULT_CATS, products: Array.isArray(c.products) && c.products.length ? c.products : DEFAULT_PRODUCTS }; };
+  const saveCfg = (patch) => write(KEY_CFG, { ...(read(KEY_CFG, {}) || {}), ...patch });
+  const ms = () => now().getTime();
+  const ownerId = () => st.conn?.ownerId || null;
+  const ownerChat = () => st.conn?.ownerChat || null;
+
+  // ---------- kanallar: mijozga yozish ----------
+  const kb = (rows) => (rows && rows.length ? { inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) } : undefined);
+  async function say(c, text, rows) {
+    if (c.ch === "ig") { if (!ig) return null; const r = await ig.send(c.id, { text, buttons: (rows || []).flat() }); remember(r?.mid); return r; }
+    if (!st.conn?.id || !st.conn.canReply) return null;
+    return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text, reply_markup: kb(rows) });
+  }
+  async function sayMedia(c, media) { // media: [{type:'photo'|'video', src, caption}]
+    if (!media.length) return;
+    if (c.ch === "ig") { if (!ig) return; for (const m of media) { if (/^https?:/.test(m.src)) { const r = await ig.send(c.id, { image: m.src }).catch(() => null); remember(r?.mid); } } return; }
+    if (!st.conn?.id || !st.conn.canReply) return;
+    const base = { business_connection_id: st.conn.id, chat_id: c.id };
+    if (media.length > 1) {
+      try { return await tg("sendMediaGroup", { ...base, media: media.slice(0, 10).map((m) => ({ type: m.type, media: m.src, caption: m.caption })) }); } catch (e) { log("mediaGroup:", e.message); }
+    }
+    for (const m of media) await tg(m.type === "video" ? "sendVideo" : "sendPhoto", { ...base, [m.type === "video" ? "video" : "photo"]: m.src, caption: m.caption }).catch((e) => log("media:", e.message));
+  }
+  const remember = (mid) => { if (!mid) return; st.sent[mid] = ms(); const k = Object.keys(st.sent); if (k.length > MAX_SENT) for (const x of k.slice(0, k.length - MAX_SENT)) delete st.sent[x]; };
+
+  // ---------- sizga (bot chatiga) ----------
+  async function toOwner(text, rows, extra = {}) {
+    if (!ownerChat()) return null;
+    return tg("sendMessage", { chat_id: ownerChat(), text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb(rows), ...extra });
+  }
+  async function igThread() {
+    if (st.igThread) return st.igThread;
+    if (st.igThread === 0 && st.igThreadTriedDay === tashDay(now())) return null;
+    try { const r = await tg("createForumTopic", { chat_id: ownerChat(), name: "Instagram Direct" }); st.igThread = r?.message_thread_id || 0; }
+    catch { st.igThread = 0; st.igThreadTriedDay = tashDay(now()); }
+    return st.igThread || null;
+  }
+  function trackNotif(msgId, key) {
+    if (!msgId) return;
+    st.notif[msgId] = key;
+    const k = Object.keys(st.notif);
+    if (k.length > MAX_NOTIF) for (const x of k.slice(0, k.length - MAX_NOTIF)) delete st.notif[x];
+  }
+  async function notify(c, { text = "", media = null, tags = [], sentToClient = "" } = {}) {
+    const tagLine = [c.ch === "ig" ? "Instagram" : null, ...tags].filter(Boolean).map((t) => `[${esc(t)}]`).join(" ");
+    let body = `<b>Yangi xabar · ${esc(c.name)}</b>${tagLine ? "  " + tagLine : ""}`;
+    if (text) body += `\n${esc(text).slice(0, 700)}`;
+    else if (media) body += `\n<i>${media.kind === "voice" ? "Ovozli xabar" : media.kind === "document" ? "Fayl" : media.kind === "video" ? "Video" : "Rasm"}</i>`;
+    body += sentToClient ? `\n\nMijozga ketdi: «${esc(sentToClient)}»` : (c.mode === "silent" ? "\n\nBot mijozga hech narsa yozmadi. Javobni o'zingiz berasiz." : "");
+    const rows = [[{ text: "Javob berish", data: `bb:r:${c.key}` }, { text: "Keyinroq", data: `bb:l:${c.key}` }]];
+    const extra = {};
+    if (c.ch === "ig") { const th = await igThread(); if (th) extra.message_thread_id = th; }
+    let r = null;
+    try {
+      if (media?.fileId && c.ch === "tg") {
+        const m = { photo: ["sendPhoto", "photo"], video: ["sendVideo", "video"], document: ["sendDocument", "document"], voice: ["sendVoice", "voice"] }[media.kind];
+        if (m) r = await tg(m[0], { chat_id: ownerChat(), [m[1]]: media.fileId, caption: body.slice(0, 1000), parse_mode: "HTML", reply_markup: kb(rows), ...extra });
+      }
+      if (!r) r = await toOwner(media?.url ? `${body}\n${esc(media.url)}` : body, rows, extra);
+    } catch (e) { log("notify:", e.message); }
+    trackNotif(r?.message_id, c.key);
+    c.lastNotifAt = ms();
+    return r;
+  }
+
+  // ---------- mijozlar ----------
+  function client(ch, id, info = {}) {
+    const key = `${ch}:${id}`;
+    let c = st.clients[key];
+    if (!c) {
+      const known = ch === "tg" ? !!crm.isKnown?.(id, info.username) : false;
+      c = st.clients[key] = { key, ch, id: String(id), name: info.name || "Mijoz", username: info.username || "", firstAt: ms(), lastAt: ms(), mode: known ? "silent" : "bot", human: false, waiting: false, price: false, stage: null, variants: [], autoDay: "", autoCount: 0, lastNotifAt: 0, lastText: "", known };
+    }
+    if (info.name && c.name === "Mijoz") c.name = info.name;
+    if (info.username) c.username = info.username;
+    if (c.mode === "bot" && (c.human || ms() - c.firstAt > SESSION_MS)) c.mode = "silent";
+    return c;
+  }
+  const openOrder = (c) => c.ch === "tg" && !!crm.hasOpenOrder?.(c.id, c.username);
+  const silentTags = (c) => [openOrder(c) ? "Ochiq buyurtma" : "Eski mijoz"];
+  function canAuto(c) {
+    const d = tashDay(now());
+    if (c.autoDay !== d) { c.autoDay = d; c.autoCount = 0; }
+    return c.autoCount < AUTO_DAILY_MAX;
+  }
+  async function auto(c, text, rows) { if (!canAuto(c)) return false; c.autoCount++; await say(c, text, rows); return true; }
+  const menuRows = () => [
+    [{ text: "Narx bilish", data: "bc:m:price" }, { text: "Qilgan ishlarimiz", data: "bc:m:works" }],
+    [{ text: "Dizayn g'oyalari", data: "bc:m:design" }, { text: "Manzil", data: "bc:m:addr" }],
+    [{ text: "Ish vaqti", data: "bc:m:hours" }],
+  ];
+  const knownProduct = (t) => cfg().products.some((p) => { const w = String(p).toLowerCase(); return w.length < 4 ? new RegExp(`(^|[^\\p{L}])${w}([^\\p{L}]|$)`, "u").test(t) : t.includes(w); });
+
+  // Mijozdan kelgan xabar (ikkala kanal uchun)
+  async function onClientMessage(c, { text = "", media = null }) {
+    const first = !c.lastText && !c.lastMediaAt;
+    c.lastAt = ms(); c.waiting = true;
+    if (text) c.lastText = text.slice(0, 300); if (media) c.lastMediaAt = ms();
+    const t = norm(text);
+    if (c.mode !== "bot" || (c.ch === "tg" && !st.conn?.canReply)) {
+      if (ms() - (c.lastNotifAt || 0) > QUIET_NOTIFY_MS) await notify(c, { text, media, tags: silentTags(c) });
+      return save();
+    }
+    // 1) variant tanlash
+    if (c.stage === "pick" && /^\d{1,2}$/.test(t)) {
+      const v = c.variants.find((x) => x.n === Number(t));
+      if (v) {
+        c.stage = null;
+        const said = T.picked(v.n);
+        await auto(c, said);
+        await notify(c, { text: `${v.n}-variantni tanladi · ${v.src}${v.page ? "\n" + v.page : ""}`, tags: ["Dizayn tanladi", v.src.startsWith("Pinterest") ? "G'oya" : "Sotib olish kerak"], sentToClient: said });
+        return save();
+      }
+    }
+    // 2) dizayn: mijozning o'z g'oyasi
+    if (c.stage === "design" && t && !greetOnly(t)) { await designSearch(c, text, `Mijoz g'oyasi: ${text}`); return save(); }
+    const hi = first && RX.greet.test(t);
+    const pre = (s) => (hi ? `Va alaykum assalom! ${s}` : s);
+    // 3) faqat salom
+    if (!media && t && greetOnly(t)) { if (first) await auto(c, T.greet, menuRows()); return save(); }
+    // 4) narx — hech qachon o'zi aytmaydi
+    if (RX.price.test(t)) { c.price = true; const s = pre(T.price); await auto(c, s); await notify(c, { text, media, tags: ["Narx so'radi"], sentToClient: s }); return save(); }
+    // 5) manzil / ish vaqti
+    if (!media && (RX.addr.test(t) || RX.hours.test(t))) { await infoAnswer(c, RX.addr.test(t) ? "addr" : "hours", text, pre); return save(); }
+    // 6) «qila olasizmi?» — ha (ma'lum ish) yoki «aniqlab aytaman»; «qila olmaymiz» yo'q
+    if (RX.can.test(t)) { const s = pre(knownProduct(t) ? T.can : T.unknown); await auto(c, s); await notify(c, { text, media, tags: knownProduct(t) ? [] : ["Aniqlash kerak"], sentToClient: s }); return save(); }
+    // 7) dizayn / qilgan ishlar so'zlari
+    if (!media && RX.design.test(t)) { await designStart(c, hi); return save(); }
+    if (!media && RX.works.test(t)) { await worksMenu(c, hi); return save(); }
+    // 8) boshqa hammasi: qisqa javob + sizga
+    const s = pre(media && media.kind === "photo" ? T.gotPhoto : T.got);
+    await auto(c, s, first ? menuRows() : undefined);
+    await notify(c, { text, media, sentToClient: s });
+    return save();
+  }
+
+  async function infoAnswer(c, which, text, pre = (s) => s) {
+    const v = cfg()[which === "addr" ? "address" : "hours"];
+    if (v) { await auto(c, pre(which === "addr" ? `Manzil: ${v}\n${T.fileLine}` : `Ish vaqti: ${v}`)); return; }
+    const s = pre(which === "addr" ? T.addrLater : T.hoursLater);
+    await auto(c, s);
+    await notify(c, { text: text || (which === "addr" ? "Manzilni so'radi" : "Ish vaqtini so'radi"), tags: ["Aniqlash kerak"], sentToClient: s });
+  }
+
+  // ---------- qilgan ishlar ----------
+  const catsWithItems = () => { const cats = cfg().cats; return cats.map((name, i) => ({ name, i, n: st.portfolio.items.filter((x) => x.cat === name).length })).filter((x) => x.n > 0); };
+  async function worksMenu(c, hi) {
+    const list = catsWithItems();
+    if (!list.length || c.ch === "ig") { const s = hi ? `Va alaykum assalom! ${T.worksLater}` : T.worksLater; await auto(c, s); await notify(c, { text: "Qilgan ishlarimizni ko'rmoqchi", tags: ["Namuna so'radi"], sentToClient: s }); return; }
+    const rows = []; for (let k = 0; k < list.length; k += 2) rows.push(list.slice(k, k + 2).map((x) => ({ text: x.name, data: `bc:w:${x.i}:0` })));
+    await auto(c, hi ? `Va alaykum assalom! ${T.worksAsk}` : T.worksAsk, rows);
+  }
+  async function worksPage(c, ci, page) {
+    const name = cfg().cats[ci];
+    const items = st.portfolio.items.filter((x) => x.cat === name).slice().reverse().slice(page * 3, page * 3 + 3);
+    if (!items.length) { await auto(c, T.worksEmpty, [[{ text: "Boshqa tur", data: "bc:wo" }]]); return; }
+    if (!canAuto(c)) return; c.autoCount++;
+    await sayMedia(c, items.map((x) => ({ type: x.type, src: x.fileId })));
+    await say(c, `${name} ishlaridan namunalar.`, [[{ text: "Yana ko'rsatish", data: `bc:w:${ci}:${page + 1}` }, { text: "Boshqa tur", data: "bc:wo" }]]);
+  }
+
+  // ---------- dizayn ----------
+  async function designStart(c, hi) {
+    c.stage = "design";
+    const rows = [[0, 1], [2, 3], [4]].map((r) => r.map((i) => ({ text: STYLES[i].label, data: `bc:d:${i}` })));
+    await auto(c, hi ? `Va alaykum assalom! ${T.styleAsk}` : T.styleAsk, rows);
+    await say(c, T.ownIdea);
+  }
+  async function designSearch(c, query, note) {
+    c.stage = null;
+    let found = [];
+    if (search) { try { found = await search(query, 10); } catch (e) { log("search:", e.message); } }
+    if (!found.length) { await auto(c, T.variantsLater); await notify(c, { text: note, tags: ["Dizayn g'oyasi"], sentToClient: T.variantsLater }); return; }
+    c.variants = found.slice(0, 10).map((v, i) => ({ n: i + 1, src: v.src, page: v.page || "", thumb: v.thumb }));
+    if (!canAuto(c)) return; c.autoCount++;
+    await sayMedia(c, c.variants.map((v) => ({ type: "photo", src: v.thumb, caption: `${v.n} · ${v.src}` })));
+    await say(c, T.pickLine);
+    c.stage = "pick";
+    await notify(c, { text: `${note}\n${c.variants.length} ta variant yuborildi`, tags: ["Dizayn g'oyasi"] });
+  }
+
+  // Mijoz tugmani bosdi (Telegram callback yoki Instagram quick reply)
+  async function onClientButton(c, data) {
+    c.lastAt = ms();
+    if (c.mode !== "bot") return save();
+    const [, kind, a, b] = String(data).split(":");
+    if (kind === "m") {
+      if (a === "price") { c.price = true; await auto(c, T.priceAsk); }
+      else if (a === "works") await worksMenu(c);
+      else if (a === "design") await designStart(c);
+      else if (a === "addr" || a === "hours") await infoAnswer(c, a);
+    } else if (kind === "w") await worksPage(c, Number(a) || 0, Number(b) || 0);
+    else if (kind === "wo") await worksMenu(c);
+    else if (kind === "d" && STYLES[Number(a)]) await designSearch(c, STYLES[Number(a)].q, `Uslub tanladi: ${STYLES[Number(a)].label}`);
+    return save();
+  }
+
+  // ---------- siz yozgan javob ----------
+  async function polish(text, name) {
+    if (!ai?.status?.().ready) return text;
+    try {
+      const j = await ai.extract(
+        "Siz UVIX Print egasi Sherzodning mijozga yozadigan javobini chiroyli, xushmuomala va qisqa qilib qayta yozasiz. Mijoz qaysi tilda yozgan bo'lsa (o'zbek yoki rus), o'sha tilda. Narx, muddat, o'lcham, raqam va manzilni AYNAN saqlang. Yangi fakt, va'da, narx yoki muddat qo'shmang. Birinchi shaxsda (Sherzod nomidan). Emoji ishlatmang. Faqat JSON: {\"text\": \"...\"}",
+        JSON.stringify({ mijoz: name, sherzod_aytdi: text }));
+      const out = String(j?.text || "").trim();
+      return out && out.length <= Math.max(400, text.length * 3) ? out : text;
+    } catch { return text; }
+  }
+  async function sendAsOwner(c, text) {
+    if (c.ch === "ig") { const r = await ig?.send(c.id, { text }); remember(r?.mid); return r ? { ok: true } : null; }
+    if (!st.conn?.id || !st.conn.canReply) return null;
+    const r = await tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text });
+    return { ok: true, messageId: r?.message_id };
+  }
+  async function onOwnerMessage(m) {
+    const text = String(m.text || "").trim();
+    if (/^\/start\b/.test(text)) { await toOwner(HELP); return; }
+    if (/^\/manzil\b/.test(text)) { const v = text.replace(/^\/manzil\s*/, ""); saveCfg({ address: v }); await toOwner(v ? `Manzil saqlandi: ${esc(v)}` : "Manzil o'chirildi. Endi bot «aniqlab aytaman» deydi."); return; }
+    if (/^\/ishvaqti\b/.test(text)) { const v = text.replace(/^\/ishvaqti\s*/, ""); saveCfg({ hours: v }); await toOwner(v ? `Ish vaqti saqlandi: ${esc(v)}` : "Ish vaqti o'chirildi. Endi bot «aniqlab aytaman» deydi."); return; }
+    if (/^\/xulosa\b/.test(text)) { await sendSummary(true); return; }
+    const fo = m.forward_origin;
+    if (fo?.type === "channel" && fo.chat?.id) {
+      st.portfolio.channelId = String(fo.chat.id); st.portfolio.channelTitle = fo.chat.title || ""; save();
+      await toOwner(`Ish rasmlari kanali ulandi: <b>${esc(fo.chat.title || "kanal")}</b>.\nBotni shu kanalga admin qilib qo'ying. Kanalga rasm qo'ysangiz, qaysi bo'limga qo'shishni so'rayman.`);
+      return;
+    }
+    let key = m.reply_to_message ? st.notif[m.reply_to_message.message_id] : null;
+    if (!key && st.pending && ms() - st.pending.at < PENDING_MS) key = st.pending.key;
+    const c = key && st.clients[key];
+    if (!c) { await toOwner("Kimga javob? Bildirishnomadagi «Javob berish»ni bosing yoki o'sha xabarga javob (reply) qilib yozing."); return; }
+    let said = text || String(m.caption || "").trim();
+    if (!said && m.voice) {
+      if (!ai?.status?.().voice || !tgFile) { await toOwner("Ovozni matnga o'girish sozlanmagan. Javobni matn bilan yozing."); return; }
+      try { said = await ai.transcribe(await tgFile(m.voice.file_id), m.voice.mime_type || "audio/ogg"); } catch (e) { log("stt:", e.message); }
+      if (!said) { await toOwner("Ovozni tushuna olmadim. Matn bilan yozib yuboring."); return; }
+    }
+    if (!said) { await toOwner("Hozircha faqat matn yoki ovozli javobni yubora olaman."); return; }
+    const out = await polish(said, c.name);
+    const r = await sendAsOwner(c, out).catch((e) => { log("send:", e.message); return null; });
+    if (!r) { await toOwner(`${esc(c.name)}'ga yuborib bo'lmadi. Telegram Business ulanishini tekshiring.`); return; }
+    c.waiting = false; c.price = false; c.lastOwnerAt = ms(); st.pending = null;
+    const rows = r.messageId ? [[{ text: "Qaytarib olish", data: `bb:u:${r.messageId}:${c.key}` }]] : undefined;
+    await toOwner(`<b>${esc(c.name)}'ga sizning nomingizdan ketdi:</b>\n${esc(out)}`, rows);
+    save();
+  }
+  async function onOwnerButton(cq) {
+    const [, kind, a, b] = String(cq.data).split(":");
+    const rest = String(cq.data).split(":").slice(2).join(":");
+    if (kind === "r") {
+      const c = st.clients[rest]; if (!c) return "Mijoz topilmadi";
+      st.pending = { key: c.key, at: ms() }; save();
+      await toOwner(`${esc(c.name)} uchun javobingizni yozing yoki ovoz yuboring. Men uni chiroyli qilib sizning nomingizdan yuboraman.`);
+      return "";
+    }
+    if (kind === "l") { const c = st.clients[rest]; if (c) { c.later = ms(); save(); } return "Keyinroqqa qoldirildi. Ertalabki xulosada eslataman."; }
+    if (kind === "u") {
+      const key = String(cq.data).split(":").slice(3).join(":");
+      const c = st.clients[key];
+      try { await tg("deleteBusinessMessages", { business_connection_id: st.conn?.id, message_ids: [Number(a)] }); } catch (e) { return "O'chirib bo'lmadi"; }
+      if (c) { c.waiting = true; save(); }
+      await tg("editMessageReplyMarkup", { chat_id: ownerChat(), message_id: cq.message?.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      return "Mijozdan o'chirildi";
+    }
+    if (kind === "p" || kind === "pc") {
+      const it = st.portfolio.items.find((x) => x.id === a); if (!it) return "Rasm topilmadi";
+      if (kind === "pc") { await tg("editMessageText", { chat_id: ownerChat(), message_id: cq.message?.message_id, text: "Qaysi bo'limga qo'shay?", reply_markup: kb(catRows(it.id, null)) }).catch(() => {}); return ""; }
+      const name = cfg().cats[Number(b)]; if (!name) return "";
+      it.cat = name; st.portfolio.lastCat = name; save();
+      await tg("editMessageText", { chat_id: ownerChat(), message_id: cq.message?.message_id, text: `Saqlandi: ${name} bo'limiga qo'shildi. Mijoz so'rasa, shu bo'limdan ko'rsataman.`, reply_markup: kb([[{ text: "O'zgartirish", data: `bb:pc:${it.id}` }]]) }).catch(() => {});
+      return "Saqlandi";
+    }
+    return "";
+  }
+  const catRows = (id, guess) => { const cats = cfg().cats; const rows = []; for (let i = 0; i < cats.length; i += 2) rows.push(cats.slice(i, i + 2).map((n, k) => ({ text: n === guess ? `${n} (taxmin)` : n, data: `bb:p:${id}:${i + k}` }))); return rows; };
+  function guessCat(caption) {
+    const t = norm(caption);
+    const hints = { "Shisha": /(shisha|oyna|стекл)/, "Akril harflar": /(akril|harf|акрил|букв)/, "Banner": /(banner|баннер)/, "Lazer kesish": /(lazer|лазер|kesish)/, "Vivyeska": /(vivyesk|vivesk|peshtoq|вывеск)/, "UV pechat": /(\buv\b|pechat|печат)/ };
+    for (const n of cfg().cats) if (hints[n]?.test(t) || t.includes(norm(n))) return n;
+    return st.portfolio.lastCat || null;
+  }
+  async function onChannelPost(p) {
+    if (!st.portfolio.channelId || String(p.chat?.id) !== st.portfolio.channelId) return;
+    const photo = p.photo?.length ? p.photo[p.photo.length - 1].file_id : null;
+    const video = p.video?.file_id || null;
+    if (!photo && !video) return;
+    const it = { id: crypto.randomBytes(4).toString("hex"), type: photo ? "photo" : "video", fileId: photo || video, caption: String(p.caption || "").slice(0, 200), at: ms(), cat: null };
+    st.portfolio.items.push(it);
+    if (st.portfolio.items.length > MAX_ITEMS) st.portfolio.items = st.portfolio.items.slice(-MAX_ITEMS);
+    save();
+    const g = guessCat(it.caption);
+    await toOwner(`<b>Yopiq kanalga yangi ${it.type === "photo" ? "rasm" : "video"} qo'shildi.</b>\n${g ? `Bu ${esc(g.toLowerCase())} ishiga o'xshaydi. ` : ""}Qaysi bo'limga qo'shay?`, catRows(it.id, g));
+  }
+
+  // ---------- ertalabki xulosa ----------
+  function summary(sinceMs = 36 * 3600 * 1000) {
+    const from = ms() - sinceMs;
+    const list = Object.values(st.clients).filter((c) => c.lastAt >= from).sort((a, b) => b.lastAt - a.lastAt);
+    const row = (c) => ({ name: c.name, channel: c.ch === "ig" ? "Instagram" : "Telegram", what: c.lastText || (c.lastMediaAt ? "Rasm yoki fayl yubordi" : ""), at: new Date(c.lastAt).toISOString(), waiting: !!c.waiting, price: !!c.price, oldClient: c.mode === "silent" });
+    return { total: list.length, waiting: list.filter((c) => c.waiting).map(row), answered: list.filter((c) => !c.waiting).map(row) };
+  }
+  function summaryText(s) {
+    if (!s.total) return "";
+    const when = (iso) => { const d = new Date(iso); return `${tashDay(d) === tashDay(now()) ? "bugun" : "kecha"} ${hhmm(d)}`; };
+    const lines = [`<b>Xayrli tong!</b> Kecha va bugun ${s.total} kishi yozdi, ${s.waiting.length} tasi javob kutyapti.`];
+    if (s.waiting.length) { lines.push("", "<b>Javob kutyapti:</b>"); for (const w of s.waiting) lines.push(`• ${esc(w.name)}${w.channel === "Instagram" ? " (Instagram)" : ""}: ${esc(w.what).slice(0, 90)} · ${when(w.at)}${w.price ? " [Narx so'radi]" : ""}`); }
+    if (s.answered.length) lines.push("", `Javob berilgan: ${s.answered.length} kishi.`);
+    return lines.join("\n");
+  }
+  async function sendSummary(force = false) {
+    const d = tashDay(now());
+    if (!force && st.lastSummaryDay === d) return false;
+    const txt = summaryText(summary());
+    st.lastSummaryDay = d; save();
+    if (!txt) { if (force) await toOwner("Kecha va bugun hech kim yozmadi."); return false; }
+    await toOwner(txt);
+    return true;
+  }
+  async function tick() { // har daqiqada: 08:30 dan keyin kuniga bir marta
+    const t = hhmm(now());
+    if (t >= "08:30" && t < "12:00" && st.lastSummaryDay !== tashDay(now())) await sendSummary();
+  }
+
+  // ---------- Telegram yangilanishlari ----------
+  const nameOf = (u) => [u?.first_name, u?.last_name].filter(Boolean).join(" ") || (u?.username ? "@" + u.username : "Mijoz");
+  const mediaOf = (m) => {
+    if (m.photo?.length) return { kind: "photo", fileId: m.photo[m.photo.length - 1].file_id };
+    if (m.video) return { kind: "video", fileId: m.video.file_id };
+    if (m.voice) return { kind: "voice", fileId: m.voice.file_id };
+    if (m.document) return { kind: "document", fileId: m.document.file_id };
+    return null;
+  };
+  async function handleUpdate(u) {
+    st = load();
+    if (u.business_connection) {
+      const bc = u.business_connection;
+      st.conn = { id: bc.id, ownerId: String(bc.user?.id || ""), ownerChat: String(bc.user_chat_id || bc.user?.id || ""), canReply: bc.is_enabled !== false && (bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false), canDelete: !!bc.rights?.can_delete_sent_messages, enabled: bc.is_enabled !== false, at: ms() };
+      save();
+      if (u.quiet) return;
+      await toOwner(st.conn.enabled ? (st.conn.canReply ? "Bot Telegram Business'ga ulandi. Endi yangi mijozlarga sizning nomingizdan javob beraman." : "Bot ulandi, lekin «xabarlarga javob berish» ruxsati yo'q. Telegram → Sozlamalar → Telegram Business → Chatbotlar'da ruxsatni yoqing.") : "Bot Telegram Business'dan uzildi.").catch(() => {});
+      return;
+    }
+    const bm = u.business_message;
+    if (bm) {
+      if (bm.chat?.type !== "private" || bm.sender_business_bot) return;
+      if (!st.conn && bm.business_connection_id) { try { await handleUpdate({ business_connection: await tg("getBusinessConnection", { business_connection_id: bm.business_connection_id }), quiet: true }); } catch (e) { log("conn:", e.message); } st = load(); }
+      if (st.conn && bm.business_connection_id && bm.business_connection_id !== st.conn.id) return;
+      if (String(bm.from?.id) === ownerId()) { const c = st.clients[`tg:${bm.chat.id}`]; if (c) { c.human = true; c.waiting = false; c.price = false; c.lastOwnerAt = ms(); save(); } return; }
+      const c = client("tg", bm.chat.id, { name: nameOf(bm.from), username: bm.from?.username });
+      await onClientMessage(c, { text: bm.text || bm.caption || "", media: mediaOf(bm) });
+      return;
+    }
+    const cq = u.callback_query;
+    if (cq) {
+      const data = String(cq.data || "");
+      let answer = "";
+      if (data.startsWith("bb:")) { if (String(cq.from?.id) === ownerId()) answer = await onOwnerButton(cq).catch((e) => { log("ownerBtn:", e.message); return ""; }); }
+      else if (data.startsWith("bc:")) {
+        const chatId = cq.message?.chat?.id || cq.from?.id;
+        if (String(cq.from?.id) !== ownerId() && st.clients[`tg:${chatId}`]) await onClientButton(st.clients[`tg:${chatId}`], data).catch((e) => log("clientBtn:", e.message));
+      }
+      await tg("answerCallbackQuery", { callback_query_id: cq.id, text: answer || undefined }).catch(() => {});
+      return;
+    }
+    if (u.channel_post) { await onChannelPost(u.channel_post); return; }
+    const m = u.message;
+    if (m?.chat?.type === "private") {
+      if (ownerId() && String(m.from?.id) === ownerId()) { await onOwnerMessage(m); return; }
+      if (!ownerId() && /^\/start\b/.test(String(m.text || ""))) await tg("sendMessage", { chat_id: m.chat.id, text: "Bu UVIX Print boti. Ulash uchun: Telegram → Sozlamalar → Telegram Business → Chatbotlar → shu botni tanlang." }).catch(() => {});
+    }
+  }
+
+  // ---------- Instagram yangilanishlari (Meta webhook) ----------
+  async function handleInstagram(ev) {
+    st = load();
+    const sid = String(ev.sender?.id || ""), rid = String(ev.recipient?.id || "");
+    const msg = ev.message, pb = ev.postback;
+    if (msg?.is_echo) { // sahifadan ketgan xabar: o'zimiznikimi yoki siz Instagram'da yozdingizmi
+      if (st.sent[msg.mid]) return;
+      const c = st.clients[`ig:${rid}`]; if (c) { c.human = true; c.waiting = false; c.price = false; c.lastOwnerAt = ms(); save(); }
+      return;
+    }
+    if (!sid) return;
+    const c = client("ig", sid, { name: ev.name || `Instagram mijoz ${sid.slice(-4)}` });
+    const payload = msg?.quick_reply?.payload || pb?.payload;
+    if (payload && String(payload).startsWith("bc:")) { await onClientButton(c, payload); return; }
+    if (!msg) return;
+    const att = (msg.attachments || [])[0];
+    const media = att ? { kind: att.type === "image" ? "photo" : att.type === "audio" ? "voice" : att.type === "video" ? "video" : "document", url: att.payload?.url || "" } : null;
+    await onClientMessage(c, { text: msg.text || "", media });
+  }
+
+  return { handleUpdate, handleInstagram, tick, summary, summaryText, sendSummary, state: () => load(), _norm: norm, _greetOnly: greetOnly };
+}
+
+const HELP = [
+  "<b>UVIX javob boti</b>",
+  "• Yangi mijozga salom va menyu beraman. Oldin yozgan yoki ochiq buyurtmasi bor mijozga yozmayman, xabarini sizga yuboraman.",
+  "• Muddat va narxni o'zim aytmayman: «aniqlab aytaman» deyman va sizga yuboraman.",
+  "• Bildirishnomadagi «Javob berish»ni bosing va matn yoki ovoz yuboring: chiroyli qilib sizning nomingizdan yuboraman.",
+  "• /manzil matn — manzilni saqlash",
+  "• /ishvaqti matn — ish vaqtini saqlash",
+  "• /xulosa — hozirgi xulosa",
+  "• Ish rasmlari kanalidan bitta postni shu yerga forward qiling: kanal ulanadi.",
+].join("\n");
+
+// ---------- Dizayn variantlarini qidirish (kalit bo'lsa) ----------
+function createDesignSearch({ env = process.env, fetchImpl = (...a) => fetch(...a), ai } = {}) {
+  const F = fetchImpl;
+  const providers = [];
+  const getJson = async (url, headers) => { const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 15000); try { const r = await F(url, { headers, signal: ac.signal }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return await r.json(); } finally { clearTimeout(t); } };
+  if (env.ADOBE_STOCK_API_KEY) providers.push(async (q, n) => {
+    const u = new URL("https://stock.adobe.io/Rest/Media/1/Search/Files");
+    u.searchParams.set("locale", "en_US"); u.searchParams.set("search_parameters[words]", q); u.searchParams.set("search_parameters[limit]", String(n));
+    for (const c of ["id", "title", "thumbnail_url", "thumbnail_500_url"]) u.searchParams.append("result_columns[]", c);
+    const j = await getJson(u, { "x-api-key": env.ADOBE_STOCK_API_KEY, "X-Product": env.ADOBE_STOCK_PRODUCT || "UVIX/1.0" });
+    return (j.files || []).map((f) => ({ src: "Adobe Stock", thumb: f.thumbnail_500_url || f.thumbnail_url, page: `https://stock.adobe.com/images/${f.id}` }));
+  });
+  if (env.SHUTTERSTOCK_TOKEN) providers.push(async (q, n) => {
+    const u = new URL("https://api.shutterstock.com/v2/images/search"); u.searchParams.set("query", q); u.searchParams.set("per_page", String(n));
+    const j = await getJson(u, { Authorization: `Bearer ${env.SHUTTERSTOCK_TOKEN}` });
+    return (j.data || []).map((d) => ({ src: "Shutterstock", thumb: d.assets?.preview_1000?.url || d.assets?.preview?.url, page: `https://www.shutterstock.com/image-photo/${d.id}` }));
+  });
+  if (env.GOOGLE_CSE_KEY && env.GOOGLE_CSE_ID) providers.push(async (q, n) => {
+    const u = new URL("https://www.googleapis.com/customsearch/v1");
+    u.searchParams.set("key", env.GOOGLE_CSE_KEY); u.searchParams.set("cx", env.GOOGLE_CSE_ID); u.searchParams.set("q", `${q} site:pinterest.com`); u.searchParams.set("searchType", "image"); u.searchParams.set("num", String(Math.min(n, 10)));
+    const j = await getJson(u, {});
+    return (j.items || []).map((it) => ({ src: "Pinterest (g'oya)", thumb: it.link, page: it.image?.contextLink || "" }));
+  });
+  if (!providers.length) return null;
+  return async function search(query, total = 10) {
+    let q = query;
+    if (ai?.status?.().ready && /[^\x00-\x7f]|\b(va|uchun|bo'lsin|kerak)\b/i.test(query)) {
+      try { const j = await ai.extract("Translate the client's wall-art/design request into short English stock photo search keywords (2-5 words). JSON only: {\"q\":\"...\"}", JSON.stringify({ request: query })); if (j?.q) q = String(j.q).slice(0, 80); } catch { /* xom so'z bilan qidiramiz */ }
+    }
+    const per = providers.map((_, i) => Math.floor(total / providers.length) + (i < total % providers.length ? 1 : 0));
+    const lists = await Promise.all(providers.map((p, i) => p(q, per[i]).catch(() => [])));
+    return lists.flat().filter((v) => v.thumb && /^https:\/\//.test(v.thumb)).slice(0, total);
+  };
+}
+
+// ---------- Instagram yuborish (Meta Graph API) ----------
+function createInstagramSender({ env = process.env, fetchImpl = (...a) => fetch(...a) } = {}) {
+  if (!env.IG_ACCESS_TOKEN) return null;
+  const base = (env.IG_API_BASE || "https://graph.instagram.com/v21.0").replace(/\/$/, "");
+  const acct = env.IG_ACCOUNT_ID || "me";
+  async function post(body) {
+    const r = await fetchImpl(`${base}/${acct}/messages`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.IG_ACCESS_TOKEN}` }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j?.error?.message || `Instagram ${r.status}`);
+    return { mid: j.message_id };
+  }
+  return {
+    async send(id, { text, buttons = [], image } = {}) {
+      if (image) return post({ recipient: { id }, message: { attachment: { type: "image", payload: { url: image } } } });
+      const message = { text: String(text || "").slice(0, 1000) };
+      if (buttons.length) message.quick_replies = buttons.slice(0, 13).map((b) => ({ content_type: "text", title: String(b.text).slice(0, 20), payload: b.data }));
+      return post({ recipient: { id }, message });
+    },
+  };
+}
+function verifyMetaSignature(raw, header, secret) {
+  if (!secret || !raw || !header) return false;
+  const exp = "sha256=" + crypto.createHmac("sha256", secret).update(raw).digest("hex");
+  const a = Buffer.from(String(header)), b = Buffer.from(exp);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// ---------- CRM'dan: oldin yozganmi, ochiq buyurtmasi bormi ----------
+function createCrmLookup(read) {
+  const uname = (s) => String(s || "").replace(/^@/, "").toLowerCase();
+  const leadsOf = (id, username) => {
+    const ls = read("uvix:leads", []); if (!Array.isArray(ls)) return [];
+    const u = uname(username);
+    return ls.filter((l) => l && !l.deletedAt && ((l.telegramChatId && String(l.telegramChatId) === String(id)) || (u && uname(l.telegram || l.telegramUsername || l.username) === u)));
+  };
+  return {
+    isKnown(id, username) {
+      const contacts = read("uvix:telegramContacts", {}) || {};
+      if (contacts[String(id)]) return true;
+      return leadsOf(id, username).length > 0;
+    },
+    hasOpenOrder(id, username) {
+      const ids = new Set(leadsOf(id, username).map((l) => l.id));
+      if (!ids.size) return false;
+      const orders = read("uvix:orders", []);
+      return Array.isArray(orders) && orders.some((o) => o && !o.deletedAt && ids.has(o.leadId) && o.prodStage !== "delivered" && o.status !== "cancelled" && o.status !== "canceled");
+    },
+  };
+}
+
+// ---------- server'ga ulash ----------
+function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdmin, ai, env = process.env, tgBase = "https://api.telegram.org", interval = 60000 }) {
+  const read = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
+  const write = (k, v) => upsertStmt.run(k, JSON.stringify(v));
+  const token = () => env.BUSINESS_BOT_TOKEN || "";
+  async function tg(method, body, signal) {
+    if (!token()) throw new Error("no_token");
+    const r = await fetch(`${tgBase}/bot${token()}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) throw Object.assign(new Error(j.description || `Telegram ${r.status}`), { code: j.error_code || r.status });
+    return j.result;
+  }
+  async function tgFile(fileId) {
+    const f = await tg("getFile", { file_id: fileId });
+    const r = await fetch(`${tgBase}/file/bot${token()}/${f.file_path}`);
+    if (!r.ok) throw new Error(`file ${r.status}`);
+    return Buffer.from(await r.arrayBuffer());
+  }
+  const bot = createBusinessBot({
+    read, write, tg, tgFile, ai,
+    ig: createInstagramSender({ env }),
+    search: createDesignSearch({ env, ai }),
+    crm: createCrmLookup(read),
+    log: (...a) => console.error("Javob boti:", ...a),
+  });
+
+  // Telegram: long polling (webhook sozlash shart emas)
+  let offset = 0, stopped = false, health = { ok: null, problem: "", at: 0 };
+  const ALLOWED = ["message", "callback_query", "channel_post", "business_connection", "business_message"];
+  async function poll() {
+    while (!stopped) {
+      if (!token()) { health = { ok: false, problem: "no_token", at: Date.now() }; await new Promise((r) => setTimeout(r, 60000)); continue; }
+      try {
+        const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 65000);
+        const ups = await tg("getUpdates", { offset, timeout: 50, allowed_updates: ALLOWED }, ac.signal).finally(() => clearTimeout(t));
+        health = { ok: true, problem: "", at: Date.now() };
+        for (const u of ups || []) { offset = u.update_id + 1; await bot.handleUpdate(u).catch((e) => console.error("Javob boti:", e.message)); }
+      } catch (e) {
+        health = { ok: false, problem: String(e.message || e).slice(0, 200), at: Date.now() };
+        await new Promise((r) => setTimeout(r, e.code === 401 ? 300000 : 5000));
+      }
+    }
+  }
+  if (env.NODE_ENV !== "test" && !env.BUSINESS_BOT_DISABLED) { poll(); setInterval(() => { if (token()) bot.tick().catch(() => {}); }, interval).unref?.(); }
+
+  // Instagram webhook (Meta): tasdiqlash va xabarlar
+  app.get("/api/business-bot/instagram", (req, res) => {
+    if (env.IG_VERIFY_TOKEN && req.query["hub.mode"] === "subscribe" && req.query["hub.verify_token"] === env.IG_VERIFY_TOKEN) return res.status(200).send(String(req.query["hub.challenge"] || ""));
+    res.sendStatus(403);
+  });
+  app.post("/api/business-bot/instagram", async (req, res) => {
+    if (!verifyMetaSignature(req.rawBody, req.get("x-hub-signature-256"), env.IG_APP_SECRET)) return res.sendStatus(403);
+    res.sendStatus(200);
+    for (const e of req.body?.entry || []) for (const ev of e.messaging || []) await bot.handleInstagram(ev).catch((err) => console.error("Instagram:", err.message));
+  });
+  // CRM uchun: holat va ertalabki xulosa (keyin Claude Duet ham shundan o'qiydi)
+  app.get("/api/business-bot/status", requireAuth, requireAdmin, (req, res) => {
+    const s = bot.state();
+    res.json({ token: !!token(), polling: health, connected: !!s.conn?.enabled, canReply: !!s.conn?.canReply, instagram: !!env.IG_ACCESS_TOKEN, portfolioChannel: s.portfolio.channelTitle || null, portfolioItems: s.portfolio.items.length });
+  });
+  app.get("/api/business-bot/summary", requireAuth, requireAdmin, (req, res) => res.json(bot.summary()));
+  return { bot, stop: () => { stopped = true; } };
+}
+
+module.exports = { createBusinessBot, createDesignSearch, createInstagramSender, createCrmLookup, verifyMetaSignature, registerBusinessBot, STYLES, DEFAULT_CATS };

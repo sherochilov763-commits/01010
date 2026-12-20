@@ -1,0 +1,286 @@
+// Mijozlarga javob boti (business-bot.js) — 2026-12-20 eskizi qoidalari. Telegram, Instagram, AI va qidiruv soxtalashtiriladi.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import crypto from "node:crypto";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const breq = createRequire(path.resolve(here, "../../backend/package.json"));
+const BB = breq("./business-bot.js");
+
+const OWNER = 111, CLIENT = 555, CONN = "bc-1";
+const T0 = new Date("2026-12-21T10:00:00+05:00");
+
+function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false } = {}) {
+  const db = { ...dbInit };
+  const calls = [];
+  const igSent = [];
+  let mid = 1000;
+  const clock = { t: T0 };
+  const tg = async (method, body) => {
+    calls.push({ method, body });
+    if (method === "createForumTopic") return { message_thread_id: 77 };
+    if (method === "sendMediaGroup") return body.media.map(() => ({ message_id: ++mid }));
+    return { message_id: ++mid };
+  };
+  const ai = {
+    status: () => ({ ready: aiReady, voice: aiReady }),
+    extract: async (_s, user) => ({ text: `Chiroyli: ${JSON.parse(user).sherzod_aytdi}` }),
+    transcribe: async () => "akrildan 3 kunda",
+  };
+  const igApi = ig ? { send: async (id, m) => { igSent.push({ id, ...m }); return { mid: `m${igSent.length}` }; } } : null;
+  const bot = BB.createBusinessBot({
+    read: (k, d) => (k in db ? JSON.parse(JSON.stringify(db[k])) : d),
+    write: (k, v) => { db[k] = JSON.parse(JSON.stringify(v)); },
+    tg, tgFile: async () => Buffer.from("x"), ai, ig: igApi, search,
+    crm: BB.createCrmLookup((k, d) => (k in db ? db[k] : d)),
+    now: () => clock.t,
+  });
+  const connect = () => bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER, first_name: "Sherzod" }, user_chat_id: OWNER, is_enabled: true, rights: { can_reply: true, can_delete_sent_messages: true } } });
+  const fromClient = (text, extra = {}, id = CLIENT, name = "Aziz") => bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id, type: "private" }, from: { id, first_name: name }, text, ...extra } });
+  const toClient = () => calls.filter((c) => c.body?.business_connection_id === CONN && c.method.startsWith("send"));
+  const toOwner = () => calls.filter((c) => String(c.body?.chat_id) === String(OWNER));
+  const clear = () => { calls.length = 0; };
+  return { bot, db, calls, igSent, clock, connect, fromClient, toClient, toOwner, clear };
+}
+const allText = (calls) => calls.map((c) => [c.body?.text, c.body?.caption, ...(c.body?.media || []).map((m) => m.caption)].filter(Boolean).join(" ")).join("\n");
+
+test("yangi mijoz salom bersa — salom va 5 mavzu tugmasi, faqat bir marta", async () => {
+  const s = setup(); await s.connect(); s.clear();
+  await s.fromClient("Assalomu alaykum");
+  const out = s.toClient();
+  assert.equal(out.length, 1);
+  assert.match(out[0].body.text, /xush kelibsiz.*nima qiziqtiryapti/i);
+  const labels = out[0].body.reply_markup.inline_keyboard.flat().map((b) => b.text);
+  assert.deepEqual(labels, ["Narx bilish", "Qilgan ishlarimiz", "Dizayn g'oyalari", "Manzil", "Ish vaqti"]);
+  s.clear();
+  await s.fromClient("salom");
+  assert.equal(s.toClient().length, 0, "ikkinchi salomga menyu qayta chiqmaydi");
+});
+
+test("oldin yozgan mijozga bot yozmaydi, xabar sizga keladi (Eski mijoz / Ochiq buyurtma)", async () => {
+  const s = setup({ db: {
+    "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } },
+    "uvix:leads": [{ id: "L1", telegramChatId: "777" }],
+    "uvix:orders": [{ id: "O1", leadId: "L1", prodStage: "printing" }],
+  } });
+  await s.connect(); s.clear();
+  await s.fromClient("Assalomu alaykum, bizning ish qachon tayyor?");
+  assert.equal(s.toClient().length, 0);
+  assert.match(allText(s.toOwner()), /Eski mijoz/);
+  assert.match(allText(s.toOwner()), /Bot mijozga hech narsa yozmadi/);
+  s.clear();
+  await s.fromClient("Salom, ish qachon tayyor?", {}, 777, "Dilnoza");
+  assert.equal(s.toClient().length, 0);
+  assert.match(allText(s.toOwner()), /Ochiq buyurtma/);
+  s.clear();
+  await s.fromClient("yana bir savol", {}, 777, "Dilnoza");
+  assert.equal(s.toOwner().length, 0, "suhbat davom etsa — 3 soatda bir marta");
+});
+
+test("narx va muddatni bot o'zi aytmaydi, sizga «Narx so'radi» bilan keladi", async () => {
+  const s = setup(); await s.connect(); s.clear();
+  await s.fromClient("Assalomu alaykum. 1x2 metr banner qancha turadi?");
+  const t = s.toClient()[0].body.text;
+  assert.equal(t, "Va alaykum assalom! Narxini hozir aniqlab aytamiz.");
+  assert.doesNotMatch(t, /\d/);
+  assert.match(allText(s.toOwner()), /Narx so'radi/);
+  assert.equal(s.bot.summary().waiting[0].price, true);
+});
+
+test("«qila olasizmi?» — ma'lum ishga «Ha, qilib beramiz», noma'lumiga «aniqlab aytaman»; «qila olmaymiz» hech qachon", async () => {
+  const s = setup(); await s.connect(); s.clear();
+  await s.fromClient("Akril harflar qilasizlarmi?");
+  assert.equal(s.toClient()[0].body.text, "Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.");
+  s.clear();
+  await s.fromClient("Mebel ham qilasizlarmi?", {}, 556, "Malika");
+  assert.match(s.toClient()[0].body.text, /aniqlab aytaman/);
+  assert.match(allText(s.toOwner()), /Aniqlash kerak/);
+  s.clear();
+  await s.fromClient("Uyimni yuvish xizmati bormi?", {}, 557, "Jasur");
+  assert.equal(s.toClient()[0].body.text, "Buni hozir aniqlab aytaman.", "«uv» so'z ichida mos kelmaydi");
+  assert.doesNotMatch(allText(s.calls), /qila olmaymiz|qilmaymiz/i);
+});
+
+test("rasm yuborsa — mijozga qisqa javob, sizga rasm va tugmalar", async () => {
+  const s = setup(); await s.connect(); s.clear();
+  await s.fromClient(undefined, { caption: "Shunaqa yozuv qilib berasizmi? Eni 2 metr.", photo: [{ file_id: "small" }, { file_id: "big" }] });
+  assert.equal(s.toClient()[0].body.text, "Ha, qilib beramiz. Muddati va narxini hozir aniqlab aytaman.");
+  const n = s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(OWNER));
+  assert.equal(n.body.photo, "big");
+  assert.deepEqual(n.body.reply_markup.inline_keyboard[0].map((b) => b.text), ["Javob berish", "Keyinroq"]);
+  assert.match(n.body.caption, /Mijozga ketdi/);
+});
+
+test("sizning javobingiz chiroyli qilib mijozga ketadi va qaytarib olsa bo'ladi", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Rasm bor, yozuv qilasizlarmi?");
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "q1", from: { id: OWNER }, data: `bb:r:tg:${CLIENT}`, message: { message_id: 1, chat: { id: OWNER } } } });
+  assert.match(allText(s.toOwner()), /javobingizni yozing/);
+  s.clear();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "ha qilamiz 3 kunda" } });
+  const sent = s.toClient()[0];
+  assert.equal(sent.body.text, "Chiroyli: ha qilamiz 3 kunda");
+  const conf = s.toOwner().find((c) => /nomingizdan ketdi/.test(c.body.text));
+  const undo = conf.body.reply_markup.inline_keyboard[0][0];
+  assert.equal(undo.text, "Qaytarib olish");
+  assert.equal(s.bot.summary().waiting.length, 0);
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "q2", from: { id: OWNER }, data: undo.callback_data, message: { message_id: 9, chat: { id: OWNER } } } });
+  const del = s.calls.find((c) => c.method === "deleteBusinessMessages");
+  assert.deepEqual(del.body, { business_connection_id: CONN, message_ids: [Number(undo.callback_data.split(":")[2])] });
+});
+
+test("ovozli javob matnga o'giriladi; bildirishnomaga reply qilsa ham bo'ladi; begona odam tugmani bosolmaydi", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Peshtoq qilasizlarmi?");
+  const notifId = Number(Object.entries(s.bot.state().notif).find(([, k]) => k === `tg:${CLIENT}`)[0]);
+  s.clear();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, voice: { file_id: "v1" }, reply_to_message: { message_id: notifId } } });
+  assert.equal(s.toClient()[0]?.body.text, "Chiroyli: akrildan 3 kunda");
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "q3", from: { id: 999 }, data: `bb:r:tg:${CLIENT}`, message: { message_id: 1, chat: { id: 999 } } } });
+  assert.equal(s.toOwner().length, 0);
+});
+
+test("siz mijoz chatida o'zingiz yozsangiz, bot shu mijozga boshqa yozmaydi; 24 soatdan keyin ham jim", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Assalomu alaykum");
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id: CLIENT, type: "private" }, from: { id: OWNER }, text: "Salom, ayting" } });
+  s.clear();
+  await s.fromClient("Narxi qancha?");
+  assert.equal(s.toClient().length, 0);
+  const s2 = setup(); await s2.connect();
+  await s2.fromClient("Assalomu alaykum");
+  s2.clock.t = new Date(T0.getTime() + 25 * 3600 * 1000);
+  s2.clear();
+  await s2.fromClient("Yana salom, narxi qancha?");
+  assert.equal(s2.toClient().length, 0);
+  assert.match(allText(s2.toOwner()), /Eski mijoz/);
+});
+
+test("manzil: saqlangan bo'lsa aytadi, bo'lmasa «aniqlab aytaman» va sizga", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Assalomu alaykum");
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "a", from: { id: CLIENT }, data: "bc:m:addr", message: { chat: { id: CLIENT } } } });
+  assert.equal(s.toClient()[0].body.text, "Manzilni hozir aniqlab aytaman.");
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "/manzil Chilonzor 5" } });
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "b", from: { id: CLIENT }, data: "bc:m:addr", message: { chat: { id: CLIENT } } } });
+  assert.match(s.toClient()[0].body.text, /^Manzil: Chilonzor 5/);
+});
+
+test("dizayn: 5 uslub + «O'z fikringiz bormi?», g'oya bo'yicha 10 variant, raqam tanlansa sizga manbasi bilan", async () => {
+  const variants = Array.from({ length: 10 }, (_, i) => ({ src: i < 4 ? "Adobe Stock" : i < 7 ? "Shutterstock" : "Pinterest (g'oya)", thumb: `https://img/${i + 1}.jpg`, page: `https://page/${i + 1}` }));
+  const s = setup({ search: async () => variants }); await s.connect();
+  await s.fromClient("Assalomu alaykum");
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "d", from: { id: CLIENT }, data: "bc:m:design", message: { chat: { id: CLIENT } } } });
+  const [styles, own] = s.toClient();
+  assert.deepEqual(styles.body.reply_markup.inline_keyboard.flat().map((b) => b.text), ["Abstrakt", "Tabiat", "Shahar", "Minimalizm", "Bolalar uchun"]);
+  assert.equal(own.body.text, "O'z fikringiz bormi? Yozib yuboring, shunga qarab aniqlashtirib taklif beramiz.");
+  s.clear();
+  await s.fromClient("Dunyo xaritasi bo'lsin");
+  const g = s.calls.find((c) => c.method === "sendMediaGroup");
+  assert.equal(g.body.media.length, 10);
+  assert.equal(g.body.media[6].caption, "7 · Shutterstock");
+  s.clear();
+  await s.fromClient("7");
+  assert.equal(s.toClient()[0].body.text, "Zo'r, 7-variantni tanladingiz. O'lchamini kelishib, hozir aniqlab aytamiz.");
+  assert.match(allText(s.toOwner()), /7-variantni tanladi · Shutterstock[\s\S]*https:\/\/page\/7/);
+});
+
+test("qidiruv sozlanmagan bo'lsa — mijozga «tayyorlab yuboramiz», sizga g'oyasi", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Do'konga chiroyli narsa kerak");
+  s.clear();
+  await s.fromClient("Dunyo xaritasi");
+  assert.match(s.toClient()[0].body.text, /variantlarni tayyorlab yuboramiz/);
+  assert.match(allText(s.toOwner()), /Mijoz g'oyasi: Dunyo xaritasi/);
+});
+
+test("qilgan ishlar: kanal forward bilan ulanadi, yangi rasmga bo'lim so'raladi, mijozga shu bo'limdan ko'rsatiladi", async () => {
+  const s = setup(); await s.connect();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, forward_origin: { type: "channel", chat: { id: -100500, title: "UVIX ishlar" } } } });
+  s.clear();
+  await s.bot.handleUpdate({ channel_post: { chat: { id: -100500 }, photo: [{ file_id: "p1" }], caption: "Shisha stol" } });
+  const ask = s.toOwner()[0];
+  assert.match(ask.body.text, /shisha ishiga o'xshaydi/);
+  const btn = ask.body.reply_markup.inline_keyboard.flat().find((b) => b.text === "Shisha (taxmin)");
+  await s.bot.handleUpdate({ callback_query: { id: "p", from: { id: OWNER }, data: btn.callback_data, message: { message_id: 5, chat: { id: OWNER } } } });
+  assert.equal(s.bot.state().portfolio.items[0].cat, "Shisha");
+  await s.fromClient("Assalomu alaykum");
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "w", from: { id: CLIENT }, data: "bc:m:works", message: { chat: { id: CLIENT } } } });
+  const menu = s.toClient()[0];
+  assert.deepEqual(menu.body.reply_markup.inline_keyboard.flat().map((b) => b.text), ["Shisha"]);
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "w2", from: { id: CLIENT }, data: menu.body.reply_markup.inline_keyboard[0][0].callback_data, message: { chat: { id: CLIENT } } } });
+  assert.ok(s.calls.find((c) => c.method === "sendPhoto" && c.body.photo === "p1"));
+  assert.match(allText(s.toClient()), /Shisha ishlaridan namunalar/);
+});
+
+test("Instagram Direct: menyu tugma bo'lib ketadi, sizga alohida bo'limda keladi; siz Instagram'da yozsangiz bot jim", async () => {
+  const s = setup({ ig: true }); await s.connect(); s.clear();
+  await s.bot.handleInstagram({ sender: { id: "ig9" }, recipient: { id: "page" }, message: { mid: "x1", text: "Salom" } });
+  assert.match(s.igSent[0].text, /xush kelibsiz/);
+  assert.equal(s.igSent[0].buttons.length, 5);
+  await s.bot.handleInstagram({ sender: { id: "ig9" }, recipient: { id: "page" }, message: { mid: "x2", text: "Narxi qancha?" } });
+  const n = s.toOwner().find((c) => /Narx so'radi/.test(c.body.text || ""));
+  assert.match(n.body.text, /\[Instagram\]/);
+  assert.equal(n.body.message_thread_id, 77);
+  await s.bot.handleInstagram({ sender: { id: "page" }, recipient: { id: "ig9" }, message: { mid: "own", is_echo: true, text: "Narxi 100" } });
+  const before = s.igSent.length;
+  await s.bot.handleInstagram({ sender: { id: "ig9" }, recipient: { id: "page" }, message: { mid: "x3", text: "Rahmat, manzil qayerda?" } });
+  assert.equal(s.igSent.length, before);
+});
+
+test("ertalabki xulosa: kim yozdi, kim javob kutyapti, narx so'raganlar", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Narxi qancha?", {}, 1, "Dilnoza");
+  await s.fromClient("Assalomu alaykum", {}, 2, "Bekzod");
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id: 2, type: "private" }, from: { id: OWNER }, text: "Salom" } });
+  const sum = s.bot.summary();
+  assert.equal(sum.total, 2);
+  assert.deepEqual(sum.waiting.map((w) => w.name), ["Dilnoza"]);
+  assert.match(s.bot.summaryText(sum), /2 kishi yozdi, 1 tasi javob kutyapti[\s\S]*Dilnoza.*\[Narx so'radi\]/);
+  s.clear();
+  s.clock.t = new Date("2026-12-22T08:31:00+05:00");
+  await s.bot.tick();
+  await s.bot.tick();
+  assert.equal(s.toOwner().length, 1, "kuniga bir marta");
+});
+
+test("bot o'zi yuborgan xabar qaytib kelsa — e'tibor bermaydi; guruh xabarlari ham", async () => {
+  const s = setup(); await s.connect(); s.clear();
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id: CLIENT, type: "private" }, from: { id: OWNER }, sender_business_bot: { id: 1 }, text: "x" } });
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id: -5, type: "group" }, from: { id: 9 }, text: "salom" } });
+  assert.equal(s.calls.length, 0);
+});
+
+test("Meta imzosi tekshiriladi", () => {
+  const raw = Buffer.from('{"a":1}');
+  const sig = "sha256=" + crypto.createHmac("sha256", "s3").update(raw).digest("hex");
+  assert.equal(BB.verifyMetaSignature(raw, sig, "s3"), true);
+  assert.equal(BB.verifyMetaSignature(raw, sig, "boshqa"), false);
+  assert.equal(BB.verifyMetaSignature(raw, sig, ""), false);
+});
+
+test("dizayn qidiruvi 10 tani manbalarga teng bo'ladi (4/3/3)", async () => {
+  const asked = {};
+  const fetchImpl = async (url) => {
+    const u = new URL(url);
+    if (u.host === "stock.adobe.io") { const n = Number(u.searchParams.get("search_parameters[limit]")); asked.adobe = n; return { ok: true, json: async () => ({ files: Array.from({ length: n }, (_, i) => ({ id: i, thumbnail_500_url: `https://a/${i}` })) }) }; }
+    if (u.host === "api.shutterstock.com") { const n = Number(u.searchParams.get("per_page")); asked.ss = n; return { ok: true, json: async () => ({ data: Array.from({ length: n }, (_, i) => ({ id: i, assets: { preview: { url: `https://s/${i}` } } })) }) }; }
+    const n = Number(u.searchParams.get("num")); asked.g = n; return { ok: true, json: async () => ({ items: Array.from({ length: n }, (_, i) => ({ link: `https://p/${i}` })) }) };
+  };
+  const search = BB.createDesignSearch({ env: { ADOBE_STOCK_API_KEY: "a", SHUTTERSTOCK_TOKEN: "s", GOOGLE_CSE_KEY: "g", GOOGLE_CSE_ID: "c" }, fetchImpl });
+  const out = await search("world map", 10);
+  assert.deepEqual(asked, { adobe: 4, ss: 3, g: 3 });
+  assert.equal(out.length, 10);
+  assert.equal(BB.createDesignSearch({ env: {} }), null);
+});

@@ -74,7 +74,7 @@ app.use((req, res, next) => {
   res.setHeader("Referrer-Policy", "same-origin");
   next();
 });
-app.use(express.json({ limit: "5mb" }));
+app.use(express.json({ limit: "5mb", verify: (req, _res, buf) => { if (req.originalUrl.startsWith("/api/business-bot/instagram")) req.rawBody = buf; } }));
 
 // ---- JWT sekret kaliti — birinchi ishga tushirilganda yaratiladi va faylga saqlanadi
 // (server qayta ishga tushirilganda ham eski tokenlar amal qilishda davom etishi uchun) ----
@@ -685,6 +685,8 @@ const voiceLog = require("./voice-log")(app, {
   interval: process.env.UVIX_WORKLOG_MS ? Number(process.env.UVIX_WORKLOG_MS) : 30000,
 });
 staffBot.onMessage((m) => voiceLog.handle(m));
+// Mijozlarga javob boti (Telegram Business + Instagram Direct): token — BUSINESS_BOT_TOKEN (Railway o'zgaruvchisi)
+require("./business-bot").registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdmin, ai: voiceAi });
 // CRM ichidagi mikrofon: gap → to'ldirilgan forma (server hech narsa saqlamaydi)
 require("./voice-command")(app, { getStmt, upsertStmt, readEmployees, requireAuth, ai: voiceAi });
 
