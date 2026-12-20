@@ -361,22 +361,23 @@ test("mijoz 30 daqiqa javob kutsa — sizga bir marta eslatma; javob bersangiz e
 
 test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; Chatlar avtojavobi yoqilgan bo'lsa yo'q; eski mijozga yo'q", async () => {
   const hours = { isWork: () => false, from: () => "09:00", externalAway: () => false };
-  const s = setup({ hours }); await s.connect(); s.clear();
+  const NIGHT = new Date(T0.getTime() + 11 * 3600 * 1000); // 21:00 — botning ish vaqti 10:00–19:00
+  const s = setup({ hours }); s.clock.t = NIGHT; await s.connect(); s.clear();
   await s.fromClient("Assalomu alaykum. Banner narxi qancha?");
   const texts = s.toClient().map((c) => c.body.text);
   assert.equal(texts.length, 2);
-  assert.equal(texts[1], "Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab soat 09:00 dan keyin beramiz.\n\n— UVIX sun'iy intellekt yordamchisi");
+  assert.equal(texts[1], "Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab soat 10:00 dan keyin beramiz.\n\n— UVIX sun'iy intellekt yordamchisi");
   s.clear();
   await s.fromClient("Yana bir rasm");
   assert.ok(!s.toClient().some((c) => /ish vaqtidan tashqari/.test(c.body.text)), "bir kechada bir marta");
   s.clear();
-  s.clock.t = new Date(T0.getTime() + 2 * 3600 * 1000); await s.bot.tick();
+  s.clock.t = new Date(NIGHT.getTime() + 2 * 3600 * 1000); await s.bot.tick();
   assert.equal(s.toOwner().length, 0, "kechasi eslatma yo'q");
-  const s2 = setup({ hours: { ...hours, externalAway: () => true } }); await s2.connect(); s2.clear();
+  const s2 = setup({ hours: { ...hours, externalAway: () => true } }); s2.clock.t = NIGHT; await s2.connect(); s2.clear();
   await s2.fromClient("Narxi qancha?");
   assert.equal(s2.toClient().length, 1);
   const s3 = setup({ hours, db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * DAY } });
-  await s3.connect(); s3.clear();
+  s3.clock.t = NIGHT; await s3.connect(); s3.clear();
   await s3.fromClient("Narxi qancha?");
   assert.equal(s3.toClient().length, 0);
 });
@@ -500,4 +501,40 @@ test("savollar statistikasiga CRM Chatlar'dagi o'tgan mijoz xabarlari ham qo'shi
   assert.equal(st.fromCrm, 3, "sizning javobingiz, guruh va 30 kundan eskisi kirmaydi; botdagi bilan bir xili bir marta");
   assert.equal(st.fromBot, 1);
   assert.equal(st.top[0].clients, 3);
+});
+
+test("ish vaqti 10:00–19:00; lokatsiya yuborsangiz saqlanadi va manzil so'ragan mijozga nuqta ketadi (har xil so'zlar)", async () => {
+  const s = setup(); await s.connect();
+  assert.equal(s.db["uvix:bizBotCfg"].workFrom, "10:00");
+  assert.equal(s.db["uvix:bizBotCfg"].workTo, "19:00");
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, location: { latitude: 41.31, longitude: 69.28 } } });
+  assert.match(s.toOwner().pop().body.text, /Lokatsiya saqlandi/);
+  const asks = ["Lokatsiya tashlang", "adres qayerda", "Qayerda joylashgansiz?", "Где вы находитесь?", "how to get there? location pls", "Mo'ljal nima?", "Как доехать?"];
+  for (let i = 0; i < asks.length; i++) {
+    s.clear();
+    await s.fromClient(asks[i], {}, 7000 + i, "M" + i);
+    const loc = s.calls.find((c) => c.method === "sendLocation");
+    assert.ok(loc, asks[i]);
+    assert.deepEqual([loc.body.latitude, loc.body.longitude], [41.31, 69.28]);
+  }
+  s.clock.t = new Date(T0.getTime() + 9.5 * 3600 * 1000); // 19:30
+  s.clear();
+  await s.fromClient("Narxi qancha?", {}, 8001, "Kech");
+  assert.match(allText(s.toClient()), /ertalab soat 10:00 dan keyin/);
+});
+
+test("ruscha yozgan mijozga — ruscha matnlar (tanishtiruv, narx, ish vaqtidan keyin, uzr)", async () => {
+  const s = setup(); await s.connect(); s.clear();
+  await s.fromClient("Здравствуйте, сколько стоит баннер 1х2?");
+  assert.equal(s.toClient()[0].body.text, "Здравствуйте! Я ИИ-помощник UVIX. Цену сейчас уточним.");
+  s.clear();
+  await s.fromClient("Можно сделать буквы из акрила?");
+  assert.equal(s.toClient()[0].body.text, "Да, сделаем. Сроки и цену сейчас уточню.");
+  const s2 = setup(); await s2.connect(); s2.clear();
+  await s2.fromClient("Привет");
+  assert.equal(s2.toClient()[0].body.text, "Здравствуйте! Я ИИ-помощник UVIX. Добро пожаловать в UVIX Print. Что вас интересует?");
+  assert.deepEqual(s2.toClient()[0].body.reply_markup.inline_keyboard.flat().map((b) => b.text), ["Узнать цену", "Наши работы", "Идеи дизайна", "Адрес", "Время работы"]);
+  const s3 = setup(); await s3.connect(); s3.clear();
+  await s3.fromClient("Салом, нарх қанча?");
+  assert.match(s3.toClient()[0].body.text, /sun'iy intellekt yordamchisiman/, "o'zbekcha kirillcha — o'zbekcha javob");
 });
