@@ -604,3 +604,20 @@ test("2 hafta yozmagan mijozning mavzusi yopiladi, qaytib yozsa qayta ochiladi",
   assert.ok(s.calls.find((c) => c.method === "reopenForumTopic" && c.body.message_thread_id === 77));
   assert.equal(s.calls.filter((c) => c.method === "createForumTopic").length, 0, "yangi mavzu ochilmaydi");
 });
+
+test("eski mijoz manzil so'rasa: imzoli iliq salom + lokatsiya; boshqa gapga jim", async () => {
+  const s = setup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * 24 * 3600 * 1000 } });
+  await s.connect();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, location: { latitude: 41.31, longitude: 69.28 } } });
+  s.clear();
+  await s.fromClient("Lokatsiya");
+  const msgs = s.toClient();
+  assert.equal(msgs[0].body.text, "Assalomu alaykum! Sizni yana ko'rganimizdan xursandmiz. Mana manzilimiz, kelishingizni kutamiz.\n\n— UVIX sun'iy intellekt yordamchisi");
+  assert.ok(s.calls.find((c) => c.method === "sendLocation"));
+  s.clear();
+  await s.fromClient("Где вы?");
+  assert.match(s.toClient()[0].body.text, /^Здравствуйте! Рады видеть вас снова\..*ИИ-помощник UVIX$/s);
+  s.clear();
+  await s.fromClient("ish qachon tayyor?");
+  assert.equal(s.toClient().length, 0);
+});

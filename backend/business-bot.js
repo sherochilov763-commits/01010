@@ -21,6 +21,7 @@ const KEY_QS = "uvix:bizBotQs"; // mijoz savollari (bilim varag'i uchun): faqat 
 const QS_MAX = 5000, QS_DAYS = 90;
 const STOP = new Set(["assalom", "assalomalekum", "alekum", "aleykum", "алейкум", "алайкум", "ассаламу", "ассалому", "ассалом", "салом", "oka", "yaxshimisz", "яхшимисиз", "xop", "hop", "хоп", "rahmat", "raxmat", "рахмат", "раҳмат", "boladi", "bo'ladi", "хорошо", "вот", "mana", "ладно", "понятно", "stiker", "media", "xabar", "bo'sh", "assalomu", "alaykum", "salom", "salam", "aka", "opa", "uka", "ham", "va", "bu", "shu", "uchun", "bilan", "men", "siz", "sizlar", "biz", "bor", "edi", "ekan", "kerak", "iltimos", "rahmat", "yaxshimisiz", "qalaysiz", "здравствуйте", "привет", "пожалуйста", "спасибо"]);
 const TOPICS = [["Narx", "price"], ["Manzil", "addr"], ["Ish vaqti", "hours"], ["Qila olasizmi", "can"], ["Dizayn", "design"], ["Qilgan ishlar", "works"]];
+const OWNER_RECENT_MS = 10 * 60 * 1000; // siz shu chatda yaqinda yozgan bo'lsangiz, bot eski mijozga aralashmaydi
 const SESSION_MS = 24 * 3600 * 1000; // yangi mijoz bilan bot shuncha vaqt gaplashadi, keyin «oldin yozgan» bo'ladi
 const AUTO_DAILY_MAX = 8; // bitta mijozga kuniga ko'pi bilan shuncha avtojavob
 const QUIET_NOTIFY_MS = 3 * 3600 * 1000; // eski mijoz suhbati davom etsa — bildirishnoma 3 soatda 1 marta
@@ -52,6 +53,7 @@ const T = {
   gotPhoto: "Rasmni oldim, ko'rib chiqib hozir javob beraman.",
   got: "Xabaringizni oldim, hozir javob beraman.",
   welcomeBack: "Yaxshimisiz? Xabaringizni oldim, hozir javob beraman.",
+  oldAddr: (addr) => `Assalomu alaykum! Sizni yana ko'rganimizdan xursandmiz. Mana manzilimiz, kelishingizni kutamiz.${addr ? `\nManzil: ${addr}` : ""}\n\n— UVIX sun'iy intellekt yordamchisi`,
   away: (from) => `Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab${from ? ` soat ${from} dan keyin` : ""} beramiz.\n\n— UVIX sun'iy intellekt yordamchisi`,
   sorry: "Kutib qolganingiz uchun uzr! Ustalarimiz hozir ish bilan band, bo'shashlari bilan o'zlari javob berishadi. Sabr qilganingiz uchun rahmat!\n\n— UVIX sun'iy intellekt yordamchisi",
   addrLater: "Manzilni hozir aniqlab aytaman.",
@@ -88,6 +90,7 @@ const T_RU = {
   gotPhoto: "Фото получил, посмотрю и сейчас отвечу.",
   got: "Сообщение получил, сейчас отвечу.",
   welcomeBack: "Как ваши дела? Сообщение получил, сейчас отвечу.",
+  oldAddr: (addr) => `Здравствуйте! Рады видеть вас снова. Вот наш адрес, будем ждать вас.${addr ? `\nАдрес: ${addr}` : ""}${SIGN_RU}`,
   away: (from) => `Сейчас нерабочее время, поэтому ответим утром${from ? ` после ${from}` : ""}.${SIGN_RU}`,
   sorry: `Извините за ожидание! Наши мастера сейчас заняты, как освободятся, ответят сами. Спасибо за терпение!${SIGN_RU}`,
   addrLater: "Адрес сейчас уточню.",
@@ -418,6 +421,15 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (c.mode !== "bot" || (c.ch === "tg" && !st.conn?.canReply)) {
       // Uzoq vaqt (sukut bo'yicha 14 kun) yozmagan eski mijoz: faqat iliq salom (menyusiz), xabar baribir sizga.
       // Ochiq buyurtmasi bo'lsa yoki yaqinda yozishgan bo'lsa — bot jim.
+      // Eski mijoz manzil/lokatsiya so'rasa: qisqa salom + lokatsiya (bot boshqa hech narsa demaydi).
+      // Siz shu chatda 10 daqiqa ichida yozgan bo'lsangiz — bot aralashmaydi.
+      const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
+      if (!media && RX.addr.test(t) && canTalk && (cfg().location || cfg().address) && ms() - (c.lastOwnerAt || 0) > OWNER_RECENT_MS) {
+        log("eski mijoz manzil so'radi — lokatsiya yuborildi");
+        await oldClientAddr(c);
+        await notify(c, { text, tags: ["Manzil so'radi"], sentToClient: c.lastAuto || "" });
+        return save();
+      }
       const away = !prevAt || ms() - prevAt >= cfg().returnDays * 24 * 3600 * 1000;
       if (c.mode === "silent" && away && !openOrder(c) && (c.ch === "ig" ? !!ig : !!st.conn?.canReply)) {
         log("eski mijoz uzoq vaqtdan keyin yozdi — iliq salom");
@@ -462,15 +474,27 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     return save();
   }
 
+  async function sendPin(c, loc) {
+    if (c.ch === "ig") await say(c, `https://maps.google.com/?q=${loc.lat},${loc.lng}`);
+    else if (st.conn?.id && st.conn.canReply) await tg("sendLocation", { business_connection_id: st.conn.id, chat_id: c.id, latitude: loc.lat, longitude: loc.lng }).catch((e) => log("lokatsiya:", e.message));
+  }
+  async function oldClientAddr(c) {
+    const { location: loc, address: addr } = cfg();
+    // imzo bilan keladi, shuning uchun «men sun'iy intellekt yordamchisiman» qo'shilmaydi
+    c.lastAuto = "";
+    if (!canAuto(c)) return false;
+    c.autoCount++;
+    c.lastAuto = L(c).oldAddr(addr);
+    await say(c, c.lastAuto);
+    if (loc) await sendPin(c, loc);
+    return true;
+  }
   async function infoAnswer(c, which, text, pre = (s) => s) {
     const loc = which === "addr" ? cfg().location : null;
     if (loc) { // siz saqlagan lokatsiya: matn (manzil bo'lsa) + xaritadagi nuqta
       const addr = cfg().address;
       const sent = await auto(c, pre(addr ? `${L(c).addr(addr)}\n${L(c).fileLine}` : L(c).map));
-      if (sent) {
-        if (c.ch === "ig") await say(c, `https://maps.google.com/?q=${loc.lat},${loc.lng}`);
-        else if (st.conn?.id && st.conn.canReply) await tg("sendLocation", { business_connection_id: st.conn.id, chat_id: c.id, latitude: loc.lat, longitude: loc.lng }).catch((e) => log("lokatsiya:", e.message));
-      }
+      if (sent) await sendPin(c, loc);
       return;
     }
     const v = cfg()[which === "addr" ? "address" : "hours"];
