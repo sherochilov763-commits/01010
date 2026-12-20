@@ -43,6 +43,7 @@ const T = {
   priceAsk: "Qaysi ish narxini bilmoqchisiz? O'lchamini yozib, rasm yuborsangiz, hozir aniqlab aytamiz.",
   gotPhoto: "Rasmni oldim, ko'rib chiqib hozir javob beraman.",
   got: "Xabaringizni oldim, hozir javob beraman.",
+  welcomeBack: "Assalomu alaykum, yaxshimisiz? Xabaringizni oldim, hozir javob beraman.",
   addrLater: "Manzilni hozir aniqlab aytaman.",
   hoursLater: "Ish vaqtini hozir aniqlab aytaman.",
   fileLine: "Fayl yoki rasmni shu chatga tashlab yuborsangiz bo'ladi.",
@@ -77,7 +78,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   const load = () => { const s = read(KEY, null); return s && typeof s === "object" ? { ...blank(), ...s, portfolio: { ...blank().portfolio, ...(s.portfolio || {}) } } : blank(); };
   let st = load();
   const save = () => write(KEY, st);
-  const cfg = () => { const c = read(KEY_CFG, {}) || {}; return { address: c.address || "", hours: c.hours || "", cats: Array.isArray(c.cats) && c.cats.length ? c.cats : DEFAULT_CATS, products: Array.isArray(c.products) && c.products.length ? c.products : DEFAULT_PRODUCTS }; };
+  const cfg = () => { const c = read(KEY_CFG, {}) || {}; return { returnDays: Number.isFinite(Number(c.returnDays)) && Number(c.returnDays) > 0 ? Number(c.returnDays) : 14, address: c.address || "", hours: c.hours || "", cats: Array.isArray(c.cats) && c.cats.length ? c.cats : DEFAULT_CATS, products: Array.isArray(c.products) && c.products.length ? c.products : DEFAULT_PRODUCTS }; };
   const saveCfg = (patch) => write(KEY_CFG, { ...(read(KEY_CFG, {}) || {}), ...patch });
   const ms = () => now().getTime();
   const ownerId = () => st.conn?.ownerId || null;
@@ -148,7 +149,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     let c = st.clients[key];
     if (!c) {
       const known = ch === "tg" ? !!crm.isKnown?.(id, info.username) : false;
-      c = st.clients[key] = { key, ch, id: String(id), name: info.name || "Mijoz", username: info.username || "", firstAt: ms(), lastAt: ms(), mode: known ? "silent" : "bot", human: false, waiting: false, price: false, stage: null, variants: [], autoDay: "", autoCount: 0, lastNotifAt: 0, lastText: "", known };
+      c = st.clients[key] = { key, ch, id: String(id), name: info.name || "Mijoz", username: info.username || "", firstAt: ms(), lastAt: 0, mode: known ? "silent" : "bot", human: false, waiting: false, price: false, stage: null, variants: [], autoDay: "", autoCount: 0, lastNotifAt: 0, lastText: "", known };
     }
     if (info.name && c.name === "Mijoz") c.name = info.name;
     if (info.username) c.username = info.username;
@@ -173,10 +174,21 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   // Mijozdan kelgan xabar (ikkala kanal uchun)
   async function onClientMessage(c, { text = "", media = null }) {
     const first = !c.lastText && !c.lastMediaAt;
+    const prevAt = Math.max(c.lastAt || 0, c.lastOwnerAt || 0, (c.ch === "tg" && crm.lastContactAt?.(c.id, ms() - 5 * 60 * 1000)) || 0);
     c.lastAt = ms(); c.waiting = true;
     if (text) c.lastText = text.slice(0, 300); if (media) c.lastMediaAt = ms();
     const t = norm(text);
+    log(`mijoz xabari: ${c.ch}, ${c.mode === "bot" ? "yangi mijoz" : c.known ? "oldin yozgan (CRM/Telegram)" : c.human ? "siz yozgansiz" : "eski mijoz"}${c.ch === "tg" && !st.conn?.canReply ? ", javob ruxsati yo'q" : ""}`);
     if (c.mode !== "bot" || (c.ch === "tg" && !st.conn?.canReply)) {
+      // Uzoq vaqt (sukut bo'yicha 14 kun) yozmagan eski mijoz: faqat iliq salom (menyusiz), xabar baribir sizga.
+      // Ochiq buyurtmasi bo'lsa yoki yaqinda yozishgan bo'lsa — bot jim.
+      const away = !prevAt || ms() - prevAt >= cfg().returnDays * 24 * 3600 * 1000;
+      if (c.mode === "silent" && away && !openOrder(c) && (c.ch === "ig" ? !!ig : !!st.conn?.canReply)) {
+        log("eski mijoz uzoq vaqtdan keyin yozdi — iliq salom");
+        await auto(c, T.welcomeBack);
+        await notify(c, { text, media, tags: ["Eski mijoz qaytdi"], sentToClient: T.welcomeBack });
+        return save();
+      }
       if (ms() - (c.lastNotifAt || 0) > QUIET_NOTIFY_MS) await notify(c, { text, media, tags: silentTags(c) });
       return save();
     }
@@ -297,6 +309,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (/^\/manzil\b/.test(text)) { const v = text.replace(/^\/manzil\s*/, ""); saveCfg({ address: v }); await toOwner(v ? `Manzil saqlandi: ${esc(v)}` : "Manzil o'chirildi. Endi bot «aniqlab aytaman» deydi."); return; }
     if (/^\/ishvaqti\b/.test(text)) { const v = text.replace(/^\/ishvaqti\s*/, ""); saveCfg({ hours: v }); await toOwner(v ? `Ish vaqti saqlandi: ${esc(v)}` : "Ish vaqti o'chirildi. Endi bot «aniqlab aytaman» deydi."); return; }
     if (/^\/xulosa\b/.test(text)) { await sendSummary(true); return; }
+    if (/^\/qaytish\b/.test(text)) { const n = Math.round(Number(text.replace(/^\/qaytish\s*/, ""))); if (n > 0 && n <= 365) { saveCfg({ returnDays: n }); await toOwner(`Saqlandi: ${n} kun yozmagan eski mijozga iliq salom beraman.`); } else await toOwner(`Hozir: ${cfg().returnDays} kun. O'zgartirish: /qaytish 14`); return; }
+    if (/^\/holat\b/.test(text)) { const n = Object.values(st.clients).length; await toOwner(`Ulanish: ${st.conn?.enabled ? "bor" : "yo'q"}, javob ruxsati: ${st.conn?.canReply ? "bor" : "yo'q"}.\nMijozlar: ${n}, shundan yangi (bot javob beradi): ${Object.values(st.clients).filter((c) => c.mode === "bot").length}.`); return; }
     const fo = m.forward_origin;
     if (fo?.type === "channel" && fo.chat?.id) {
       st.portfolio.channelId = String(fo.chat.id); st.portfolio.channelTitle = fo.chat.title || ""; save();
@@ -412,6 +426,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     st = load();
     if (u.business_connection) {
       const bc = u.business_connection;
+      log(`Business ulanish: ${bc.is_enabled !== false ? "yoqilgan" : "o'chirilgan"}, javob ruxsati: ${bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false}`);
       st.conn = { id: bc.id, ownerId: String(bc.user?.id || ""), ownerChat: String(bc.user_chat_id || bc.user?.id || ""), canReply: bc.is_enabled !== false && (bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false), canDelete: !!bc.rights?.can_delete_sent_messages, enabled: bc.is_enabled !== false, at: ms() };
       save();
       if (u.quiet) return;
@@ -444,7 +459,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const m = u.message;
     if (m?.chat?.type === "private") {
       if (ownerId() && String(m.from?.id) === ownerId()) { await onOwnerMessage(m); return; }
-      if (!ownerId() && /^\/start\b/.test(String(m.text || ""))) await tg("sendMessage", { chat_id: m.chat.id, text: "Bu UVIX Print boti. Ulash uchun: Telegram → Sozlamalar → Telegram Business → Chatbotlar → shu botni tanlang." }).catch(() => {});
+      if (!ownerId() && /^\/(start|holat)\b/.test(String(m.text || ""))) await tg("sendMessage", { chat_id: m.chat.id, text: "Bot ishlayapti, lekin Telegram Business ulanishi hali kelmadi. Telegram → Sozlamalar → Telegram Business → Chatbotlar'da botni o'chirib, qayta ulang." }).catch(() => {});
     }
   }
 
@@ -479,6 +494,7 @@ const HELP = [
   "• /manzil matn — manzilni saqlash",
   "• /ishvaqti matn — ish vaqtini saqlash",
   "• /xulosa — hozirgi xulosa",
+  "• /qaytish 14 — necha kun yozmagan eski mijozga iliq salom berish",
   "• Ish rasmlari kanalidan bitta postni shu yerga forward qiling: kanal ulanadi.",
 ].join("\n");
 
@@ -545,7 +561,9 @@ function verifyMetaSignature(raw, header, secret) {
 }
 
 // ---------- CRM'dan: oldin yozganmi, ochiq buyurtmasi bormi ----------
-function createCrmLookup(read) {
+function createCrmLookup(read, db = null) {
+  let lastQ = null;
+  try { if (db) lastQ = db.prepare("SELECT MAX(date) AS d FROM chat_messages WHERE chat_id = ? AND date < ?"); } catch { lastQ = null; }
   const uname = (s) => String(s || "").replace(/^@/, "").toLowerCase();
   const leadsOf = (id, username) => {
     const ls = read("uvix:leads", []); if (!Array.isArray(ls)) return [];
@@ -553,6 +571,11 @@ function createCrmLookup(read) {
     return ls.filter((l) => l && !l.deletedAt && ((l.telegramChatId && String(l.telegramChatId) === String(id)) || (u && uname(l.telegram || l.telegramUsername || l.username) === u)));
   };
   return {
+    // Sizning shaxsiy akkauntingiz orqali saqlangan so'nggi yozishma vaqti (shu xabardan oldingisi)
+    lastContactAt(id, beforeMs) {
+      if (!lastQ) return 0;
+      try { const r = lastQ.get(String(id), new Date(beforeMs).toISOString()); const t = Date.parse(r?.d || ""); return Number.isFinite(t) ? t : 0; } catch { return 0; }
+    },
     isKnown(id, username) {
       const contacts = read("uvix:telegramContacts", {}) || {};
       if (contacts[String(id)]) return true;
@@ -568,10 +591,10 @@ function createCrmLookup(read) {
 }
 
 // ---------- server'ga ulash ----------
-function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdmin, ai, env = process.env, tgBase = "https://api.telegram.org", interval = 60000 }) {
+function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdmin, ai, db = null, env = process.env, tgBase = "https://api.telegram.org", interval = 60000 }) {
   const read = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const write = (k, v) => upsertStmt.run(k, JSON.stringify(v));
-  const token = () => env.BUSINESS_BOT_TOKEN || "";
+  const token = () => String(env.BUSINESS_BOT_TOKEN || "").trim().replace(/^["']+|["']+$/g, "").replace(/\s+/g, "");
   async function tg(method, body, signal) {
     if (!token()) throw new Error("no_token");
     const r = await fetch(`${tgBase}/bot${token()}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal });
@@ -589,23 +612,38 @@ function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdm
     read, write, tg, tgFile, ai,
     ig: createInstagramSender({ env }),
     search: createDesignSearch({ env, ai }),
-    crm: createCrmLookup(read),
+    crm: createCrmLookup(read, db),
     log: (...a) => console.error("Javob boti:", ...a),
   });
+  const say = (...a) => console.log("Javob boti:", ...a);
 
   // Telegram: long polling (webhook sozlash shart emas)
-  let offset = 0, stopped = false, health = { ok: null, problem: "", at: 0 };
+  let offset = 0, stopped = false, health = { ok: null, problem: "", at: 0 }, botName = "";
   const ALLOWED = ["message", "callback_query", "channel_post", "business_connection", "business_message"];
+  const setHealth = (ok, problem = "") => {
+    if (health.ok !== ok || health.problem !== problem) say(ok ? "Telegram'dan xabar olish ishlayapti" : `Telegram bilan muammo: ${problem}`);
+    health = { ok, problem, at: Date.now() };
+  };
   async function poll() {
+    if (!token()) say("BUSINESS_BOT_TOKEN yo'q — bot o'chiq turadi");
+    else {
+      try { const me = await tg("getMe", {}); botName = me.username || ""; say(`ishga tushdi: @${botName}`); }
+      catch (e) { say(`kalit ishlamadi (getMe): ${e.code || ""} ${e.message}`); }
+      try { const wh = await tg("getWebhookInfo", {}); if (wh?.url) { await tg("deleteWebhook", {}); say("eski webhook o'chirildi"); } } catch { /* ixtiyoriy */ }
+    }
     while (!stopped) {
       if (!token()) { health = { ok: false, problem: "no_token", at: Date.now() }; await new Promise((r) => setTimeout(r, 60000)); continue; }
       try {
         const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 65000);
         const ups = await tg("getUpdates", { offset, timeout: 50, allowed_updates: ALLOWED }, ac.signal).finally(() => clearTimeout(t));
-        health = { ok: true, problem: "", at: Date.now() };
-        for (const u of ups || []) { offset = u.update_id + 1; await bot.handleUpdate(u).catch((e) => console.error("Javob boti:", e.message)); }
+        setHealth(true);
+        for (const u of ups || []) {
+          offset = u.update_id + 1;
+          say("yangilanish:", Object.keys(u).filter((k) => k !== "update_id").join(","));
+          await bot.handleUpdate(u).catch((e) => console.error("Javob boti:", e.message));
+        }
       } catch (e) {
-        health = { ok: false, problem: String(e.message || e).slice(0, 200), at: Date.now() };
+        setHealth(false, `${e.code || ""} ${String(e.message || e).slice(0, 200)}`.trim());
         await new Promise((r) => setTimeout(r, e.code === 401 ? 300000 : 5000));
       }
     }
@@ -625,7 +663,7 @@ function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdm
   // CRM uchun: holat va ertalabki xulosa (keyin Claude Duet ham shundan o'qiydi)
   app.get("/api/business-bot/status", requireAuth, requireAdmin, (req, res) => {
     const s = bot.state();
-    res.json({ token: !!token(), polling: health, connected: !!s.conn?.enabled, canReply: !!s.conn?.canReply, instagram: !!env.IG_ACCESS_TOKEN, portfolioChannel: s.portfolio.channelTitle || null, portfolioItems: s.portfolio.items.length });
+    res.json({ token: !!token(), bot: botName ? "@" + botName : null, polling: health, connected: !!s.conn?.enabled, canReply: !!s.conn?.canReply, instagram: !!env.IG_ACCESS_TOKEN, portfolioChannel: s.portfolio.channelTitle || null, portfolioItems: s.portfolio.items.length });
   });
   app.get("/api/business-bot/summary", requireAuth, requireAdmin, (req, res) => res.json(bot.summary()));
   return { bot, stop: () => { stopped = true; } };

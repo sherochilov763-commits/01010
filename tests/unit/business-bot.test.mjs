@@ -13,7 +13,7 @@ const BB = breq("./business-bot.js");
 const OWNER = 111, CLIENT = 555, CONN = "bc-1";
 const T0 = new Date("2026-12-21T10:00:00+05:00");
 
-function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false } = {}) {
+function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {} } = {}) {
   const db = { ...dbInit };
   const calls = [];
   const igSent = [];
@@ -35,7 +35,7 @@ function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false } = 
     read: (k, d) => (k in db ? JSON.parse(JSON.stringify(db[k])) : d),
     write: (k, v) => { db[k] = JSON.parse(JSON.stringify(v)); },
     tg, tgFile: async () => Buffer.from("x"), ai, ig: igApi, search,
-    crm: BB.createCrmLookup((k, d) => (k in db ? db[k] : d)),
+    crm: { ...BB.createCrmLookup((k, d) => (k in db ? db[k] : d)), lastContactAt: (id) => lastContact[id] || 0 },
     now: () => clock.t,
   });
   const connect = () => bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER, first_name: "Sherzod" }, user_chat_id: OWNER, is_enabled: true, rights: { can_reply: true, can_delete_sent_messages: true } } });
@@ -65,7 +65,7 @@ test("oldin yozgan mijozga bot yozmaydi, xabar sizga keladi (Eski mijoz / Ochiq 
     "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } },
     "uvix:leads": [{ id: "L1", telegramChatId: "777" }],
     "uvix:orders": [{ id: "O1", leadId: "L1", prodStage: "printing" }],
-  } });
+  }, lastContact: { [CLIENT]: T0.getTime() - 3 * 24 * 3600 * 1000 } });
   await s.connect(); s.clear();
   await s.fromClient("Assalomu alaykum, bizning ish qachon tayyor?");
   assert.equal(s.toClient().length, 0);
@@ -283,4 +283,35 @@ test("dizayn qidiruvi 10 tani manbalarga teng bo'ladi (4/3/3)", async () => {
   assert.deepEqual(asked, { adobe: 4, ss: 3, g: 3 });
   assert.equal(out.length, 10);
   assert.equal(BB.createDesignSearch({ env: {} }), null);
+});
+
+const DAY = 24 * 3600 * 1000;
+test("2 haftadan ko'p yozmagan eski mijozga faqat iliq salom (menyusiz), xabar sizga ham keladi", async () => {
+  const s = setup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 20 * DAY } });
+  await s.connect(); s.clear();
+  await s.fromClient("Assalomu alaykum, yana bir ish bor edi");
+  const out = s.toClient();
+  assert.equal(out.length, 1);
+  assert.equal(out[0].body.text, "Assalomu alaykum, yaxshimisiz? Xabaringizni oldim, hozir javob beraman.");
+  assert.equal(out[0].body.reply_markup, undefined, "menyu yo'q");
+  assert.match(allText(s.toOwner()), /Eski mijoz qaytdi[\s\S]*Mijozga ketdi/);
+  s.clear();
+  await s.fromClient("Peshtoq kerak edi");
+  assert.equal(s.toClient().length, 0, "salom bir marta, keyin jim");
+});
+
+test("ochiq buyurtmasi bor yoki yaqinda yozishgan eski mijozga — jim; muddatni /qaytish bilan o'zgartirsa bo'ladi", async () => {
+  const s = setup({ db: {
+    "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } },
+    "uvix:leads": [{ id: "L1", telegramChatId: "777" }],
+    "uvix:orders": [{ id: "O1", leadId: "L1", prodStage: "design" }],
+  }, lastContact: { 777: T0.getTime() - 40 * DAY, [CLIENT]: T0.getTime() - 20 * DAY } });
+  await s.connect();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "/qaytish 30" } });
+  s.clear();
+  await s.fromClient("Salom, ish qachon tayyor?", {}, 777, "Dilnoza");
+  assert.equal(s.toClient().length, 0, "ochiq buyurtma — jim");
+  await s.fromClient("Salom");
+  assert.equal(s.toClient().length, 0, "20 kun < 30 kun — jim");
+  assert.match(allText(s.toOwner()), /Ochiq buyurtma[\s\S]*Eski mijoz/);
 });
