@@ -174,6 +174,15 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     return c.autoCount < AUTO_DAILY_MAX;
   }
   // Avtojavob. Mijozga botning birinchi xabari (va 2 haftadan keyingi iliq salom) INTRO bilan boshlanadi.
+  // Bot o'zi boshlagan xabar (salom, iliq salom, «xabaringizni oldim», uzr, «ertalab javob beramiz»):
+  // bitta mijozga kuniga ko'pi bilan BITTA. Mijozning savoli yoki tugmasiga javoblar bu chegaraga kirmaydi.
+  async function initiate(c, text, rows, opts) {
+    const d = tashDay(now());
+    if (c.initDay === d) { c.lastAuto = ""; log("kunlik chegara: bot o'zi boshlagan xabar yuborilmadi"); return false; }
+    const out = await auto(c, text, rows, opts);
+    if (out) c.initDay = d;
+    return out;
+  }
   const withIntro = (text) => `${INTRO} ${String(text).replace(/^(Va alaykum assalom|Assalomu alaykum)[!,.]?\s*/i, "")}`;
   async function auto(c, text, rows, { intro = false } = {}) {
     c.lastAuto = "";
@@ -198,7 +207,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     await route(c, msg);
     const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
     if (c._n && canTalk && (c.mode === "bot" || c._welcomed) && !isWork() && !hours.externalAway?.() && (!c.awaySentAt || ms() - c.awaySentAt > AWAY_REPEAT_MS)) {
-      if (await auto(c, T.away(hours.from?.() || ""))) { c.awaySentAt = ms(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
+      if (await initiate(c, T.away(hours.from?.() || ""))) { c.awaySentAt = ms(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
     }
     delete c._n; delete c._welcomed;
     return save();
@@ -217,7 +226,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       if (c.mode === "silent" && away && !openOrder(c) && (c.ch === "ig" ? !!ig : !!st.conn?.canReply)) {
         log("eski mijoz uzoq vaqtdan keyin yozdi — iliq salom");
         c._welcomed = true;
-        const sent = await auto(c, T.welcomeBack, undefined, { intro: true });
+        const sent = await initiate(c, T.welcomeBack, undefined, { intro: true });
         await notify(c, { text, media, tags: ["Eski mijoz qaytdi"], sentToClient: sent || "" });
         return save();
       }
@@ -240,7 +249,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const hi = first && RX.greet.test(t);
     const pre = (s) => (hi ? `Va alaykum assalom! ${s}` : s);
     // 3) faqat salom
-    if (!media && t && greetOnly(t)) { if (first) await auto(c, T.greet, menuRows()); return save(); }
+    if (!media && t && greetOnly(t)) { if (first) await initiate(c, T.greet, menuRows()); return save(); }
     // 4) narx — hech qachon o'zi aytmaydi
     if (RX.price.test(t)) { c.price = true; const s = pre(T.price); await auto(c, s); await notify(c, { text, media, tags: ["Narx so'radi"], sentToClient: c.lastAuto || s }); return save(); }
     // 5) manzil / ish vaqti
@@ -252,8 +261,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (!media && RX.works.test(t)) { await worksMenu(c, hi); return save(); }
     // 8) boshqa hammasi: qisqa javob + sizga
     const s = pre(media && media.kind === "photo" ? T.gotPhoto : T.got);
-    await auto(c, s, first ? menuRows() : undefined);
-    await notify(c, { text, media, sentToClient: c.lastAuto || s });
+    await initiate(c, s, first ? menuRows() : undefined);
+    await notify(c, { text, media, sentToClient: c.lastAuto || "" });
     return save();
   }
 
@@ -453,7 +462,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       // Bot avval gaplashgan mijozga bir marta uzr (kuniga ko'pi bilan bir marta); siz javob bergan bo'lsangiz — yo'q
       const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
       if (canTalk && c.introduced && (!c.sorryAt || ms() - c.sorryAt > 24 * 3600 * 1000)) {
-        if (await auto(c, T.sorry).catch((e) => { log("uzr:", e.message); return false; })) { c.sorryAt = ms(); log("30 daqiqa — mijozga uzr yuborildi"); }
+        if (await initiate(c, T.sorry).catch((e) => { log("uzr:", e.message); return false; })) { c.sorryAt = ms(); log("30 daqiqa — mijozga uzr yuborildi"); }
       }
       const mins = Math.round((ms() - since) / 60000);
       const r = await toOwner(`<b>Eslatma:</b> ${esc(c.name)}${c.ch === "ig" ? " (Instagram)" : ""} ${mins} daqiqadan beri javobingizni kutyapti.${c.lastText ? `\n«${esc(c.lastText).slice(0, 200)}»` : ""}`, [[{ text: "Javob berish", data: `bb:r:${c.key}` }, { text: "Keyinroq", data: `bb:l:${c.key}` }]]).catch((e) => { log("eslatma:", e.message); return null; });

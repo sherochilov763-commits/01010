@@ -380,3 +380,17 @@ test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; 
   await s3.fromClient("Narxi qancha?");
   assert.equal(s3.toClient().length, 0);
 });
+
+test("bot o'zi boshlagan xabar bitta mijozga kuniga bitta: salomdan keyin uzr ketmaydi, savollarga javob beriladi", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Assalomu alaykum");
+  s.clear();
+  await s.fromClient("Salom");
+  assert.equal(s.toClient().length, 0, "qayta salomga javob yo'q");
+  await s.fromClient("Akril harf qilasizlarmi?");
+  assert.equal(s.toClient().length, 1, "savolga javob — chegaraga kirmaydi");
+  s.clear();
+  s.clock.t = new Date(T0.getTime() + 31 * 60 * 1000); await s.bot.tick();
+  assert.equal(s.toClient().length, 0, "uzr bugun yuborilmaydi — salom allaqachon ketgan");
+  assert.equal(s.toOwner().filter((c) => /Eslatma/.test(c.body.text || "")).length, 1, "sizga eslatma baribir keladi");
+});
