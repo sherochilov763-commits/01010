@@ -183,9 +183,9 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (c.ch === "ig") { if (!ig) return null; const r = await ig.send(c.id, { text, buttons: (rows || []).flat() }); remember(r?.mid); return r; }
     if (!st.conn?.id || !st.conn.canReply) return null;
     const sig = [SIGN, SIGN_RU].find((x) => String(text).endsWith(x));
-    if (sig) { // asosiy matndan ajralib turishi uchun: bo'sh qator, keyin 🤖 va qiya harfli imzo
+    if (sig) { // asosiy matndan ajralib turishi uchun: imzo iqtibos ramkasi ichida, 🤖 va qiya harf
       const body = esc(String(text).slice(0, -sig.length));
-      return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text: `${body}\n\n🤖 <i>${esc(sig.replace(/^\s*— /, ""))}</i>`, parse_mode: "HTML", reply_markup: kb(rows) });
+      return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text: `${body}\n<blockquote>🤖 <i>${esc(sig.replace(/^\s*— /, ""))}</i></blockquote>`, parse_mode: "HTML", reply_markup: kb(rows) });
     }
     return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text, reply_markup: kb(rows) });
   }
