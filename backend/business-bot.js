@@ -19,7 +19,7 @@ const KEY = "uvix:bizBot";
 const KEY_CFG = "uvix:bizBotCfg";
 const KEY_QS = "uvix:bizBotQs"; // mijoz savollari (bilim varag'i uchun): faqat matn, teg, sana; 90 kun, ko'pi 5000 ta
 const QS_MAX = 5000, QS_DAYS = 90;
-const STOP = new Set(["assalomu", "alaykum", "salom", "salam", "aka", "opa", "uka", "ham", "va", "bu", "shu", "uchun", "bilan", "men", "siz", "sizlar", "biz", "bor", "edi", "ekan", "kerak", "iltimos", "rahmat", "yaxshimisiz", "qalaysiz", "здравствуйте", "привет", "пожалуйста", "спасибо"]);
+const STOP = new Set(["assalom", "assalomalekum", "alekum", "aleykum", "алейкум", "алайкум", "ассаламу", "ассалому", "ассалом", "салом", "oka", "yaxshimisz", "яхшимисиз", "xop", "hop", "хоп", "rahmat", "raxmat", "рахмат", "раҳмат", "boladi", "bo'ladi", "хорошо", "вот", "mana", "ладно", "понятно", "stiker", "media", "xabar", "bo'sh", "assalomu", "alaykum", "salom", "salam", "aka", "opa", "uka", "ham", "va", "bu", "shu", "uchun", "bilan", "men", "siz", "sizlar", "biz", "bor", "edi", "ekan", "kerak", "iltimos", "rahmat", "yaxshimisiz", "qalaysiz", "здравствуйте", "привет", "пожалуйста", "спасибо"]);
 const TOPICS = [["Narx", "price"], ["Manzil", "addr"], ["Ish vaqti", "hours"], ["Qila olasizmi", "can"], ["Dizayn", "design"], ["Qilgan ishlar", "works"]];
 const SESSION_MS = 24 * 3600 * 1000; // yangi mijoz bilan bot shuncha vaqt gaplashadi, keyin «oldin yozgan» bo'ladi
 const AUTO_DAILY_MAX = 8; // bitta mijozga kuniga ko'pi bilan shuncha avtojavob
@@ -282,10 +282,19 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
 
   // ---------- savollar statistikasi (bilim varag'i uchun) ----------
   const qKey = (t) => [...new Set(norm(t).replace(/\d+([.,]\d+)?/g, " N ").split(/[^\p{L}N']+/u).map((w) => w.replace(/^'+|'+$/g, "")).filter((w) => w.length >= 3 && !STOP.has(w)))].sort().join(" ");
+  // Savolga o'xshaydimi: «?» bor, mavzu so'zi bor (narx, manzil...) yoki kamida 3 ta mazmunli so'z.
+  // Stiker, bo'sh xabar, salom-alik, «xop», «rahmat» kabilar kirmaydi.
+  const questionKey = (text) => {
+    const t = String(text || "").trim();
+    if (!t || /^\[[^\]]*\]$/.test(t) || /^(📎|🙂)/u.test(t) || greetOnly(norm(t)) || /^\d{1,3}$/.test(t)) return "";
+    const key = qKey(t); if (!key) return "";
+    const n = norm(t);
+    const topical = TOPICS.some(([, k]) => RX[k].test(n));
+    return t.includes("?") || topical || key.split(" ").length >= 3 ? key : "";
+  };
   function logQuestion(c, text) {
     const t = String(text || "").trim();
-    if (!t || greetOnly(norm(t)) || /^\d{1,3}$/.test(t)) return;
-    const key = qKey(t); if (!key) return;
+    const key = questionKey(t); if (!key) return;
     const q = read(KEY_QS, null) || { items: [] };
     const from = ms() - QS_DAYS * 24 * 3600 * 1000;
     q.items = (q.items || []).filter((x) => x.at >= from);
@@ -302,8 +311,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     try {
       crmItems = (crm.clientMessages?.(from) || []).map((m) => {
         const t = String(m.text || "").trim();
-        if (!t || greetOnly(norm(t)) || /^\d{1,3}$/.test(t)) return null;
-        const key = qKey(t); if (!key) return null;
+        const key = questionKey(t); if (!key) return null;
         const id = String(m.chatId).replace(/^on:/, "");
         return { at: m.at, ch: "tg", id, tag: `crm:${m.chatId}`, text: t.slice(0, 300), key, src: "crm" };
       }).filter(Boolean);

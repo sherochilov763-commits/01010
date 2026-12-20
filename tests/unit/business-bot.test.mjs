@@ -538,3 +538,13 @@ test("ruscha yozgan mijozga — ruscha matnlar (tanishtiruv, narx, ish vaqtidan 
   await s3.fromClient("Салом, нарх қанча?");
   assert.match(s3.toClient()[0].body.text, /sun'iy intellekt yordamchisiman/, "o'zbekcha kirillcha — o'zbekcha javob");
 });
+
+test("statistikaga stiker, bo'sh xabar, salom-alik, «xop», «rahmat» kirmaydi; savollar kiradi", async () => {
+  const s = setup(); await s.connect();
+  const junk = ["🙂 Stiker", "[Bo'sh xabar]", "Ассаламу алейкум", "Assalomu Alekum", "Oka yaxshimisiz", "Xop", "Рахмат", "Boladi", "Хорошо", "📎 Media", "Mana aka"];
+  for (let i = 0; i < junk.length; i++) await s.fromClient(junk[i], {}, 5000 + i, "J" + i);
+  await s.fromClient("Peshtoqqa akril harf necha kunda tayyor bo'ladi", {}, 6001, "Q1");
+  await s.fromClient("Ertaga ochiqmisiz", {}, 6002, "Q2");
+  const st = s.bot.questionStats(30);
+  assert.equal(st.total, 2);
+});
