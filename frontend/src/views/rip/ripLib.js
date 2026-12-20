@@ -29,23 +29,26 @@ export const kindOf = (j) => { const n = String(j?.name || "").toLowerCase(); re
 export const FORMATS = [["all", "Hammasi"], ["prn", "PRN"], ["bmp", "BMP"], ["img", "Rasmlar"]];
 export const fmtOk = (j, f) => !f || f === "all" || kindOf(j) === f;
 // Jamiga faqat PRN ish kiradi; Qayta RIP (tasdiqlangan) — kirmaydi: bir fayl ikki marta hisoblanmasin
-export const counted = (j) => j.qayta !== true && kindOf(j) === "prn";
+// printed — chop etilgan PRN (Qayta RIP emas). counted — asosiy m²: qilingan ish (brak va namuna alohida hisoblanadi)
+export const printed = (j) => j.qayta !== true && kindOf(j) === "prn";
+export const counted = (j) => printed(j) && !j.brak && !j.namuna;
 export const sumM2 = (list) => list.reduce((s, j) => s + (Number(j.m2) || 0), 0);
 
-export const MARKS = [["all", "Hammasi"], ["nolink", "Bog'lanmagan"], ["q", "Qayta RIP"], ["b", "Brak"]];
+export const MARKS = [["all", "Hammasi"], ["nolink", "Bog'lanmagan"], ["q", "Qayta RIP"], ["b", "Brak"], ["o", "Namuna (obrazets)"]];
 export function markOk(j, mk) {
-  if (mk === "nolink") return !j.link && counted(j);
+  if (mk === "nolink") return !j.link && printed(j) && !j.namuna;
   if (mk === "q") return j.qayta === true || j.suggestQayta;
   if (mk === "b") return !!j.brak;
+  if (mk === "o") return !!j.namuna;
   return true;
 }
 
 // Oylik brak: brak m² va jami chop etilgan m² dan foizi (Qayta RIP jamiga ham, brakka ham kirmaydi)
 export function brakStats(jobs, monthKey) {
   const m = jobs.filter((j) => String(j.at).startsWith(monthKey));
-  const base = m.filter(counted);
-  const total = sumM2(base), brak = sumM2(base.filter((j) => j.brak));
-  return { total, brak, pct: total ? (brak / total) * 100 : 0, brakCount: base.filter((j) => j.brak).length, qaytaCount: m.filter((j) => j.qayta === true).length };
+  const base = m.filter(printed), b = base.filter((j) => j.brak), o = base.filter((j) => j.namuna && !j.brak);
+  const total = sumM2(base), brak = sumM2(b);
+  return { work: sumM2(m.filter(counted)), workCount: m.filter(counted).length, total, brak, pct: total ? (brak / total) * 100 : 0, brakCount: b.length, namuna: sumM2(o), namunaCount: o.length, qaytaCount: m.filter((j) => j.qayta === true).length };
 }
 
 export function byDay(list) {
@@ -56,10 +59,11 @@ export function byDay(list) {
 export function byClient(list) {
   const m = new Map();
   for (const j of list) {
-    if (!counted(j)) continue;
+    if (!printed(j)) continue;
     const k = j.link?.client || "";
-    const a = m.get(k) || { n: 0, m2: 0, brak: 0 };
-    a.n++; a.m2 += Number(j.m2) || 0; if (j.brak) a.brak += Number(j.m2) || 0;
+    const a = m.get(k) || { n: 0, m2: 0, brak: 0, namuna: 0 };
+    const v = Number(j.m2) || 0;
+    if (j.brak) a.brak += v; else if (j.namuna) a.namuna += v; else { a.n++; a.m2 += v; }
     m.set(k, a);
   }
   return [...m.entries()].sort((a, b) => (a[0] === "" ? 1 : b[0] === "" ? -1 : b[1].m2 - a[1].m2));

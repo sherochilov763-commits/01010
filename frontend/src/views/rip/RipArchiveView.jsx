@@ -2,7 +2,7 @@
 // RIP kompyuteridagi UVIX RIP Arxiv dasturining «RIP hisobot» Excel fayli yuklanadi; har PRN ish — rasm, mm o'lcham, m², sana, DPI.
 // Davr tugmalari, ko'rsatkichlar, oylik brak, Ishlar / Kalendar / Kunlar / Mijozlar, ish tafsiloti (kompyuterda o'ngda, telefonda pastdan).
 // Bog'lash — qo'lda (buyurtma yoki Telegram chat). Belgilar: Qayta RIP (taklif → tasdiq), Brak (qo'lda). Buyurtma kartasiga hech narsa qo'shilmaydi.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Link2, Upload, X } from "lucide-react";
 import { THEME } from "../../theme.js";
 import { useIsMobile } from "../../components/ui.jsx";
@@ -12,11 +12,17 @@ import { fetchRipJobs, linkRipJob, markRipJob, unlinkRipJob } from "../../storag
 import { RipLinkPicker } from "./RipLinkPicker.jsx";
 import { RipImportModal } from "./RipImportModal.jsx";
 import { RipFilterBar, periodLabel } from "./RipFilterBar.jsx";
-import { MON, brakStats, byClient, byDay, counted, dayLabel, dayOf, ddmm, fmtOk, hmOf, inRange, isoDay, markOk, nf, periodRange, sumM2 } from "./ripLib.js";
+import { RipZoom, ZOOM_STEPS } from "./RipZoom.jsx";
+import { MON, brakStats, byClient, byDay, counted, dayLabel, dayOf, ddmm, fmtOk, hmOf, inRange, isoDay, markOk, nf, periodRange, printed, sumM2 } from "./ripLib.js";
 
 const TABS = ["Ishlar", "Kalendar", "Kunlar", "Mijozlar"];
 const Q_COLOR = { bg: "#F1EBFC", fg: "#6D28D9", line: "#E4D8FB" };
 const STEP = 60;
+const N_COLOR = { bg: "#E6F4F1", fg: "#0F766E" };
+// Zichlik: rasm va kalendar o'lchami; tanlov keyingi safar ham eslab qolinadi
+// O'lcham (5 qadam): kartochka eni, kalendar eni, telefonda qator rasmi. Tanlov eslab qolinadi.
+const DCARD = [96, 120, 150, 190, 240], DCAL = [460, 580, 720, 880, 1080], DROW = [36, 44, 52, 64, 80];
+const DKEY = "uvix.rip.zoom";
 
 function ago(iso) {
   if (!iso) return "";
@@ -42,6 +48,25 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const [cal, setCal] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [pickFor, setPickFor] = useState(null);
   const [importing, setImporting] = useState(false);
+  const [dens, setDensRaw] = useState(() => { try { const v = Number(localStorage.getItem(DKEY)); return localStorage.getItem(DKEY) !== null && v >= 0 && v < ZOOM_STEPS ? v : 2; } catch { return 2; } });
+  const setDens = useCallback((v) => { const n = Math.max(0, Math.min(ZOOM_STEPS - 1, v)); setDensRaw(n); try { localStorage.setItem(DKEY, String(n)); } catch { /* xotira yopiq */ } }, []);
+  const paneRef = useRef(null);
+  const zoomable = tab === "Ishlar" || tab === "Kalendar";
+  // Ctrl + g'ildirak (rasmlar ustida) va «-» / «+» tugmalari (yozish maydonida emas)
+  useEffect(() => {
+    if (!zoomable) return undefined;
+    const el = paneRef.current;
+    let acc = 0;
+    const wheel = (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); acc += e.deltaY; if (Math.abs(acc) >= 60) { setDensRaw((v) => { const n = Math.max(0, Math.min(ZOOM_STEPS - 1, v + (acc < 0 ? 1 : -1))); try { localStorage.setItem(DKEY, String(n)); } catch { /* */ } return n; }); acc = 0; } };
+    const keys = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") || e.target?.isContentEditable) return;
+      const m = e.key === "-" || e.key === "_" ? -1 : e.key === "+" || e.key === "=" ? 1 : 0;
+      if (m) { e.preventDefault(); setDensRaw((v) => { const n = Math.max(0, Math.min(ZOOM_STEPS - 1, v + m)); try { localStorage.setItem(DKEY, String(n)); } catch { /* */ } return n; }); }
+    };
+    el?.addEventListener("wheel", wheel, { passive: false });
+    window.addEventListener("keydown", keys);
+    return () => { el?.removeEventListener("wheel", wheel); window.removeEventListener("keydown", keys); };
+  }, [zoomable, jobs === null]); // eslint-disable-line react-hooks/exhaustive-deps
   const today = isoDay(new Date());
   const toast = useCallback((m) => (showToast ? showToast(m) : null), [showToast]);
 
@@ -54,7 +79,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   // Davr + qidiruv + format — belgi sonlari shu ro'yxatdan; keyin belgi filtri
   const base = useMemo(() => all.filter((j) => inRange(j, range) && fmtOk(j, fmt) && (!s || j.name.toLowerCase().includes(s) || (j.link?.client || "").toLowerCase().includes(s))), [all, range[0], range[1], s, fmt]); // eslint-disable-line react-hooks/exhaustive-deps
   const cur = useMemo(() => base.filter((j) => markOk(j, mk)), [base, mk]);
-  const markCounts = useMemo(() => ({ all: base.length, nolink: base.filter((j) => markOk(j, "nolink")).length, q: base.filter((j) => markOk(j, "q")).length, b: base.filter((j) => markOk(j, "b")).length }), [base]);
+  const markCounts = useMemo(() => ({ all: base.length, nolink: base.filter((j) => markOk(j, "nolink")).length, q: base.filter((j) => markOk(j, "q")).length, b: base.filter((j) => markOk(j, "b")).length, o: base.filter((j) => markOk(j, "o")).length }), [base]);
   const job = sel ? all.find((j) => j.id === sel) || null : null;
 
   // O'zgargan ishni ro'yxatga qo'yish (Qayta RIP taklifi boshqa ishlarga ham ta'sir qilishi mumkin — keyin to'liq yangilanadi)
@@ -71,7 +96,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
     toast(`Bog'landi: ${j.link?.client || ""}${j.link?.orderNumber ? ` · #${j.link.orderNumber}` : ""}`);
   }
   function exportExcel() {
-    const rows = cur.map((j) => ({ "Fayl nomi": j.name, Sana: dayOf(j), Vaqt: hmOf(j), "Eni, mm": j.w || "", "Bo'yi, mm": j.h || "", "Maydon, m²": Number(j.m2) || 0, DPI: j.dpi || "", Mijoz: j.link?.client || "", Buyurtma: j.link?.orderNumber || "", Belgi: [j.qayta === true && "Qayta RIP", j.brak && "Brak"].filter(Boolean).join(", ") }));
+    const rows = cur.map((j) => ({ "Fayl nomi": j.name, Sana: dayOf(j), Vaqt: hmOf(j), "Eni, mm": j.w || "", "Bo'yi, mm": j.h || "", "Maydon, m²": Number(j.m2) || 0, DPI: j.dpi || "", Mijoz: j.link?.client || "", Buyurtma: j.link?.orderNumber || "", Belgi: [j.qayta === true && "Qayta RIP", j.brak && "Brak", j.namuna && "Namuna"].filter(Boolean).join(", ") }));
     exportRows(rows, "RIP Arxiv", `RIP_arxiv_${range[0] === "0000-00-00" ? "hammasi" : `${range[0]}_${range[1]}`}.xlsx`, { kind: "xlsx", title: "RIP Arxiv" }).catch((e) => toast(e.message || "Excel chiqmadi"));
   }
 
@@ -85,6 +110,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
     <>
       {j.qayta === true ? <span style={tagS(Q_COLOR.bg, Q_COLOR.fg)}>Qayta RIP</span> : j.suggestQayta ? <span style={tagS(THEME.card, Q_COLOR.fg, true)}>Qayta RIP?</span> : null}
       {j.brak && <span style={tagS(THEME.roseBg, THEME.roseText)}>Brak</span>}
+      {j.namuna && <span style={tagS(N_COLOR.bg, N_COLOR.fg)}>Namuna</span>}
     </>
   );
 
@@ -93,7 +119,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const tList = all.filter((j) => dayOf(j) === today);
   const mList = all.filter((j) => dayOf(j).startsWith(today.slice(0, 7)));
   const curCounted = cur.filter(counted);
-  const noLink = cur.filter((j) => !j.link && counted(j)).length;
+  const noLink = cur.filter((j) => markOk(j, "nolink")).length;
   const bs = brakStats(all, today.slice(0, 7));
   const qaytaInCur = cur.filter((j) => j.qayta === true).length;
 
@@ -122,8 +148,8 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
           <div key={d} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: THEME.muted, marginTop: 4 }}>{dayLabel(d, today)} · {days.get(d).n} ta · {nf(days.get(d).m2)} m²</div>
             {list.map((j) => (
-              <button key={j.id} type="button" data-testid="rip-row" onClick={() => setSel(j.id)} style={{ ...card, display: "grid", gridTemplateColumns: "52px 1fr auto", gap: 9, alignItems: "center", padding: 6, textAlign: "left", cursor: "pointer", font: "inherit", color: THEME.text, width: "100%" }}>
-                <div style={{ width: 52, height: 52, borderRadius: 8, background: `${THEME.chip} center/cover no-repeat`, ...img(j) }} />
+              <button key={j.id} type="button" data-testid="rip-row" onClick={() => setSel(j.id)} style={{ ...card, display: "grid", gridTemplateColumns: `${DROW[dens]}px 1fr auto`, gap: 9, alignItems: "center", padding: 6, textAlign: "left", cursor: "pointer", font: "inherit", color: THEME.text, width: "100%" }}>
+                <div style={{ width: DROW[dens], height: DROW[dens], borderRadius: 8, background: `${THEME.chip} center/cover no-repeat`, ...img(j) }} />
                 <div style={{ minWidth: 0 }}>
                   <b style={{ fontSize: 12.5, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{j.name}</b>
                   <span style={{ fontSize: 11.5, color: THEME.muted }}>{j.w ? `${j.w}×${j.h} mm · ` : ""}{hmOf(j)}</span>
@@ -142,16 +168,16 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
         {groups.map(([d, list]) => (
           <div key={d}>
             <div style={{ fontSize: 13, fontWeight: 600, margin: "2px 0 8px", display: "flex", gap: 8, color: THEME.text }}>{dayLabel(d, today)} <span style={{ color: THEME.muted, fontWeight: 500 }}>{days.get(d).n} ta ish · {nf(days.get(d).m2)} m²</span></div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 10, marginBottom: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill,minmax(${DCARD[dens]}px,1fr))`, gap: dens <= 1 ? 8 : 10, marginBottom: 14 }}>
               {list.map((j) => (
                 <button key={j.id} type="button" data-testid="rip-card" onClick={() => setSel(j.id)} style={{ ...card, borderColor: sel === j.id ? THEME.violet : THEME.border, overflow: "hidden", padding: 0, textAlign: "left", cursor: "pointer", position: "relative", font: "inherit", color: THEME.text }}>
                   <div style={{ aspectRatio: "4/3", background: `${THEME.chip} center/contain no-repeat`, ...img(j) }} />
                   <div style={{ position: "absolute", left: 6, top: 6, display: "flex", gap: 4, flexWrap: "wrap" }}>{tags(j)}</div>
-                  <div style={{ padding: "7px 9px 9px", fontSize: 12, lineHeight: 1.35 }}>
-                    <b style={{ display: "block", fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{j.name}</b>
-                    <span style={{ color: THEME.muted }}>{j.w ? `${j.w} × ${j.h} mm · ${nf(j.m2)} m²` : "o'lcham yo'q"}</span><br />
+                  <div style={{ padding: dens <= 1 ? "5px 7px 6px" : "7px 9px 9px", fontSize: 12, lineHeight: 1.35 }}>
+                    <b style={{ display: "block", fontSize: dens <= 1 ? 11.5 : 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{j.name}</b>
+                    {dens >= 2 && <><span style={{ color: THEME.muted }}>{j.w ? `${j.w} × ${j.h} mm · ${nf(j.m2)} m²` : "o'lcham yo'q"}</span><br />
                     <span style={{ color: THEME.muted }}>{hmOf(j)}</span>
-                    <span style={{ display: "block", marginTop: 3 }}>{linkLine(j)}</span>
+                    <span style={{ display: "block", marginTop: 3 }}>{linkLine(j)}</span></>}
                   </div>
                 </button>
               ))}
@@ -164,7 +190,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   }
   function linkLine(j) {
     if (j.link) return <span style={{ fontSize: 11.5, fontWeight: 600, color: THEME.greenText, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "inline-block", maxWidth: "100%" }}>✓ {j.link.client}{j.link.orderNumber ? ` · ${j.link.orderNumber}` : j.link.kind === "chat" ? " · Telegram" : ""}</span>;
-    if (j.qayta === true) return null;
+    if (j.qayta === true || j.namuna) return null;
     return <span style={{ fontSize: 11.5, fontWeight: 600, color: THEME.amberText }}>bog'lanmagan</span>;
   }
 
@@ -185,20 +211,20 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
           {e && <div style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr", gap: 1 }}>{e.list.slice(0, 4).map((j) => <i key={j.id} style={{ background: `${THEME.chip} center/cover no-repeat`, ...img(j) }} />)}</div>}
           {e && <div style={{ position: "absolute", inset: "auto 0 0", height: "45%", background: "linear-gradient(transparent,rgba(0,0,0,.55))" }} />}
           <span style={{ position: "absolute", left: 7, top: 4, fontWeight: 700, fontSize: 13, color: e ? "#fff" : THEME.muted, textShadow: e ? "0 1px 3px rgba(0,0,0,.7)" : "none" }}>{d}</span>
-          {e && !phone && <span style={{ position: "absolute", left: 6, right: 6, bottom: 4, fontSize: 11, fontWeight: 600, display: "flex", justifyContent: "space-between", color: "#fff", textShadow: "0 1px 3px rgba(0,0,0,.7)" }}><span>{nf(e.m2)} m²</span><span>{e.n}</span></span>}
+          {e && !phone && dens >= 2 && <span style={{ position: "absolute", left: 6, right: 6, bottom: 4, fontSize: 11, fontWeight: 600, display: "flex", justifyContent: "space-between", color: "#fff", textShadow: "0 1px 3px rgba(0,0,0,.7)" }}><span>{nf(e.m2)} m²</span><span>{e.n}</span></span>}
         </button>,
       );
     }
     const move = (k) => setCal(({ y, m }) => { const t = new Date(y, m + k, 1); return { y: t.getFullYear(), m: t.getMonth() }; });
     return (
-      <div>
+      <div style={{ maxWidth: phone ? "none" : DCAL[dens], margin: "0 auto", transition: "max-width .2s" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
           <button type="button" style={btn} onClick={() => move(-1)} aria-label="Oldingi oy"><ChevronLeft size={15} /></button>
           <h3 style={{ margin: 0, fontSize: 18, minWidth: 150, color: THEME.text }}>{MON[cal.m][0].toUpperCase() + MON[cal.m].slice(1)} {cal.y}</h3>
           <button type="button" style={btn} onClick={() => move(1)} aria-label="Keyingi oy"><ChevronRight size={15} /></button>
           <span style={{ color: THEME.muted, fontSize: 13 }}>{n} ta ish · {nf(a)} m²</span>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: phone ? 4 : 6 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: phone ? 4 : dens <= 1 ? 4 : 6 }}>
           {["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"].map((w) => <div key={w} style={{ fontSize: 11.5, color: THEME.muted, textAlign: "center", fontWeight: 600 }}>{w}</div>)}
           {cells}
         </div>
@@ -231,7 +257,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
             </tbody>
           </table>
         </div>
-        {qaytaInCur > 0 && <p style={{ color: THEME.muted, fontSize: 12.5 }}>Qayta RIP deb belgilangan {qaytaInCur} ta fayl m² jamiga qo'shilmaydi.</p>}
+        <p style={{ color: THEME.muted, fontSize: 12.5 }}>M² — faqat qilingan ish: brak va namuna alohida hisoblanadi{qaytaInCur > 0 ? `, Qayta RIP (${qaytaInCur} ta) umuman qo'shilmaydi` : ""}.</p>
       </div>
     );
   }
@@ -246,14 +272,14 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
       <div>
         <div style={{ ...card, overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
-            <thead><tr><th style={th}>Mijoz</th><th style={{ ...th, ...r }}>Ishlar</th><th style={{ ...th, ...r }}>Maydon, m²</th><th style={{ ...th, ...r }}>Brak, m²</th></tr></thead>
+            <thead><tr><th style={th}>Mijoz</th><th style={{ ...th, ...r }}>Ishlar</th><th style={{ ...th, ...r }}>Maydon, m²</th><th style={{ ...th, ...r }}>Brak, m²</th><th style={{ ...th, ...r }}>Namuna, m²</th></tr></thead>
             <tbody>
-              {rows.map(([k, v]) => <tr key={k || "_"}><td style={{ ...td, color: k ? THEME.text : THEME.amberText }}>{k || "(bog'lanmagan)"}</td><td style={{ ...td, ...r }}>{v.n}</td><td style={{ ...td, ...r }}>{nf(v.m2)}</td><td style={{ ...td, ...r }}>{v.brak ? nf(v.brak) : "—"}</td></tr>)}
-              <tr style={{ fontWeight: 700, background: THEME.surface }}><td style={td}>Jami</td><td style={{ ...td, ...r }}>{curCounted.length}</td><td style={{ ...td, ...r }}>{nf(sumM2(curCounted))}</td><td style={{ ...td, ...r }}>{nf(sumM2(curCounted.filter((j) => j.brak)))}</td></tr>
+              {rows.map(([k, v]) => <tr key={k || "_"}><td style={{ ...td, color: k ? THEME.text : THEME.amberText }}>{k || "(bog'lanmagan)"}</td><td style={{ ...td, ...r }}>{v.n}</td><td style={{ ...td, ...r }}>{nf(v.m2)}</td><td style={{ ...td, ...r }}>{v.brak ? nf(v.brak) : "—"}</td><td style={{ ...td, ...r }}>{v.namuna ? nf(v.namuna) : "—"}</td></tr>)}
+              <tr style={{ fontWeight: 700, background: THEME.surface }}><td style={td}>Jami</td><td style={{ ...td, ...r }}>{curCounted.length}</td><td style={{ ...td, ...r }}>{nf(sumM2(curCounted))}</td><td style={{ ...td, ...r }}>{nf(sumM2(cur.filter((j) => printed(j) && j.brak)))}</td><td style={{ ...td, ...r }}>{nf(sumM2(cur.filter((j) => printed(j) && j.namuna && !j.brak)))}</td></tr>
             </tbody>
           </table>
         </div>
-        <p style={{ color: THEME.muted, fontSize: 12.5 }}>Ish buyurtmaga yoki Telegram chatga bog'langach, shu yerda mijoz bo'yicha chiqadi. Qayta RIP fayllar hisobga qo'shilmaydi.</p>
+        <p style={{ color: THEME.muted, fontSize: 12.5 }}>Ish buyurtmaga yoki Telegram chatga bog'langach, shu yerda mijoz bo'yicha chiqadi. Maydon — qilingan ish; brak va namuna alohida ustunda, Qayta RIP qo'shilmaydi.</p>
       </div>
     );
   }
@@ -293,6 +319,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
           <button type="button" data-testid="rip-toggle-q" disabled={!canEdit} aria-pressed={j.qayta === true} onClick={() => mark(j.id, { qayta: j.qayta === true ? false : true })} style={tgl(j.qayta === true, [Q_COLOR.bg, Q_COLOR.fg])}>Qayta RIP</button>
           <button type="button" data-testid="rip-toggle-b" disabled={!canEdit} aria-pressed={!!j.brak} onClick={() => mark(j.id, { brak: !j.brak })} style={tgl(!!j.brak, [THEME.roseBg, THEME.roseText])}>Brak</button>
         </div>
+        <button type="button" data-testid="rip-toggle-o" disabled={!canEdit} aria-pressed={!!j.namuna} onClick={() => mark(j.id, { namuna: !j.namuna })} style={{ ...tgl(!!j.namuna, [N_COLOR.bg, N_COLOR.fg]), flex: "none" }}>Namuna (obrazets)</button>
       </div>
     );
   }
@@ -323,20 +350,22 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
         <Metric testid="rip-met-nolink" label="Bog'lanmagan" value={noLink} onClick={() => { setMk("nolink"); setTab("Ishlar"); }} badge={<span style={{ fontSize: 11.5, fontWeight: 600, borderRadius: 6, padding: "2px 8px", width: "max-content", background: THEME.amberBg, color: THEME.amberText }}>bog'lash kerak</span>} />
       </div>
 
-      <div data-testid="rip-brak" style={{ ...card, padding: "10px 14px", display: "flex", flexWrap: "wrap", gap: "6px 18px", alignItems: "center", fontSize: 13, color: THEME.text }}>
-        <span>{MON[Number(today.slice(5, 7)) - 1][0].toUpperCase() + MON[Number(today.slice(5, 7)) - 1].slice(1)}: brak <b style={{ color: THEME.roseText, fontVariantNumeric: "tabular-nums" }}>{nf(bs.brak)} m²</b> · <b>{nf(bs.pct, 1)}%</b> jami {nf(bs.total)} m² dan</span>
-        <span style={{ flex: "1 1 160px", maxWidth: 260, height: 6, borderRadius: 3, background: THEME.chip, overflow: "hidden" }}><i style={{ display: "block", height: "100%", width: `${Math.min(100, bs.pct)}%`, minWidth: bs.brak ? 4 : 0, background: THEME.rose }} /></span>
-        <span style={{ color: THEME.muted }}>Qayta RIP: <b style={{ color: Q_COLOR.fg }}>{bs.qaytaCount} ta</b> (jamiga qo'shilmaydi)</span>
+      <div data-testid="rip-brak" style={{ display: "grid", gridTemplateColumns: phone ? "repeat(2,minmax(0,1fr))" : "1.4fr 1fr 1fr 1fr", gap: 10 }}>
+        <div style={{ ...card, padding: "10px 14px" }}><span style={{ fontSize: 12.5, color: THEME.muted }}>{MON[Number(today.slice(5, 7)) - 1][0].toUpperCase() + MON[Number(today.slice(5, 7)) - 1].slice(1)} · qilingan ish</span><b style={{ display: "block", fontSize: 20, letterSpacing: -0.3, fontVariantNumeric: "tabular-nums", color: THEME.text }}>{nf(bs.work)} m²</b><span style={{ fontSize: 12, color: THEME.dim }}>{bs.workCount} ta · brak, namuna va Qayta RIP kirmaydi</span></div>
+        <button type="button" onClick={() => { setMk("b"); setPer("month"); setTab("Ishlar"); }} style={{ ...card, padding: "10px 14px", textAlign: "left", cursor: "pointer", font: "inherit" }}><span style={{ fontSize: 12.5, color: THEME.roseText, fontWeight: 600 }}>Brak</span><b style={{ display: "block", fontSize: 18, fontVariantNumeric: "tabular-nums", color: THEME.text }}>{nf(bs.brak)} m²</b><span style={{ fontSize: 12, color: THEME.dim }}>{bs.brakCount} ta · {nf(bs.pct, 1)}%</span></button>
+        <button type="button" onClick={() => { setMk("o"); setPer("month"); setTab("Ishlar"); }} style={{ ...card, padding: "10px 14px", textAlign: "left", cursor: "pointer", font: "inherit" }}><span style={{ fontSize: 12.5, color: N_COLOR.fg, fontWeight: 600 }}>Namuna (obrazets)</span><b style={{ display: "block", fontSize: 18, fontVariantNumeric: "tabular-nums", color: THEME.text }}>{nf(bs.namuna)} m²</b><span style={{ fontSize: 12, color: THEME.dim }}>{bs.namunaCount} ta</span></button>
+        <button type="button" onClick={() => { setMk("q"); setPer("month"); setTab("Ishlar"); }} style={{ ...card, padding: "10px 14px", textAlign: "left", cursor: "pointer", font: "inherit" }}><span style={{ fontSize: 12.5, color: Q_COLOR.fg, fontWeight: 600 }}>Qayta RIP</span><b style={{ display: "block", fontSize: 18, fontVariantNumeric: "tabular-nums", color: THEME.text }}>{bs.qaytaCount} ta</b><span style={{ fontSize: 12, color: THEME.dim }}>m² hisobga olinmaydi</span></button>
       </div>
 
       <div role="tablist" style={{ display: "flex", gap: 2, borderBottom: `1px solid ${THEME.border}`, overflowX: "auto" }}>
         {TABS.map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} data-tab={t} onClick={() => { setTab(t); if (t === "Kalendar") setSel(null); }}
           style={{ padding: "8px 12px", fontWeight: tab === t ? 600 : 500, color: tab === t ? THEME.text : THEME.muted, border: 0, background: "none", borderBottom: `2px solid ${tab === t ? THEME.violet : "transparent"}`, marginBottom: -1, cursor: "pointer", whiteSpace: "nowrap", font: "inherit" }}>{t}</button>)}
+        {zoomable && <div style={{ marginLeft: "auto", alignSelf: "center", paddingBottom: 4 }}><RipZoom value={dens} onChange={setDens} /></div>}
       </div>
 
       {jobs === null ? <div style={{ color: THEME.muted, padding: 20 }}>Yuklanmoqda…</div> : (
         <div style={{ display: "grid", gridTemplateColumns: showSide ? "minmax(0,1fr) 280px" : "minmax(0,1fr)", gap: 14, alignItems: "start" }}>
-          <div>{pane}</div>
+          <div ref={paneRef}>{pane}</div>
           {showSide && <div style={{ ...card, padding: 12, position: "sticky", top: 10 }}><Detail j={job} /></div>}
         </div>
       )}

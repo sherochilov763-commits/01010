@@ -8,6 +8,7 @@
 //   • «Bog'lash» — qo'lda: buyurtmaga yoki Telegram chatga. Rasm o'xshatish, foizlar yo'q.
 //   • Belgilar: «Qayta RIP» (bir xil nom + o'lcham takrorlansa — taklif, foydalanuvchi tasdiqlaydi) va «Brak» (qo'lda).
 //     Oylik brak m² va % — jami chop etilgan m² dan; Qayta RIP jamiga qo'shilmaydi.
+//     Namuna (obrazets) — alohida belgi: asosiy m² ga kirmaydi, o'z m² bilan ko'rinadi (brak ham shunday).
 //
 // Jadvallar: rip_jobs, rip_imports. Rasmlar — uploads/rip<24 hex>.jpg (/api/photos orqali ko'rinadi;
 // fayl nomi rip_jobs jadvalida turgani uchun «Chat fayllari» tozalashida «biriktirilgan» hisoblanadi).
@@ -68,6 +69,8 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
       done INTEGER NOT NULL DEFAULT 0
     );
   `);
+  // 2026-12-20: «Namuna (obrazets)» belgisi — eski bazaga ustun qo'shiladi
+  if (!db.prepare("PRAGMA table_info(rip_jobs)").all().some((c) => c.name === "namuna")) db.exec("ALTER TABLE rip_jobs ADD COLUMN namuna INTEGER NOT NULL DEFAULT 0");
   const q = {
     all: db.prepare("SELECT * FROM rip_jobs ORDER BY at DESC, id DESC"),
     byId: db.prepare("SELECT * FROM rip_jobs WHERE id = ?"),
@@ -75,7 +78,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     sizeFirst: db.prepare("SELECT id, at FROM rip_jobs WHERE skey = ? ORDER BY at, id LIMIT 1"),
     insert: db.prepare(`INSERT INTO rip_jobs (ukey, skey, name, at, w, h, m2, dpi, note, thumb, import_id, created_at)
       VALUES (@ukey, @skey, @name, @at, @w, @h, @m2, @dpi, @note, @thumb, @import_id, @created_at)`),
-    mark: db.prepare("UPDATE rip_jobs SET qayta = @qayta, brak = @brak, updated_at = @t WHERE id = @id"),
+    mark: db.prepare("UPDATE rip_jobs SET qayta = @qayta, brak = @brak, namuna = @namuna, updated_at = @t WHERE id = @id"),
     link: db.prepare("UPDATE rip_jobs SET link = @link, updated_at = @t WHERE id = @id"),
     thumb: db.prepare("UPDATE rip_jobs SET thumb = @thumb, updated_at = @t WHERE id = @id AND (thumb IS NULL OR thumb = '')"),
     impNew: db.prepare("INSERT INTO rip_imports (at, by, file, d_from, d_to, total) VALUES (?, ?, ?, ?, ?, ?)"),
@@ -92,7 +95,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return {
       id: r.id, name: r.name, at: r.at, w: r.w, h: r.h, m2: r.m2, dpi: r.dpi, note: r.note,
       thumb: r.thumb ? `/api/photos/${r.thumb}` : null,
-      qayta: r.qayta === null || r.qayta === undefined ? null : !!r.qayta, brak: !!r.brak, link,
+      qayta: r.qayta === null || r.qayta === undefined ? null : !!r.qayta, brak: !!r.brak, namuna: !!r.namuna, link,
       importId: r.import_id || null,
     };
   }
@@ -187,12 +190,13 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return { ok: true, added: imp.added, skipped: imp.skipped, last: lastImport() };
   }
 
-  function setMark(id, { qayta, brak }) {
+  function setMark(id, { qayta, brak, namuna }) {
     const r = q.byId.get(id);
     if (!r) return null;
     const nq = qayta === undefined ? r.qayta : qayta === null ? null : qayta ? 1 : 0;
     const nb = brak === undefined ? r.brak : brak ? 1 : 0;
-    q.mark.run({ qayta: nq, brak: nb, t: iso(), id });
+    const nn = namuna === undefined ? r.namuna : namuna ? 1 : 0;
+    q.mark.run({ qayta: nq, brak: nb, namuna: nn, t: iso(), id });
     return shape(q.byId.get(id));
   }
   function setLink(id, link) {
@@ -238,8 +242,9 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
     const id = idOf(req), b = req.body || {};
     const qayta = b.qayta === null ? null : typeof b.qayta === "boolean" ? b.qayta : undefined;
     const brak = typeof b.brak === "boolean" ? b.brak : undefined;
-    if (!id || (qayta === undefined && brak === undefined)) return res.status(400).json({ error: "bad_request" });
-    const job = rip.setMark(id, { qayta, brak });
+    const namuna = typeof b.namuna === "boolean" ? b.namuna : undefined;
+    if (!id || (qayta === undefined && brak === undefined && namuna === undefined)) return res.status(400).json({ error: "bad_request" });
+    const job = rip.setMark(id, { qayta, brak, namuna });
     if (!job) return res.status(404).json({ error: "not_found" });
     res.json({ job });
   });

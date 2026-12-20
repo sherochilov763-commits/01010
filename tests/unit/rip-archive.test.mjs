@@ -138,3 +138,42 @@ test("format: .prn.bmp nusxa saqlanadi, lekin jamiga ham, Qayta RIP taklifiga ha
   const st = L.brakStats([{ name: "a.prn", at: "2026-12-10T10:00", m2: 2, brak: false, qayta: null }, { name: "a.prn.bmp", at: "2026-12-10T10:00", m2: 2, brak: false, qayta: null }], "2026-12");
   assert.equal(st.total, 2);
 });
+
+test("Namuna (obrazets): eski bazaga ustun qo'shiladi; asosiy m² — faqat qilingan ish, brak va namuna alohida, Qayta RIP sanalmaydi", () => {
+  // Eski baza: namuna ustunisiz jadval va unda bitta ish
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rip-"));
+  const db = new Database(":memory:");
+  db.exec(`CREATE TABLE rip_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, ukey TEXT NOT NULL UNIQUE, skey TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, at TEXT NOT NULL,
+    w INTEGER NOT NULL DEFAULT 0, h INTEGER NOT NULL DEFAULT 0, m2 REAL NOT NULL DEFAULT 0, dpi TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', thumb TEXT,
+    import_id INTEGER, created_at TEXT NOT NULL, qayta INTEGER, brak INTEGER NOT NULL DEFAULT 0, link TEXT, updated_at TEXT);
+    INSERT INTO rip_jobs (ukey, name, at, m2, created_at, brak) VALUES ('old', 'old.prn', '2026-12-01T10:00', 1, '2026-12-01', 1);`);
+  const rip = createRipArchive({ db, uploadsDir: dir });
+  const old = rip.list()[0];
+  assert.equal(old.namuna, false);
+  assert.equal(old.brak, true, "eski belgi saqlanadi");
+  const n = rip.setMark(old.id, { namuna: true });
+  assert.equal(n.namuna, true);
+  assert.equal(n.brak, true, "boshqa belgiga tegilmaydi");
+  assert.equal(rip.setMark(old.id, { namuna: false }).namuna, false);
+  createRipArchive({ db, uploadsDir: dir }); // qayta ishga tushganda xato bermaydi
+
+  const jobs = [
+    { name: "a.prn", at: "2026-12-10T10:00", m2: 10, qayta: null },
+    { name: "b.prn", at: "2026-12-10T11:00", m2: 2, brak: true, qayta: null },
+    { name: "c.prn", at: "2026-12-10T12:00", m2: 1, namuna: true, qayta: null },
+    { name: "d.prn", at: "2026-12-10T13:00", m2: 5, qayta: true },
+    { name: "e.prn.bmp", at: "2026-12-10T13:00", m2: 5, qayta: null },
+  ];
+  const st = L.brakStats(jobs, "2026-12");
+  assert.equal(st.work, 10);
+  assert.equal(st.brak, 2);
+  assert.equal(st.namuna, 1);
+  assert.equal(st.namunaCount, 1);
+  assert.equal(st.qaytaCount, 1);
+  assert.deepEqual(jobs.map(L.counted), [true, false, false, false, false]);
+  assert.deepEqual(jobs.map((j) => L.markOk(j, "o")), [false, false, true, false, false]);
+  assert.equal(L.markOk(jobs[2], "nolink"), false, "namuna bog'lanmaganlar ro'yxatiga kirmaydi");
+  assert.equal(L.byDay(jobs).get("2026-12-10").m2, 10);
+  const [[, cl]] = L.byClient(jobs);
+  assert.deepEqual(cl, { n: 1, m2: 10, brak: 2, namuna: 1 });
+});

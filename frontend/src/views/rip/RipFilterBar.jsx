@@ -7,7 +7,7 @@ import { CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from "lucide-
 import { THEME } from "../../theme.js";
 import { FORMATS, MARKS, PERIODS, ddmm, nf } from "./ripLib.js";
 
-const MARK_TONE = { nolink: ["amberBg", "amberText"], q: ["#F1EBFC", "#6D28D9"], b: ["roseBg", "roseText"] };
+const MARK_TONE = { nolink: ["amberBg", "amberText"], q: ["#F1EBFC", "#6D28D9"], b: ["roseBg", "roseText"], o: ["#E6F4F1", "#0F766E"] };
 const tone = (k) => { const t = MARK_TONE[k]; if (!t) return [THEME.chip, THEME.mutedDark]; return t.map((x) => (x.startsWith("#") ? x : THEME[x])); };
 
 export function periodLabel(per, custom) {
