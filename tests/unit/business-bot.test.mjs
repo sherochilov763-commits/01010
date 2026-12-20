@@ -19,10 +19,14 @@ function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, las
   const calls = [];
   const igSent = [];
   let mid = 1000;
+  let topicSeq = 77;
+  const memberOf = (b) => (b.user_id === 4242000 ? { status: "administrator", can_manage_topics: true } : b.user_id === OWNER ? { status: "creator" } : { status: "left" });
   const clock = { t: T0 };
   const tg = async (method, body) => {
     calls.push({ method, body });
-    if (method === "createForumTopic") return { message_thread_id: 77 };
+    if (method === "createForumTopic") return { message_thread_id: topicSeq++ };
+    if (method === "getMe") return { id: 4242000, username: "Mijozgajavob_bot" };
+    if (method === "getChatMember") return memberOf(body);
     if (method === "sendMediaGroup") return body.media.map(() => ({ message_id: ++mid }));
     return { message_id: ++mid };
   };
@@ -547,4 +551,56 @@ test("statistikaga stiker, bo'sh xabar, salom-alik, «xop», «rahmat» kirmaydi
   await s.fromClient("Ertaga ochiqmisiz", {}, 6002, "Q2");
   const st = s.bot.questionStats(30);
   assert.equal(st.total, 2);
+});
+
+const GROUP = -1001234;
+const toGroup = (s) => s.calls.filter((c) => String(c.body?.chat_id) === String(GROUP));
+async function bindGroup(s) {
+  await s.bot.handleUpdate({ message: { chat: { id: GROUP, type: "supergroup", is_forum: true, title: "UVIX mijozlar" }, from: { id: OWNER }, text: "/guruh" } });
+}
+
+test("mijozlar guruhi: /guruh bilan ulanadi (faqat egasi, mavzular yoqilgan bo'lsa); har mijozga alohida mavzu", async () => {
+  const s = setup(); await s.connect();
+  await s.bot.handleUpdate({ message: { chat: { id: -999, type: "supergroup", is_forum: true }, from: { id: 4242 }, text: "/guruh" } });
+  assert.equal(s.db["uvix:bizBotCfg"].group, undefined, "begona ulay olmaydi");
+  await s.bot.handleUpdate({ message: { chat: { id: -998, type: "supergroup", is_forum: false }, from: { id: OWNER }, text: "/guruh" } });
+  assert.equal(s.db["uvix:bizBotCfg"].group, undefined, "mavzularsiz guruh ulanmaydi");
+  await bindGroup(s);
+  assert.equal(s.db["uvix:bizBotCfg"].group.id, String(GROUP));
+  s.clear();
+  await s.fromClient("Narxi qancha?");
+  await s.fromClient("Akril harf qilasizlarmi?", {}, 9001, "Aziz");
+  const topics = s.calls.filter((c) => c.method === "createForumTopic").map((c) => c.body.name);
+  assert.deepEqual(topics, ["Aziz", "Aziz · 9001"]);
+  const n = toGroup(s).filter((c) => c.method === "sendMessage");
+  assert.equal(n[0].body.message_thread_id, 77);
+  assert.equal(n[1].body.message_thread_id, 78);
+  assert.equal(s.toOwner().length, 0, "bot chatiga emas, guruhga");
+});
+
+test("mavzuda yozgan javobingiz mijozga ketadi; bot javob bergan xabarlar ham mavzuda ko'rinadi", async () => {
+  const s = setup(); await s.connect(); await bindGroup(s); s.clear();
+  await s.fromClient("Assalomu alaykum");
+  const mirror = toGroup(s).find((c) => /Bot javob berdi/.test(c.body.text || ""));
+  assert.ok(mirror, "salom va bot javobi mavzuda");
+  s.clear();
+  await s.bot.handleUpdate({ message: { chat: { id: GROUP, type: "supergroup", is_forum: true }, message_thread_id: 77, from: { id: OWNER }, text: "ertaga keling" } });
+  assert.equal(s.toClient()[0].body.text, "Chiroyli: ertaga keling");
+  assert.match(toGroup(s).pop().body.text, /nomingizdan ketdi/);
+  s.clear();
+  await s.bot.handleUpdate({ message: { chat: { id: GROUP, type: "supergroup", is_forum: true }, message_thread_id: 77, from: { id: 5555 }, text: "men ham yozaman" } });
+  assert.equal(s.calls.length, 0, "guruhdagi begona xabari mijozga ketmaydi");
+});
+
+test("2 hafta yozmagan mijozning mavzusi yopiladi, qaytib yozsa qayta ochiladi", async () => {
+  const s = setup(); await s.connect(); await bindGroup(s);
+  await s.fromClient("Narxi qancha?");
+  s.clear();
+  s.clock.t = new Date(T0.getTime() + 15 * DAY);
+  await s.bot.tick();
+  assert.ok(s.calls.find((c) => c.method === "closeForumTopic" && c.body.message_thread_id === 77));
+  s.clear();
+  await s.fromClient("Yana savol bor, narxi qancha?");
+  assert.ok(s.calls.find((c) => c.method === "reopenForumTopic" && c.body.message_thread_id === 77));
+  assert.equal(s.calls.filter((c) => c.method === "createForumTopic").length, 0, "yangi mavzu ochilmaydi");
 });

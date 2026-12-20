@@ -150,8 +150,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   const workFrom = () => (read(KEY_CFG, {}) || {}).workFrom || hours.from?.() || "";
   // 2026-12-20: siz aytgan ish vaqti — 10:00 dan 19:00 gacha (bir marta yoziladi; /ishvaqti bilan o'zgaradi)
   { const c0 = read(KEY_CFG, {}) || {}; if (!c0.workFrom && !c0.hoursSetAt) write(KEY_CFG, { ...c0, workFrom: "10:00", workTo: "19:00", hours: c0.hours || "10:00 dan 19:00 gacha", hoursSetAt: new Date().toISOString() }); }
-  const blank = () => ({ conn: null, clients: {}, notif: {}, pending: null, portfolio: { channelId: null, channelTitle: "", items: [], lastCat: null }, sent: {}, igThread: null, lastSummaryDay: "" });
-  const load = () => { const s = read(KEY, null); return s && typeof s === "object" ? { ...blank(), ...s, portfolio: { ...blank().portfolio, ...(s.portfolio || {}) } } : blank(); };
+  const blank = () => ({ conn: null, clients: {}, notif: {}, topics: {}, pending: null, portfolio: { channelId: null, channelTitle: "", items: [], lastCat: null }, sent: {}, igThread: null, lastSummaryDay: "" });
+  const load = () => { const s = read(KEY, null); return s && typeof s === "object" ? { ...blank(), ...s, topics: s.topics || {}, portfolio: { ...blank().portfolio, ...(s.portfolio || {}) } } : blank(); };
   let st = load();
   const save = () => write(KEY, st);
   const cfg = () => { const c = read(KEY_CFG, {}) || {}; return { location: c.location && Number.isFinite(c.location.lat) && Number.isFinite(c.location.lng) ? c.location : null, returnDays: Number.isFinite(Number(c.returnDays)) && Number(c.returnDays) > 0 ? Number(c.returnDays) : 14, address: c.address || "", hours: c.hours || "", cats: Array.isArray(c.cats) && c.cats.length ? c.cats : DEFAULT_CATS, products: Array.isArray(c.products) && c.products.length ? c.products : DEFAULT_PRODUCTS }; };
@@ -209,6 +209,55 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const k = Object.keys(st.notif);
     if (k.length > MAX_NOTIF) for (const x of k.slice(0, k.length - MAX_NOTIF)) delete st.notif[x];
   }
+  // ---------- mijozlar guruhi: har mijozga alohida mavzu ----------
+  // Guruh: egasi o'z guruhida (mavzular yoqilgan, bot admin) /guruh yuborsa ulanadi. Ulanmagan bo'lsa yoki
+  // guruhga yuborib bo'lmasa — eskicha, bot chatiga teg bilan.
+  const group = () => { const g = (read(KEY_CFG, {}) || {}).group; return g?.id ? g : null; };
+  async function topicFor(c) {
+    const g = group(); if (!g) return null;
+    if (c.topicId && c.topicGroup === g.id) {
+      if (c.topicClosed) { await tg("reopenForumTopic", { chat_id: g.id, message_thread_id: c.topicId }).catch((e) => log("mavzu ochilmadi:", e.message)); c.topicClosed = false; log("mijoz qaytib yozdi — mavzu qayta ochildi"); }
+      return c.topicId;
+    }
+    const base = `${c.ch === "ig" ? "IG · " : ""}${c.name || "Mijoz"}`.slice(0, 100);
+    const clash = Object.values(st.clients).some((x) => x !== c && x.topicGroup === g.id && x.topicName === base);
+    const name = clash ? `${base} · ${String(c.id).slice(-4)}` : base;
+    const r = await tg("createForumTopic", { chat_id: g.id, name });
+    c.topicId = r?.message_thread_id || null; c.topicGroup = g.id; c.topicName = name; c.topicClosed = false;
+    if (c.topicId) st.topics[`${g.id}:${c.topicId}`] = c.key;
+    return c.topicId;
+  }
+  // Mijozga oid xabarni joyiga yuborish: guruhdagi mavzusiga, bo'lmasa bot chatingizga
+  async function sendPlace(c, method, body) {
+    const g = group();
+    if (g) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try { const th = await topicFor(c); if (th) return await tg(method, { chat_id: g.id, message_thread_id: th, ...body }); break; }
+        catch (e) { if (attempt === 0 && c.topicId && /thread|topic/i.test(e.message)) { c.topicId = null; continue; } log("guruhga yuborilmadi:", e.message); break; }
+      }
+    }
+    if (!ownerChat()) return null;
+    const extra = {};
+    if (c.ch === "ig") { const th = await igThread(); if (th) extra.message_thread_id = th; }
+    return tg(method, { chat_id: ownerChat(), ...body, ...extra });
+  }
+  async function bindGroup(m) {
+    const chat = m.chat;
+    const reply = (t) => tg("sendMessage", { chat_id: chat.id, message_thread_id: m.message_thread_id, text: t }).catch(() => {});
+    if (!chat.is_forum) { await reply("Guruhda «Mavzular» (Темы) yoqilmagan. Yoqib, /guruh ni qayta yuboring."); return; }
+    try {
+      const me = await tg("getMe", {});
+      const mb = await tg("getChatMember", { chat_id: chat.id, user_id: me.id });
+      if (mb?.status !== "administrator" || mb.can_manage_topics === false) { await reply("Botni guruhga admin qiling va «Mavzularni boshqarish» ruxsatini bering, keyin /guruh ni qayta yuboring."); return; }
+      const ow = await tg("getChatMember", { chat_id: chat.id, user_id: Number(ownerId()) });
+      if (!["creator", "administrator", "member"].includes(ow?.status)) return;
+    } catch (e) { log("guruh tekshirilmadi:", e.message); await reply("Guruhni tekshirib bo'lmadi. Bot admin ekanini tekshirib, /guruh ni qayta yuboring."); return; }
+    saveCfg({ group: { id: String(chat.id), title: chat.title || "" } });
+    log(`mijozlar guruhi ulandi: chat id ${chat.id}`);
+    await reply("Guruh ulandi. Endi har mijoz o'z mavzusida bo'ladi. 2 hafta yozmagan mijozning mavzusi yopiladi, qaytib yozsa qayta ochiladi. Mavzuda yozgan javobingiz mijozga sizning nomingizdan ketadi.");
+    await toOwner(`Mijozlar guruhi ulandi: <b>${esc(chat.title || "guruh")}</b>.`).catch(() => {});
+  }
+
   async function notify(c, { text = "", media = null, tags = [], sentToClient = "" } = {}) {
     const tagLine = [c.ch === "ig" ? "Instagram" : null, ...tags].filter(Boolean).map((t) => `[${esc(t)}]`).join(" ");
     let body = `${esc(c.tag || "")} <b>Yangi xabar · ${esc(c.name)}</b>${tagLine ? "  " + tagLine : ""}`.trim();
@@ -216,15 +265,13 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     else if (media) body += `\n<i>${media.kind === "voice" ? "Ovozli xabar" : media.kind === "document" ? "Fayl" : media.kind === "video" ? "Video" : "Rasm"}</i>`;
     body += sentToClient ? `\n\nMijozga ketdi: «${esc(sentToClient)}»` : (c.mode === "silent" ? "\n\nBot mijozga hech narsa yozmadi. Javobni o'zingiz berasiz." : "");
     const rows = [[{ text: "Javob berish", data: `bb:r:${c.key}` }, { text: "Keyinroq", data: `bb:l:${c.key}` }]];
-    const extra = {};
-    if (c.ch === "ig") { const th = await igThread(); if (th) extra.message_thread_id = th; }
     let r = null;
     try {
       if (media?.fileId && c.ch === "tg") {
         const m = { photo: ["sendPhoto", "photo"], video: ["sendVideo", "video"], document: ["sendDocument", "document"], voice: ["sendVoice", "voice"] }[media.kind];
-        if (m) r = await tg(m[0], { chat_id: ownerChat(), [m[1]]: media.fileId, caption: body.slice(0, 1000), parse_mode: "HTML", reply_markup: kb(rows), ...extra });
+        if (m) r = await sendPlace(c, m[0], { [m[1]]: media.fileId, caption: body.slice(0, 1000), parse_mode: "HTML", reply_markup: kb(rows) });
       }
-      if (!r) r = await toOwner(media?.url ? `${body}\n${esc(media.url)}` : body, rows, extra);
+      if (!r) r = await sendPlace(c, "sendMessage", { text: media?.url ? `${body}\n${esc(media.url)}` : body, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb(rows) });
     } catch (e) { log("notify:", e.message); }
     trackNotif(r?.message_id, c.key);
     c.lastNotifAt = ms(); c._n = true;
@@ -353,6 +400,11 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (c._n && canTalk && (c.mode === "bot" || c._welcomed) && !isWork() && !hours.externalAway?.() && (!c.awaySentAt || ms() - c.awaySentAt > AWAY_REPEAT_MS)) {
       if (await initiate(c, L(c).away(workFrom()))) { c.awaySentAt = ms(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
     }
+    // Guruh ulangan bo'lsa: mijozning har xabari (bot o'zi javob bergan bo'lsa ham) uning mavzusida ko'rinadi
+    if (group() && !c._n && (msg?.text || msg?.media)) {
+      const body = `<b>${esc(c.name)}:</b> ${msg.text ? esc(msg.text).slice(0, 700) : "<i>rasm yoki fayl</i>"}${c.lastAuto ? `\n\nBot javob berdi: «${esc(c.lastAuto)}»` : ""}`;
+      await sendPlace(c, "sendMessage", { text: body, parse_mode: "HTML", disable_web_page_preview: true }).catch((e) => log("mavzu:", e.message));
+    }
     delete c._n; delete c._welcomed;
     return save();
   }
@@ -374,7 +426,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
         await notify(c, { text, media, tags: ["Eski mijoz qaytdi"], sentToClient: sent || "" });
         return save();
       }
-      if (ms() - (c.lastNotifAt || 0) > QUIET_NOTIFY_MS) await notify(c, { text, media, tags: silentTags(c) });
+      if (group() || ms() - (c.lastNotifAt || 0) > QUIET_NOTIFY_MS) await notify(c, { text, media, tags: silentTags(c) });
       return save();
     }
     // 1) variant tanlash
@@ -498,8 +550,11 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const r = await tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text });
     return { ok: true, messageId: r?.message_id };
   }
-  async function onOwnerMessage(m) {
+  // ctx — guruhdagi mavzudan yozilgan bo'lsa: { key, chat_id, thread }
+  async function onOwnerMessage(m, ctx = null) {
     const text = String(m.text || "").trim();
+    const back = (t, rows) => (ctx ? tg("sendMessage", { chat_id: ctx.chat_id, message_thread_id: ctx.thread, text: t, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb(rows) }) : toOwner(t, rows));
+    if (ctx) return ownerReply(m, text, st.clients[ctx.key], back);
     if (/^\/start\b/.test(text)) {
       await toOwner(connOk() && st.conn.enabled ? HELP : `${HELP}\n\n<b>Diqqat:</b> Telegram Business ulanishi hali botga kelmadi. Telegram → Sozlamalar → Telegram Business → Chatbotlar'da aynan shu botni tanlang (qayta qo'shing).`);
       return;
@@ -529,19 +584,23 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (!key && st.pending && ms() - st.pending.at < PENDING_MS) key = st.pending.key;
     const c = key && st.clients[key];
     if (!c) { await toOwner("Kimga javob? Bildirishnomadagi «Javob berish»ni bosing yoki o'sha xabarga javob (reply) qilib yozing."); return; }
+    return ownerReply(m, text, c, back);
+  }
+  async function ownerReply(m, text, c, back) {
+    if (!c) return;
     let said = text || String(m.caption || "").trim();
     if (!said && m.voice) {
-      if (!ai?.status?.().voice || !tgFile) { await toOwner("Ovozni matnga o'girish sozlanmagan. Javobni matn bilan yozing."); return; }
+      if (!ai?.status?.().voice || !tgFile) { await back("Ovozni matnga o'girish sozlanmagan. Javobni matn bilan yozing."); return; }
       try { said = await ai.transcribe(await tgFile(m.voice.file_id), m.voice.mime_type || "audio/ogg"); } catch (e) { log("stt:", e.message); }
-      if (!said) { await toOwner("Ovozni tushuna olmadim. Matn bilan yozib yuboring."); return; }
+      if (!said) { await back("Ovozni tushuna olmadim. Matn bilan yozib yuboring."); return; }
     }
-    if (!said) { await toOwner("Hozircha faqat matn yoki ovozli javobni yubora olaman."); return; }
+    if (!said) { await back("Hozircha faqat matn yoki ovozli javobni yubora olaman."); return; }
     const out = await polish(said, c.name);
     const r = await sendAsOwner(c, out).catch((e) => { log("send:", e.message); return null; });
-    if (!r) { await toOwner(`${esc(c.name)}'ga yuborib bo'lmadi. Telegram Business ulanishini tekshiring.`); return; }
+    if (!r) { await back(`${esc(c.name)}'ga yuborib bo'lmadi. Telegram Business ulanishini tekshiring.`); return; }
     c.waiting = false; c.price = false; c.lastOwnerAt = ms(); c.needsOwnerSince = 0; st.pending = null;
     const rows = r.messageId ? [[{ text: "Qaytarib olish", data: `bb:u:${r.messageId}:${c.key}` }]] : undefined;
-    await toOwner(`${esc(c.tag || "")} <b>${esc(c.name)}'ga sizning nomingizdan ketdi:</b>\n${esc(out)}`, rows);
+    await back(`${esc(c.tag || "")} <b>${esc(c.name)}'ga sizning nomingizdan ketdi:</b>\n${esc(out)}`, rows);
     save();
   }
   async function onOwnerButton(cq) {
@@ -550,7 +609,9 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (kind === "r") {
       const c = st.clients[rest]; if (!c) return "Mijoz topilmadi";
       st.pending = { key: c.key, at: ms() }; save();
-      await toOwner(`${esc(c.name)} uchun javobingizni yozing yoki ovoz yuboring. Men uni chiroyli qilib sizning nomingizdan yuboraman.`);
+      const inGroup = String(cq.message?.chat?.id || "") !== String(ownerChat() || "");
+      const t = inGroup ? `${esc(c.name)} uchun javobingizni shu mavzuda yozing yoki ovoz yuboring. Men uni chiroyli qilib sizning nomingizdan yuboraman.` : `${esc(c.name)} uchun javobingizni yozing yoki ovoz yuboring. Men uni chiroyli qilib sizning nomingizdan yuboraman.`;
+      if (inGroup) await tg("sendMessage", { chat_id: cq.message.chat.id, message_thread_id: cq.message.message_thread_id, text: t, parse_mode: "HTML" }).catch(() => {}); else await toOwner(t);
       return "";
     }
     if (kind === "l") { const c = st.clients[rest]; if (c) { c.later = ms(); save(); } return "Keyinroqqa qoldirildi. Ertalabki xulosada eslataman."; }
@@ -559,7 +620,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       const c = st.clients[key];
       try { await tg("deleteBusinessMessages", { business_connection_id: st.conn?.id, message_ids: [Number(a)] }); } catch (e) { return "O'chirib bo'lmadi"; }
       if (c) { c.waiting = true; save(); }
-      await tg("editMessageReplyMarkup", { chat_id: ownerChat(), message_id: cq.message?.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      await tg("editMessageReplyMarkup", { chat_id: cq.message?.chat?.id || ownerChat(), message_id: cq.message?.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
       return "Mijozdan o'chirildi";
     }
     if (kind === "p" || kind === "pc") {
@@ -620,8 +681,17 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     st = load();
     const t = hhmm(now());
     if (t >= "08:30" && t < "12:00" && st.lastSummaryDay !== tashDay(now())) await sendSummary();
-    if (!isWork() || !ownerChat()) return;
     let changed = false;
+    const g = group();
+    if (g) for (const c of Object.values(st.clients)) {
+      if (!c.topicId || c.topicClosed || c.topicGroup !== g.id) continue;
+      const last = Math.max(c.lastAt || 0, c.lastOwnerAt || 0);
+      if (!last || ms() - last < 14 * 24 * 3600 * 1000) continue;
+      try { await tg("closeForumTopic", { chat_id: g.id, message_thread_id: c.topicId }); c.topicClosed = true; changed = true; log("2 hafta yozmagan mijozning mavzusi yopildi"); }
+      catch (e) { log("mavzu yopilmadi:", e.message); c.topicClosed = true; changed = true; }
+    }
+    if (changed) save();
+    if (!isWork() || !ownerChat()) return;
     for (const c of Object.values(st.clients)) {
       const since = c.needsOwnerSince || 0;
       if (!since || c.reminded || ms() - since < REMIND_MS || ms() - since > AWAY_REPEAT_MS || (c.later && c.later > since)) continue;
@@ -629,10 +699,10 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       // Bot avval gaplashgan mijozga bir marta uzr (kuniga ko'pi bilan bir marta); siz javob bergan bo'lsangiz — yo'q
       const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
       if (canTalk && c.introduced && (!c.sorryAt || ms() - c.sorryAt > 24 * 3600 * 1000)) {
-        if (await initiate(c, L(c).sorry).catch((e) => { log("uzr:", e.message); return false; })) { c.sorryAt = ms(); log("30 daqiqa — mijozga uzr yuborildi"); }
+        if (await initiate(c, L(c).sorry).catch((e) => { log("uzr:", e.message); return false; })) { c.sorryAt = ms(); log("30 daqiqa — mijozga uzr yuborildi"); if (group()) await sendPlace(c, "sendMessage", { text: "Mijozga bir marta uzr yuborildi (30 daqiqa javob bo'lmadi)." }).catch(() => {}); }
       }
       const mins = Math.round((ms() - since) / 60000);
-      const r = await toOwner(`${esc(c.tag || "")} <b>Eslatma:</b> ${esc(c.name)}${c.ch === "ig" ? " (Instagram)" : ""} ${mins} daqiqadan beri javobingizni kutyapti.${c.lastText ? `\n«${esc(c.lastText).slice(0, 200)}»` : ""}`, [[{ text: "Javob berish", data: `bb:r:${c.key}` }, { text: "Keyinroq", data: `bb:l:${c.key}` }]]).catch((e) => { log("eslatma:", e.message); return null; });
+      const r = await sendPlace(c, "sendMessage", { parse_mode: "HTML", text: `${esc(c.tag || "")} <b>Eslatma:</b> ${esc(c.name)}${c.ch === "ig" ? " (Instagram)" : ""} ${mins} daqiqadan beri javobingizni kutyapti.${c.lastText ? `\n«${esc(c.lastText).slice(0, 200)}»` : ""}`, reply_markup: kb([[{ text: "Javob berish", data: `bb:r:${c.key}` }, { text: "Keyinroq", data: `bb:l:${c.key}` }]]) }).catch((e) => { log("eslatma:", e.message); return null; });
       trackNotif(r?.message_id, c.key);
     }
     if (changed) save();
@@ -693,6 +763,16 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     }
     if (u.channel_post) { await onChannelPost(u.channel_post); return; }
     const m = u.message;
+    if (m && (m.chat?.type === "supergroup" || m.chat?.type === "group")) {
+      const fromOwner = !!ownerId() && String(m.from?.id) === ownerId();
+      if (!fromOwner) return; // guruhda begonalar — e'tiborsiz
+      if (/^\/guruh(@\w+)?\b/.test(String(m.text || ""))) { await bindGroup(m); return; }
+      const g = group();
+      if (!g || String(m.chat.id) !== g.id || !m.message_thread_id || String(m.text || "").startsWith("/")) return;
+      const key = st.topics[`${g.id}:${m.message_thread_id}`];
+      if (key && st.clients[key]) await onOwnerMessage(m, { key, chat_id: m.chat.id, thread: m.message_thread_id });
+      return;
+    }
     if (m?.chat?.type === "private") {
       const uid = String(m.from?.id || "");
       if (!lockedOwner() && /^\/start\b/.test(String(m.text || ""))) acceptOwner(uid); // CRM'dagi akkauntingiz bo'lsa — egasi bo'ladi
@@ -746,6 +826,7 @@ const HELP = [
   "• /xulosa — hozirgi xulosa",
   "• /savollar — eng ko'p so'ralgan savollar (/savollar 7 — so'nggi 7 kun)",
   "• /qaytish 14 — necha kun yozmagan eski mijozga iliq salom berish",
+  "• Mijozlar guruhi: guruhda Mavzular yoqilgan, bot admin bo'lsin; guruhga /guruh yuboring — har mijoz o'z mavzusida",
   "• Ish rasmlari kanalidan bitta postni shu yerga forward qiling: kanal ulanadi.",
 ].join("\n");
 
