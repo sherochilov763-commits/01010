@@ -615,10 +615,34 @@ test("eski mijoz manzil so'rasa: imzoli iliq salom + lokatsiya; boshqa gapga jim
   assert.equal(msgs[0].body.text, "Assalomu alaykum! Sizni yana ko'rganimizdan xursandmiz. Mana manzilimiz, kelishingizni kutamiz.\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
   assert.equal(msgs[0].body.parse_mode, "HTML");
   assert.ok(s.calls.find((c) => c.method === "sendLocation"));
-  s.clear();
+  s.clock.t = new Date(T0.getTime() + 5 * 24 * 3600 * 1000); s.clear();
   await s.fromClient("Где вы?");
   assert.match(s.toClient()[0].body.text, /^Здравствуйте! Рады видеть вас снова\..*\n<blockquote>🤖 <i>UVIX AI ассистент<\/i><\/blockquote>$/s);
   s.clear();
   await s.fromClient("ish qachon tayyor?");
   assert.equal(s.toClient().length, 0);
+});
+
+test("manzil qayta so'ralsa: 10 daqiqada jim, 4 kun ichida avvalgi lokatsiya belgilanadi, keyin yana yuboriladi", async () => {
+  const s = setup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * 24 * 3600 * 1000 } });
+  await s.connect();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, location: { latitude: 41.31, longitude: 69.28 } } });
+  s.clear();
+  await s.fromClient("Lokatsiya");
+  const pin = s.calls.find((c) => c.method === "sendLocation");
+  assert.ok(pin);
+  s.clear();
+  await s.fromClient("lokatsiya");
+  assert.equal(s.toClient().length, 0, "10 daqiqa ichida — jim");
+  assert.ok(!s.calls.find((c) => c.method === "sendLocation"));
+  s.clock.t = new Date(T0.getTime() + 3600 * 1000); s.clear();
+  await s.fromClient("lokatsiya tashlang");
+  const again = s.toClient();
+  assert.equal(again.length, 1);
+  assert.equal(again[0].body.text, "Manzilimiz shu yerda 👆\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
+  assert.ok(again[0].body.reply_parameters?.message_id);
+  assert.ok(!s.calls.find((c) => c.method === "sendLocation"));
+  s.clock.t = new Date(T0.getTime() + 5 * 24 * 3600 * 1000); s.clear();
+  await s.fromClient("Lokatsiya");
+  assert.ok(s.calls.find((c) => c.method === "sendLocation"), "4 kundan keyin — yana yuboriladi");
 });

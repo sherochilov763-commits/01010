@@ -21,6 +21,8 @@ const KEY_QS = "uvix:bizBotQs"; // mijoz savollari (bilim varag'i uchun): faqat 
 const QS_MAX = 5000, QS_DAYS = 90;
 const STOP = new Set(["assalom", "assalomalekum", "alekum", "aleykum", "алейкум", "алайкум", "ассаламу", "ассалому", "ассалом", "салом", "oka", "yaxshimisz", "яхшимисиз", "xop", "hop", "хоп", "rahmat", "raxmat", "рахмат", "раҳмат", "boladi", "bo'ladi", "хорошо", "вот", "mana", "ладно", "понятно", "stiker", "media", "xabar", "bo'sh", "assalomu", "alaykum", "salom", "salam", "aka", "opa", "uka", "ham", "va", "bu", "shu", "uchun", "bilan", "men", "siz", "sizlar", "biz", "bor", "edi", "ekan", "kerak", "iltimos", "rahmat", "yaxshimisiz", "qalaysiz", "здравствуйте", "привет", "пожалуйста", "спасибо"]);
 const TOPICS = [["Narx", "price"], ["Manzil", "addr"], ["Ish vaqti", "hours"], ["Qila olasizmi", "can"], ["Dizayn", "design"], ["Qilgan ishlar", "works"]];
+const PIN_REPEAT_MS = 4 * 24 * 3600 * 1000; // shu vaqt ichida manzil qayta so'ralsa — avvalgi lokatsiya belgilanadi
+const PIN_QUIET_MS = 10 * 60 * 1000; // manzilga javobdan keyin shu vaqt ichida qayta so'rasa — bot jim
 const OWNER_RECENT_MS = 10 * 60 * 1000; // siz shu chatda yaqinda yozgan bo'lsangiz, bot eski mijozga aralashmaydi
 const SESSION_MS = 24 * 3600 * 1000; // yangi mijoz bilan bot shuncha vaqt gaplashadi, keyin «oldin yozgan» bo'ladi
 const AUTO_DAILY_MAX = 8; // bitta mijozga kuniga ko'pi bilan shuncha avtojavob
@@ -55,6 +57,7 @@ const T = {
   gotPhoto: "Rasmni oldim, ko'rib chiqib hozir javob beraman.",
   got: "Xabaringizni oldim, hozir javob beraman.",
   welcomeBack: "Yaxshimisiz? Xabaringizni oldim, hozir javob beraman.",
+  pinAgain: "Manzilimiz shu yerda 👆" + SIGN,
   oldAddr: (addr) => `Assalomu alaykum! Sizni yana ko'rganimizdan xursandmiz. Mana manzilimiz, kelishingizni kutamiz.${addr ? `\nManzil: ${addr}` : ""}${SIGN}`,
   away: (from) => `Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab${from ? ` soat ${from} dan keyin` : ""} beramiz.${SIGN}`,
   sorry: "Kutib qolganingiz uchun uzr! Ustalarimiz hozir ish bilan band, bo'shashlari bilan o'zlari javob berishadi. Sabr qilganingiz uchun rahmat!" + SIGN,
@@ -92,6 +95,7 @@ const T_RU = {
   gotPhoto: "Фото получил, посмотрю и сейчас отвечу.",
   got: "Сообщение получил, сейчас отвечу.",
   welcomeBack: "Как ваши дела? Сообщение получил, сейчас отвечу.",
+  pinAgain: `Наш адрес здесь 👆${SIGN_RU}`,
   oldAddr: (addr) => `Здравствуйте! Рады видеть вас снова. Вот наш адрес, будем ждать вас.${addr ? `\nАдрес: ${addr}` : ""}${SIGN_RU}`,
   away: (from) => `Сейчас нерабочее время, поэтому ответим утром${from ? ` после ${from}` : ""}.${SIGN_RU}`,
   sorry: `Извините за ожидание! Наши мастера сейчас заняты, как освободятся, ответят сами. Спасибо за терпение!${SIGN_RU}`,
@@ -179,15 +183,15 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
 
   // ---------- kanallar: mijozga yozish ----------
   const kb = (rows) => (rows && rows.length ? { inline_keyboard: rows.map((r) => r.map((b) => ({ text: b.text, callback_data: b.data }))) } : undefined);
-  async function say(c, text, rows) {
+  async function say(c, text, rows, extra = {}) {
     if (c.ch === "ig") { if (!ig) return null; const r = await ig.send(c.id, { text, buttons: (rows || []).flat() }); remember(r?.mid); return r; }
     if (!st.conn?.id || !st.conn.canReply) return null;
     const sig = [SIGN, SIGN_RU].find((x) => String(text).endsWith(x));
     if (sig) { // asosiy matndan ajralib turishi uchun: imzo iqtibos ramkasi ichida, 🤖 va qiya harf
       const body = esc(String(text).slice(0, -sig.length));
-      return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text: `${body}\n<blockquote>🤖 <i>${esc(sig.replace(/^\s*— /, ""))}</i></blockquote>`, parse_mode: "HTML", reply_markup: kb(rows) });
+      return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text: `${body}\n<blockquote>🤖 <i>${esc(sig.replace(/^\s*— /, ""))}</i></blockquote>`, parse_mode: "HTML", reply_markup: kb(rows), ...extra });
     }
-    return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text, reply_markup: kb(rows) });
+    return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text, reply_markup: kb(rows), ...extra });
   }
   async function sayMedia(c, media) { // media: [{type:'photo'|'video', src, caption}]
     if (!media.length) return;
@@ -483,25 +487,48 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
 
   async function sendPin(c, loc) {
     if (c.ch === "ig") await say(c, `https://maps.google.com/?q=${loc.lat},${loc.lng}`);
-    else if (st.conn?.id && st.conn.canReply) await tg("sendLocation", { business_connection_id: st.conn.id, chat_id: c.id, latitude: loc.lat, longitude: loc.lng }).catch((e) => log("lokatsiya:", e.message));
+    else if (st.conn?.id && st.conn.canReply) {
+      const r = await tg("sendLocation", { business_connection_id: st.conn.id, chat_id: c.id, latitude: loc.lat, longitude: loc.lng }).catch((e) => { log("lokatsiya:", e.message); return null; });
+      if (r?.message_id) c.pinMsgId = r.message_id;
+    }
+    c.pinAt = ms();
+  }
+  // Manzil qayta so'ralsa: 10 daqiqa ichida — jim; 4 kun ichida — avvalgi lokatsiyaga javob qilib «Manzilimiz shu yerda 👆»;
+  // undan keyin (yoki avvalgisini belgilab bo'lmasa) — lokatsiya qaytadan. true = bu yerda hal bo'ldi.
+  async function pinRepeat(c) {
+    if (!c.pinAt || !cfg().location) return false;
+    const ago = ms() - c.pinAt;
+    if (ms() - (c.addrReplyAt || 0) < PIN_QUIET_MS) { c.lastAuto = ""; log("manzil qayta so'raldi — 10 daqiqa ichida, jim"); return true; }
+    if (ago >= PIN_REPEAT_MS || c.ch !== "tg" || !c.pinMsgId) return false;
+    c.lastAuto = "";
+    if (!canAuto(c)) return true;
+    try {
+      await say(c, L(c).pinAgain, undefined, { reply_parameters: { message_id: c.pinMsgId } });
+    } catch (e) { log("avvalgi lokatsiyani belgilab bo'lmadi:", e.message); c.pinMsgId = null; return false; }
+    c.autoCount++; c.lastAuto = L(c).pinAgain; c.addrReplyAt = ms();
+    log("manzil qayta so'raldi — avvalgi lokatsiya belgilandi");
+    return true;
   }
   async function oldClientAddr(c) {
     const { location: loc, address: addr } = cfg();
+    if (await pinRepeat(c)) return !!c.lastAuto;
     // imzo bilan keladi, shuning uchun «men sun'iy intellekt yordamchisiman» qo'shilmaydi
     c.lastAuto = "";
     if (!canAuto(c)) return false;
     c.autoCount++;
     c.lastAuto = L(c).oldAddr(addr);
     await say(c, c.lastAuto);
+    c.addrReplyAt = ms();
     if (loc) await sendPin(c, loc);
     return true;
   }
   async function infoAnswer(c, which, text, pre = (s) => s) {
     const loc = which === "addr" ? cfg().location : null;
     if (loc) { // siz saqlagan lokatsiya: matn (manzil bo'lsa) + xaritadagi nuqta
+      if (await pinRepeat(c)) return;
       const addr = cfg().address;
       const sent = await auto(c, pre(addr ? `${L(c).addr(addr)}\n${L(c).fileLine}` : L(c).map));
-      if (sent) await sendPin(c, loc);
+      if (sent) { c.addrReplyAt = ms(); await sendPin(c, loc); }
       return;
     }
     const v = cfg()[which === "addr" ? "address" : "hours"];
