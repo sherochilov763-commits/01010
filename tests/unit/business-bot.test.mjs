@@ -370,7 +370,7 @@ test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; 
   await s.fromClient("Assalomu alaykum. Banner narxi qancha?");
   const texts = s.toClient().map((c) => c.body.text);
   assert.equal(texts.length, 2);
-  assert.equal(texts[1], "Assalomu alaykum! Xabaringiz uchun rahmat. Bugungi ish kunimiz yakunlandi, ertaga soat 10:00 da albatta sizga javob beramiz. Xayrli kech!\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
+  assert.equal(texts[1], "Assalomu alaykum! Xabaringiz uchun rahmat. Bugungi ish kunimiz yakunlandi. Fikr va istaklaringizni bemalol yozib qoldiring, ertaga soat 10:00 da ishni boshlashimiz bilan albatta ko'rib chiqib, sizga javob beramiz. Xayrli kech!\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
   s.clear();
   await s.fromClient("Yana bir rasm");
   assert.ok(!s.toClient().some((c) => /ish vaqtidan tashqari/.test(c.body.text)), "bir kechada bir marta");
@@ -384,7 +384,7 @@ test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; 
   s3.clock.t = NIGHT; await s3.connect(); s3.clear();
   await s3.fromClient("Narxi qancha?");
   assert.equal(s3.toClient().length, 1);
-  assert.equal(s3.toClient()[0].body.text, "Assalomu alaykum! Xabaringiz uchun rahmat. Bugungi ish kunimiz yakunlandi, ertaga soat 10:00 da albatta sizga javob beramiz. Xayrli kech!\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
+  assert.equal(s3.toClient()[0].body.text, "Assalomu alaykum! Xabaringiz uchun rahmat. Bugungi ish kunimiz yakunlandi. Fikr va istaklaringizni bemalol yozib qoldiring, ertaga soat 10:00 da ishni boshlashimiz bilan albatta ko'rib chiqib, sizga javob beramiz. Xayrli kech!\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
   s3.clear();
   await s3.fromClient("Yana bir savol");
   assert.equal(s3.toClient().length, 0, "bir kechada bir marta");
@@ -532,7 +532,7 @@ test("ish vaqti 10:00–19:00; lokatsiya yuborsangiz saqlanadi va manzil so'raga
   s.clock.t = new Date(T0.getTime() + 9.5 * 3600 * 1000); // 19:30
   s.clear();
   await s.fromClient("Narxi qancha?", {}, 8001, "Kech");
-  assert.match(allText(s.toClient()), /Bugungi ish kunimiz yakunlandi, ertaga soat 10:00 da/);
+  assert.match(allText(s.toClient()), /Bugungi ish kunimiz yakunlandi\. .*ertaga soat 10:00 da ishni/);
 });
 
 test("ruscha yozgan mijozga — ruscha matnlar (tanishtiruv, narx, ish vaqtidan keyin, uzr)", async () => {
@@ -661,10 +661,10 @@ test("ish vaqtidan tashqari matni: kechqurun «tugadi, ertaga», tongda «soat 1
   const DAWN = new Date(T0.getTime() - 4 * 3600 * 1000 + 24 * 3600 * 1000); // ertasi 06:00
   const s = setup({ hours }); s.clock.t = DAWN; await s.connect(); s.clear();
   await s.fromClient("Narxi qancha?");
-  assert.match(allText(s.toClient()), /Assalomu alaykum, xayrli tong! Xabaringiz uchun rahmat\. Ish kunimiz soat 10:00 da boshlanadi, ishni boshlashimiz bilan sizga albatta javob beramiz\./);
+  assert.match(allText(s.toClient()), /Assalomu alaykum, xayrli tong! Xabaringiz uchun rahmat\. Ish kunimiz soat 10:00 da boshlanadi\. Fikr va istaklaringizni bemalol yozib qoldiring, ishni boshlashimiz bilan albatta ko'rib chiqib, sizga javob beramiz\./);
   const r = setup({ hours }); r.clock.t = EVE; await r.connect(); r.clear();
   await r.fromClient("Сколько стоит баннер?");
-  assert.match(allText(r.toClient()), /Наш рабочий день завершён, завтра в 10:00 мы обязательно вам ответим\. Хорошего вечера!/);
+  assert.match(allText(r.toClient()), /Наш рабочий день завершён\..*завтра в 10:00, как только начнём работу.*Хорошего вечера!/s);
   const r2 = setup({ hours }); r2.clock.t = DAWN; await r2.connect(); r2.clear();
   await r2.fromClient("Сколько стоит баннер?");
   assert.match(allText(r2.toClient()), /Здравствуйте, доброе утро!.*Наш рабочий день начинается в 10:00/s);
@@ -675,10 +675,19 @@ test("yakshanba dam olish: kun bo'yi «bugun dam olish kunimiz», shanba kechqur
   const SAT_EVE = new Date(T0.getTime() - 2 * 24 * 3600 * 1000 + 11 * 3600 * 1000); // shanba 21:00
   const s = setup(); s.clock.t = SUN; await s.connect(); s.clear();
   await s.fromClient("Narxi qancha?");
-  assert.match(allText(s.toClient()), /Bugun dam olish kunimiz, dushanba kuni soat 10:00 da albatta sizga javob beramiz\. Yaxshi dam oling!/);
+  assert.match(allText(s.toClient()), /Bugun dam olish kunimiz\. Fikr va istaklaringizni bemalol yozib qoldiring, dushanba kuni soat 10:00 da albatta ko'rib chiqib, sizga javob beramiz\. Yaxshi dam oling!/);
   s.clear(); s.clock.t = new Date(SUN.getTime() + 3600 * 1000); await s.bot.tick();
   assert.equal(s.toOwner().filter((m) => /Eslatma/.test(m.body.text || "")).length, 0, "yakshanba eslatma yo'q");
   const r = setup(); r.clock.t = SAT_EVE; await r.connect(); r.clear();
   await r.fromClient("Narxi qancha?");
-  assert.match(allText(r.toClient()), /Bugungi ish kunimiz yakunlandi, dushanba kuni soat 10:00 da/);
+  assert.match(allText(r.toClient()), /Bugungi ish kunimiz yakunlandi\..*dushanba kuni soat 10:00 da/);
+  // shanba 19:00 — dushanba 10:00: bitta davr, yakshanba va dushanba tongida qayta yuborilmaydi
+  for (const t of [T0.getTime() - 24 * 3600 * 1000 + 3600 * 1000, T0.getTime() - 3 * 3600 * 1000]) {
+    r.clock.t = new Date(t); r.clear();
+    await r.fromClient("Yana savol");
+    assert.doesNotMatch(allText(r.toClient()), /Fikr va istaklaringizni/, new Date(t).toISOString());
+  }
+  r.clock.t = new Date(T0.getTime() + 11 * 3600 * 1000); r.clear(); // dushanba 21:00 — yangi davr
+  await r.fromClient("Yana savol");
+  assert.match(allText(r.toClient()), /ertaga soat 10:00/);
 });

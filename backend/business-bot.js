@@ -62,9 +62,9 @@ const T = {
   // when: "evening" (ish tugagach, yarim tungacha), "morning" (yarim tundan ish boshlanguncha), "sunday" (yakshanba, dam olish);
   // monday: ertasi dam olish kuni bo'lsa (shanba kechqurun) — «ertaga» o'rniga «dushanba kuni»
   away: (from, when, monday) => ({
-    evening: `Assalomu alaykum! Xabaringiz uchun rahmat. Bugungi ish kunimiz yakunlandi, ${monday ? "dushanba kuni" : "ertaga"} soat ${from} da albatta sizga javob beramiz. Xayrli kech!`,
-    morning: `Assalomu alaykum, xayrli tong! Xabaringiz uchun rahmat. Ish kunimiz soat ${from} da boshlanadi, ishni boshlashimiz bilan sizga albatta javob beramiz.`,
-    sunday: `Assalomu alaykum! Xabaringiz uchun rahmat. Bugun dam olish kunimiz, dushanba kuni soat ${from} da albatta sizga javob beramiz. Yaxshi dam oling!`,
+    evening: `Assalomu alaykum! Xabaringiz uchun rahmat. Bugungi ish kunimiz yakunlandi. Fikr va istaklaringizni bemalol yozib qoldiring, ${monday ? "dushanba kuni" : "ertaga"} soat ${from} da ishni boshlashimiz bilan albatta ko'rib chiqib, sizga javob beramiz. Xayrli kech!`,
+    morning: `Assalomu alaykum, xayrli tong! Xabaringiz uchun rahmat. Ish kunimiz soat ${from} da boshlanadi. Fikr va istaklaringizni bemalol yozib qoldiring, ishni boshlashimiz bilan albatta ko'rib chiqib, sizga javob beramiz.`,
+    sunday: `Assalomu alaykum! Xabaringiz uchun rahmat. Bugun dam olish kunimiz. Fikr va istaklaringizni bemalol yozib qoldiring, dushanba kuni soat ${from} da albatta ko'rib chiqib, sizga javob beramiz. Yaxshi dam oling!`,
   }[when]) + SIGN,
   sorry: "Kutib qolganingiz uchun uzr! Ustalarimiz hozir ish bilan band, bo'shashlari bilan o'zlari javob berishadi. Sabr qilganingiz uchun rahmat!" + SIGN,
   addrLater: "Manzilni hozir aniqlab aytaman.",
@@ -104,9 +104,9 @@ const T_RU = {
   pinAgain: `Наш адрес здесь 👆${SIGN_RU}`,
   oldAddr: (addr) => `Здравствуйте! Рады видеть вас снова. Вот наш адрес, будем ждать вас.${addr ? `\nАдрес: ${addr}` : ""}${SIGN_RU}`,
   away: (from, when, monday) => ({
-    evening: `Здравствуйте! Спасибо за сообщение. Наш рабочий день завершён, ${monday ? "в понедельник" : "завтра"} в ${from} мы обязательно вам ответим. Хорошего вечера!`,
-    morning: `Здравствуйте, доброе утро! Спасибо за сообщение. Наш рабочий день начинается в ${from}, как только начнём работу, обязательно вам ответим.`,
-    sunday: `Здравствуйте! Спасибо за сообщение. Сегодня у нас выходной, в понедельник в ${from} мы обязательно вам ответим. Хорошего отдыха!`,
+    evening: `Здравствуйте! Спасибо за сообщение. Наш рабочий день завершён. Смело оставляйте свои пожелания и вопросы: ${monday ? "в понедельник" : "завтра"} в ${from}, как только начнём работу, мы обязательно всё посмотрим и ответим вам. Хорошего вечера!`,
+    morning: `Здравствуйте, доброе утро! Спасибо за сообщение. Наш рабочий день начинается в ${from}. Смело оставляйте свои пожелания и вопросы: как только начнём работу, мы обязательно всё посмотрим и ответим вам.`,
+    sunday: `Здравствуйте! Спасибо за сообщение. Сегодня у нас выходной. Смело оставляйте свои пожелания и вопросы: в понедельник в ${from} мы обязательно всё посмотрим и ответим вам. Хорошего отдыха!`,
   }[when]) + SIGN_RU,
   sorry: `Извините за ожидание! Наши мастера сейчас заняты, как освободятся, ответят сами. Спасибо за терпение!${SIGN_RU}`,
   addrLater: "Адрес сейчас уточню.",
@@ -158,6 +158,9 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   const L = (c) => (c?.lang === "ru" ? T_RU : T);
   // Ish vaqti: botning o'z sozlamasi (10:00–19:00 kabi) bo'lsa — shu, Toshkent vaqti; dam olish kunlari CRM Chatlar'dan
   const awayWhen = () => { const d = now(), dow = tashDow(d); if (dow === 0) return ["sunday", false]; return tashHour(d) >= 12 ? ["evening", dow === 6] : ["morning", false]; };
+  // Yopiq davr: kechqurun 19:00 dan keyingi ish kuni 10:00 gacha (shanba kechqurun — dushanba ertalabgacha bitta davr).
+  // Davr nomi = keyingi ochilish kunining sanasi; bitta mijozga bitta davrda bitta xabar.
+  const awayPeriod = () => { const d = now(), dow = tashDow(d), plus = dow === 0 ? 1 : tashHour(d) >= 12 ? (dow === 6 ? 2 : 1) : 0; return tashDay(new Date(d.getTime() + plus * 24 * 3600 * 1000)); };
   const isWork = () => {
     try {
       const c = read(KEY_CFG, {}) || {};
@@ -429,8 +432,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     // Eski mijozga ham (bot boshqa paytda jim turadi): ish vaqtidan tashqari yozsa — «ertalab javob beramiz».
     // Siz shu chatda 10 daqiqa ichida yozgan bo'lsangiz — yubormaydi.
     const isNew = c.mode === "bot" || c._welcomed;
-    if ((isNew ? c._n : true) && canTalk && !isWork() && !hours.externalAway?.() && ms() - (c.lastOwnerAt || 0) > OWNER_RECENT_MS && (!c.awaySentAt || ms() - c.awaySentAt > AWAY_REPEAT_MS)) {
-      if (await initiate(c, L(c).away(workFrom() || "10:00", ...awayWhen()))) { c.awaySentAt = ms(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
+    if ((isNew ? c._n : true) && canTalk && !isWork() && !hours.externalAway?.() && ms() - (c.lastOwnerAt || 0) > OWNER_RECENT_MS && c.awayPeriod !== awayPeriod()) {
+      if (await initiate(c, L(c).away(workFrom() || "10:00", ...awayWhen()))) { c.awaySentAt = ms(); c.awayPeriod = awayPeriod(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
     }
     // Guruh ulangan bo'lsa: mijozning har xabari (bot o'zi javob bergan bo'lsa ham) uning mavzusida ko'rinadi
     if (group() && !c._n && (msg?.text || msg?.media)) {
