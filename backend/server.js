@@ -619,6 +619,14 @@ const customerMsg = require("./customer-msg")(app, {
 });
 let geoApi = null; // vazifa joylari va ish vaqtidagi kuzatuv (pastda ro'yxatdan o'tadi)
 const attendanceApi = require("./attendance")(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, requireView: requirePerm("att.view"), requireManage: requirePerm("att.manage"), sendTelegram: (text, _chatId, kind) => notify(kind === "daily" ? "attendanceDaily" : kind === "absent" ? "attendanceAbsent" : "attendanceReports", text), photoStore: attPhotoStore, notifyEmployee: staffBot.sendToEmployee, bio: passkeyApi, onConfigChanged: (who, prev, next) => { try { settingsLog.attendanceChanged(who, prev, next); } catch { /* ixtiyoriy */ } }, onChecked: (id, type) => { geoApi?.onCheck(id, type).catch?.(() => {}); } });
+// «🗓 Kunlik hisobot» — har kuni ertalab guruhning o'z mavzusiga bitta qisqa xabar (daily-brief.js)
+const dailyBrief = require("./daily-brief").createDailyBrief({ getStmt, upsertStmt, tgGroup, attendanceReport: (d) => attendanceApi.report(d, d), nowTashkent: () => tashkentNow() });
+setInterval(() => { dailyBrief.tick().catch((e) => console.error("Kunlik hisobot:", e.message)); }, 60 * 1000);
+app.post("/api/tg-group/brief/test", requireAuth, requireAdmin, async (req, res) => {
+  if (!tgGroup.briefCfg().ready) return res.status(400).json({ error: "not_connected", message: "Guruh yoki «Kunlik hisobot» mavzusi hali yo'q" });
+  const text = dailyBrief.text();
+  res.json({ ok: await tgGroup.sendBrief(text), text });
+});
 // Xodim o'zi uchun Telegram turlarini tanlaydi (faqat o'ziga keladiganlari)
 const TG_CAT_LABELS = { orders: "Yangi buyurtmalar", payments: "To'lovlar", expenses: "Rasxodlar", debts: "Qarzlar", paint: "Bo'yoq ombori", dailyReport: "Kunlik hisobot (Excel)", backup: "Baza zaxirasi", monthlyReport: "Oylik hisobot (PDF)", attendanceDaily: "Kunlik davomat", attendanceAbsent: "«Hali kelmadi»", attendanceReports: "Haftalik/oylik davomat", system: "Tizim ogohlantirishlari", tasks: "Menga berilgan vazifalar" };
 app.get("/api/me/tg-prefs", requireAuth, (req, res) => {

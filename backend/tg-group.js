@@ -18,6 +18,10 @@ const CASH_TOPIC = { key: "naqd", icon: "💵", name: "Naqd pul" };
 const CASH_INTRO = "💵 <b>Naqd pul</b> — naqd kirim va chiqim shu yerda yoziladi (rahbar va katta menejer):\n"
   + "• <b>+250 000 Jahongir</b> yoki <b>+250 000 UV-…</b> — buyurtmaga to'lov\n• <b>-45 000 taksi</b> — rasxod\n• <b>+300 000</b> — boshqa kirim\n"
   + "• /menu — tugmalar: ➖ Rasxod · ➕ Prixod · 💵 Kassa\nYozuv darhol saqlanadi, ostida «↩ Bekor».";
+// «🗓 Kunlik hisobot» — har kuni ertalab bitta qisqa xabar (daily-brief.js), o'z mavzusida; rejimi yo'q, vaqti briefAt
+const BRIEF_TOPIC = { key: "brief", icon: "🗓", name: "Kunlik hisobot" };
+const BRIEF_INTRO = "🗓 <b>Kunlik hisobot</b> — har kuni ertalab shu yerga bitta qisqa xabar keladi: kechagi kassa kirim-chiqimi, bugun topshiriladigan buyurtmalar, kim ishga keldi va kechikkan vazifalar.";
+const DEFAULT_BRIEF_AT = "09:00";
 const DEFAULT_MODES = { pul: "hourly", orders: "instant", tasks: "instant", att: "2x", reports: "instant", sys: "instant" };
 const SLOTS = { "3x": ["09:00", "14:00", "19:00"], "2x": ["09:00", "18:00"] };
 const CAT_TAG = { payments: "tolov", expenses: "rasxod", debts: "qarz", orders: "buyurtma", paint: "boyoq", attendanceDaily: "davomat", attendanceAbsent: "davomat", attendanceReports: "davomat", dailyReport: "hisobot", monthlyReport: "hisobot", system: "tizim", backup: "tizim", tasks: "vazifa" };
@@ -157,6 +161,24 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     if (ok) { const sent = new Set(list.map((x) => `${x.at}|${x.text}`)); const q2 = queue(); q2[topicKey] = (q2[topicKey] || []).filter((x) => !sent.has(`${x.at}|${x.text}`)); saveQueue(q2); }
     return ok ? list.length : 0;
   }
+  // Ulangan guruhda «Kunlik hisobot» mavzusi bo'lmasa — o'zi yaratadi (soatiga bir urinish)
+  let briefTry = 0;
+  async function ensureBriefTopic() {
+    const g = cfg();
+    if (!active() || g.topics?.[BRIEF_TOPIC.key] || Date.now() - briefTry < 3600000) return false;
+    briefTry = Date.now();
+    try {
+      const r = await staffBot.api("createForumTopic", { chat_id: g.chatId, name: `${BRIEF_TOPIC.icon} ${BRIEF_TOPIC.name}` });
+      saveCfg({ topics: { ...(cfg().topics || {}), [BRIEF_TOPIC.key]: r.message_thread_id } });
+      await sendTo(BRIEF_TOPIC.key, BRIEF_INTRO);
+      return true;
+    } catch (e) { console.error("«Kunlik hisobot» mavzusini yaratib bo'lmadi:", e.message); return false; }
+  }
+  const briefCfg = () => {
+    const g = cfg();
+    return { ready: active() && !!g.topics?.[BRIEF_TOPIC.key], on: g.briefOn !== false, at: g.briefAt || DEFAULT_BRIEF_AT, quiet: (hm) => inQuiet(hm, g.quietFrom, g.quietTo) };
+  };
+  const sendBrief = (text) => (briefCfg().ready ? sendTo(BRIEF_TOPIC.key, text) : Promise.resolve(false));
   // Ulangan guruhda «Naqd pul» mavzusi bo'lmasa — o'zi yaratadi (soatiga bir urinish)
   let cashTry = 0;
   async function ensureCashTopic() {
@@ -176,6 +198,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
   async function tick() {
     if (!active()) return;
     ensureCashTopic().catch(() => {});
+    ensureBriefTopic().catch(() => {});
     const { date, hm } = now();
     const key = `${date} ${hm}`;
     if (key === lastTick) return;
@@ -210,7 +233,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     if (!msg.chat.is_forum) return reply("Avval guruhda <b>Mavzular</b>ni yoqing: Guruh sozlamalari → Topics. Keyin /ulash ni qayta yozing.");
     const topics = { ...(cfg().chatId === chatId ? cfg().topics || {} : {}) };
     try {
-      for (const t of [...TOPICS, CASH_TOPIC]) {
+      for (const t of [...TOPICS, CASH_TOPIC, BRIEF_TOPIC]) {
         if (topics[t.key]) continue;
         const r = await staffBot.api("createForumTopic", { chat_id: chatId, name: `${t.icon} ${t.name}` });
         topics[t.key] = r.message_thread_id;
@@ -221,6 +244,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     saveCfg({ chatId, title: msg.chat.title || "", topics, enabled: true, problem: "", linkedAt: new Date().toISOString(), linkedBy: emp.name });
     for (const t of TOPICS) await sendTo(t.key, `${t.icon} <b>${t.name}</b> — UVIX xabarlari shu yerga keladi.`);
     await sendTo(CASH_TOPIC.key, CASH_INTRO);
+    await sendTo(BRIEF_TOPIC.key, BRIEF_INTRO);
     return reply(`✅ <b>${escHtml(msg.chat.title || "Guruh")}</b> UVIX'ga ulandi — ${TOPICS.length} ta mavzu. Tartibni UVIX'da sozlang: Sozlamalar → Integratsiyalar → Telegram guruh.`);
   }
   staffBot.onGroup?.(onGroup);
@@ -234,6 +258,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
       topics: TOPICS.map((t) => ({ key: t.key, icon: t.icon, name: t.name, mode: g.modes[t.key], thread: g.topics?.[t.key] || null, queued: (q[t.key] || []).length })),
       modes: MODES,
       cash: !!g.topics?.[CASH_TOPIC.key],
+      brief: { topic: !!g.topics?.[BRIEF_TOPIC.key], on: g.briefOn !== false, at: g.briefAt || DEFAULT_BRIEF_AT },
     };
   };
   function register(app, { requireAuth, requireAdmin }) {
@@ -245,6 +270,8 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
       const hmOk = (v) => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
       if ("quietFrom" in b) patch.quietFrom = hmOk(b.quietFrom) ? b.quietFrom : "";
       if ("quietTo" in b) patch.quietTo = hmOk(b.quietTo) ? b.quietTo : "";
+      if ("briefAt" in b && hmOk(b.briefAt)) patch.briefAt = b.briefAt;
+      if ("briefOn" in b) patch.briefOn = b.briefOn !== false;
       saveCfg(patch);
       res.json(state());
     });
@@ -257,7 +284,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
   }
 
   staffBot.onGroupCash?.(isCashThread);
-  return { takes, post, postDoc, tick, flush, register, state, onGroup, cfg, ensureCashTopic, isCashThread };
+  return { takes, post, postDoc, tick, flush, register, state, onGroup, cfg, ensureCashTopic, isCashThread, ensureBriefTopic, briefCfg, sendBrief };
 }
 
-module.exports = { createTgGroup, CASH_TOPIC, TOPICS, DEFAULT_MODES, maxAmount, tagsFor, tagify, digestText, inQuiet, topicOfCat };
+module.exports = { createTgGroup, CASH_TOPIC, BRIEF_TOPIC, TOPICS, DEFAULT_MODES, maxAmount, tagsFor, tagify, digestText, inQuiet, topicOfCat };

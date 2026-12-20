@@ -44,7 +44,8 @@ test("/ulash: faqat rahbar, Mavzular yoqilgan bo'lsa — 6 ta mavzu yaratiladi",
   await groupMsg("/ulash@uvix_bot", "111");
   const cfg = JSON.parse(kv.get("uvix:tgGroup"));
   assert.equal(cfg.chatId, "-100500");
-  assert.equal(Object.keys(cfg.topics).length, TOPICS.length + 1, "6 ta mavzu + «💵 Naqd pul»");
+  assert.equal(Object.keys(cfg.topics).length, TOPICS.length + 2, "6 ta mavzu + «💵 Naqd pul» + «🗓 Kunlik hisobot»");
+  assert.ok(cfg.topics.brief && g.state().brief.topic && g.state().brief.at === "09:00");
   assert.ok(cfg.topics.naqd && g.isCashThread("-100500", cfg.topics.naqd) && !g.isCashThread("-100500", cfg.topics.pul));
   assert.match(sent.at(-1).text, /ulandi/);
   assert.equal(g.takes("payments"), true);
