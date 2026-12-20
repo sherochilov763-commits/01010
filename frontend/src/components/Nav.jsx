@@ -10,7 +10,7 @@ import { BrandMark, Avatar } from "./ui.jsx";
 
 export const NAV_SHORT = {
   dashboard: "Asosiy", orders: "Buyurtma", crm: "CRM", chats: "Chatlar", expense: "Rasxod",
-  operations: "Operatsiya", report: "Hisobot", categories: "Kategoriya", employees: "Xodimlar", attendance: "Davomat", paint: "Bo'yoq", card: "Karta", customers: "Mijozlar", settings: "Sozlama",
+  operations: "Operatsiya", report: "Hisobot", categories: "Kategoriya", employees: "Xodimlar", attendance: "Davomat", paint: "Bo'yoq", rip: "RIP", card: "Karta", customers: "Mijozlar", settings: "Sozlama",
 };
 const ALL_KEYS = NAV.map((n) => n.key);
 // Menyu A varianti (eskiz 121): bu bo'limlar menyuda alohida turmaydi — ota bo'lim ichida tab bo'ladi.

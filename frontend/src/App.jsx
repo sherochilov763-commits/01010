@@ -79,6 +79,7 @@ const SettingsView = lazy(() => import("./views/settings/SettingsView.jsx").then
 const AttendanceView = lazy(() => import("./views/attendance/AttendanceView.jsx").then((m) => ({ default: m.AttendanceView })));
 const CustomersView = lazy(() => import("./views/customers/CustomersView.jsx").then((m) => ({ default: m.CustomersView })));
 const PaintView = lazy(() => import("./views/paint/PaintView.jsx").then((m) => ({ default: m.PaintView })));
+const RipArchiveView = lazy(() => import("./views/rip/RipArchiveView.jsx").then((m) => ({ default: m.RipArchiveView })));
 const CardView = lazy(() => import("./views/card/CardView.jsx").then((m) => ({ default: m.CardView })));
 const QuoteSheet = lazy(() => import("./views/quotes/QuoteSheet.jsx").then((m) => ({ default: m.QuoteSheet })));
 const VIEW_PRELOADERS = [() => import("./views/customers/CustomersView.jsx"), () => import("./views/attendance/AttendanceView.jsx"), () => import("./views/paint/PaintView.jsx"), () => import("./views/CategoriesView.jsx"), () => import("./views/EmployeesView.jsx"), () => import("./views/OperationsView.jsx"), () => import("./views/ReportView.jsx"), () => import("./views/crm/CRMView.jsx"), () => import("./views/crm/ChatsView.jsx"), () => import("./views/expenses/ExpenseView.jsx"), () => import("./views/orders/OrdersView.jsx"), () => import("./views/settings/SettingsView.jsx")];
@@ -1456,6 +1457,7 @@ function AppInner() {
               <PaintView currentUser={currentUser} isAdmin={isAdmin} orders={myOrders} categories={categories}
                 onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} />
             )}
+            {view === "rip" && navCfg.can("rip") && <RipArchiveView orders={activeOrders} leads={leads} showToast={showToast} />}
             {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} />}
             {navView === "card" && isAdmin && (
               <CardView currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}

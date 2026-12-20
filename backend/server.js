@@ -597,6 +597,12 @@ const cardFeed = require("./card-feed")(app, {
   cardSlots: [{ id: "CARD", bot: tgCard, login: telegramLoginCard }, { id: "CARD2", bot: tgCard2, login: telegramLoginCard2 }],
   readCreds: () => { const st = readSettings(); return { apiId: st.telegramUserApiId || "", apiHash: st.telegramUserApiHash || "" }; },
 });
+// RIP Arxiv: RIP kompyuteridagi «RIP hisobot» Excel'dan PRN ishlar, buyurtma/Telegram bilan qo'lda bog'lash, Qayta RIP va Brak belgilari
+require("./rip-archive").registerRipArchive(app, {
+  rip: require("./rip-archive").createRipArchive({ db, uploadsDir: UPLOADS_DIR }),
+  requireAuth, requirePerm,
+  readOrders: () => { try { const v = JSON.parse(getStmt.get("uvix:orders")?.value || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } },
+});
 const debtsApi = require("./debts")(app, { getStmt, upsertStmt, requireAuth, requireAdmin: requirePerm("custmsg.config"), notifyAdmins: (t) => notify("debts", t) });
 // Mijozga xabarlar (hisob-faktura, to'lov kvitansiyasi, qarz eslatmasi) — sizning Telegram akkauntingiz orqali
 const customerMsg = require("./customer-msg")(app, {

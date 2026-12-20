@@ -1,0 +1,371 @@
+// RipArchiveView.jsx — «RIP Arxiv» bo'limi (tasdiqlangan eskiz, 2026-12-20).
+// RIP kompyuteridagi UVIX RIP Arxiv dasturining «RIP hisobot» Excel fayli yuklanadi; har PRN ish — rasm, mm o'lcham, m², sana, DPI.
+// Davr tugmalari, ko'rsatkichlar, oylik brak, Ishlar / Kalendar / Kunlar / Mijozlar, ish tafsiloti (kompyuterda o'ngda, telefonda pastdan).
+// Bog'lash — qo'lda (buyurtma yoki Telegram chat). Belgilar: Qayta RIP (taklif → tasdiq), Brak (qo'lda). Buyurtma kartasiga hech narsa qo'shilmaydi.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Download, Link2, Search, Upload, X } from "lucide-react";
+import { THEME } from "../../theme.js";
+import { useIsMobile } from "../../components/ui.jsx";
+import { usePerms } from "../../lib/perms.jsx";
+import { exportRows } from "../../lib/excel.js";
+import { fetchRipJobs, linkRipJob, markRipJob, unlinkRipJob } from "../../storage.js";
+import { RipLinkPicker } from "./RipLinkPicker.jsx";
+import { RipImportModal } from "./RipImportModal.jsx";
+import { MARKS, MON, PERIODS, brakStats, byClient, byDay, counted, dayLabel, dayOf, ddmm, hmOf, inRange, isoDay, markOk, nf, periodRange, sumM2 } from "./ripLib.js";
+
+const TABS = ["Ishlar", "Kalendar", "Kunlar", "Mijozlar"];
+const Q_COLOR = { bg: "#F1EBFC", fg: "#6D28D9", line: "#E4D8FB" };
+const STEP = 60;
+
+function ago(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function RipArchiveView({ orders = [], leads = [], showToast, initial = null }) {
+  const phone = useIsMobile();
+  const { can } = usePerms();
+  const canEdit = can("rip.edit");
+  const [jobs, setJobs] = useState(initial?.jobs || null); // initial — faqat sinov uchun (serversiz chizish)
+  const [last, setLast] = useState(null);
+  const [err, setErr] = useState("");
+  const [per, setPer] = useState(initial?.per || "week");
+  const [custom, setCustom] = useState(() => { const t = isoDay(new Date()); return { from: `${t.slice(0, 8)}01`, to: t }; });
+  const [mk, setMk] = useState("all");
+  const [tab, setTab] = useState(initial?.tab || "Ishlar");
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(initial?.sel || null);
+  const [lim, setLim] = useState(STEP);
+  const [cal, setCal] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const [pickFor, setPickFor] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const today = isoDay(new Date());
+  const toast = useCallback((m) => (showToast ? showToast(m) : null), [showToast]);
+
+  const load = useCallback(() => fetchRipJobs().then((d) => { setJobs(d.jobs || []); setLast(d.lastImport || null); setErr(""); }).catch((e) => { setErr(e.message || "Yuklab bo'lmadi"); setJobs((j) => j || []); }), []);
+  useEffect(() => { load(); }, [load]);
+
+  const all = jobs || [];
+  const range = periodRange(per, today, custom);
+  const s = q.trim().toLowerCase();
+  const cur = useMemo(() => all.filter((j) => inRange(j, range) && (!s || j.name.toLowerCase().includes(s) || (j.link?.client || "").toLowerCase().includes(s)) && markOk(j, mk)), [all, range[0], range[1], s, mk]); // eslint-disable-line react-hooks/exhaustive-deps
+  const job = sel ? all.find((j) => j.id === sel) || null : null;
+
+  // O'zgargan ishni ro'yxatga qo'yish (Qayta RIP taklifi boshqa ishlarga ham ta'sir qilishi mumkin — keyin to'liq yangilanadi)
+  const put = (j) => { setJobs((l) => (l || []).map((x) => (x.id === j.id ? { ...x, ...j } : x))); load(); };
+  async function mark(id, patch) {
+    try { put(await markRipJob(id, patch)); } catch (e) { toast(e.message || "Saqlab bo'lmadi"); }
+  }
+  async function unlink(id) {
+    try { put(await unlinkRipJob(id)); toast("Bog'lash bekor qilindi"); } catch (e) { toast(e.message || "Bekor qilib bo'lmadi"); }
+  }
+  async function link(body) {
+    const j = await linkRipJob(pickFor, body);
+    put(j); setPickFor(null);
+    toast(`Bog'landi: ${j.link?.client || ""}${j.link?.orderNumber ? ` · #${j.link.orderNumber}` : ""}`);
+  }
+  function exportExcel() {
+    const rows = cur.map((j) => ({ "Fayl nomi": j.name, Sana: dayOf(j), Vaqt: hmOf(j), "Eni, mm": j.w || "", "Bo'yi, mm": j.h || "", "Maydon, m²": Number(j.m2) || 0, DPI: j.dpi || "", Mijoz: j.link?.client || "", Buyurtma: j.link?.orderNumber || "", Belgi: [j.qayta === true && "Qayta RIP", j.brak && "Brak"].filter(Boolean).join(", ") }));
+    exportRows(rows, "RIP Arxiv", `RIP_arxiv_${range[0] === "0000-00-00" ? "hammasi" : `${range[0]}_${range[1]}`}.xlsx`, { kind: "xlsx", title: "RIP Arxiv" }).catch((e) => toast(e.message || "Excel chiqmadi"));
+  }
+
+  // ---- ko'rinish yordamchilari ----
+  const card = { background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12 };
+  const chip = (on) => ({ height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${on ? THEME.text : THEME.border}`, background: on ? THEME.text : THEME.card, color: on ? THEME.card : THEME.muted, fontSize: 13, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 });
+  const btn = { height: 34, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 10, padding: "0 12px", fontSize: 13, fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" };
+  const pbtn = { ...btn, border: 0, background: THEME.primarySolid, color: "#fff", fontWeight: 600 };
+  const img = (j) => (j?.thumb ? { backgroundImage: `url('${j.thumb}')` } : {});
+  const tagS = (bg, fg, dashed) => ({ fontSize: 10.5, fontWeight: 700, borderRadius: 5, padding: "1px 6px", whiteSpace: "nowrap", background: bg, color: fg, border: dashed ? `1px dashed #A78BFA` : "none" });
+  const tags = (j) => (
+    <>
+      {j.qayta === true ? <span style={tagS(Q_COLOR.bg, Q_COLOR.fg)}>Qayta RIP</span> : j.suggestQayta ? <span style={tagS(THEME.card, Q_COLOR.fg, true)}>Qayta RIP?</span> : null}
+      {j.brak && <span style={tagS(THEME.roseBg, THEME.roseText)}>Brak</span>}
+    </>
+  );
+
+  // ---- yuqori qism ----
+  const perLabel = per === "custom" ? (range[0] === range[1] ? ddmm(range[0]) : `${ddmm(range[0])} – ${ddmm(range[1])}`) : PERIODS.find((p) => p[0] === per)[1].toLowerCase();
+  const tList = all.filter((j) => dayOf(j) === today);
+  const mList = all.filter((j) => dayOf(j).startsWith(today.slice(0, 7)));
+  const curCounted = cur.filter(counted);
+  const noLink = cur.filter((j) => !j.link && j.qayta !== true).length;
+  const bs = brakStats(all, today.slice(0, 7));
+  const qaytaInCur = cur.length - curCounted.length;
+
+  const Metric = ({ label, value, sub, badge, onClick, testid }) => {
+    const Tag = onClick ? "button" : "div";
+    return (
+      <Tag type={onClick ? "button" : undefined} onClick={onClick} data-testid={testid} style={{ ...card, padding: 14, display: "flex", flexDirection: "column", gap: 8, textAlign: "left", cursor: onClick ? "pointer" : "default", font: "inherit", color: THEME.text }}>
+        <span style={{ fontSize: 12.5, color: THEME.muted, fontWeight: 500 }}>{label}</span>
+        <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.4, fontVariantNumeric: "tabular-nums" }}>{value}</span>
+        {badge || (sub && <span style={{ fontSize: 12, color: THEME.dim }}>{sub}</span>)}
+      </Tag>
+    );
+  };
+  const m2v = (v) => <>{nf(v)} <small style={{ fontSize: 13, color: THEME.muted, fontWeight: 500 }}>m²</small></>;
+
+  // ---- Ishlar ----
+  function Ishlar() {
+    if (!cur.length) return <Empty text={all.length ? "Bu davrda chop etilgan ish yo'q" : "Hali hech narsa yuklanmagan — «Excel yuklash»ni bosing"} />;
+    const shown = cur.slice(0, lim);
+    const days = byDay(cur);
+    const groups = [];
+    for (const j of shown) { const d = dayOf(j); if (!groups.length || groups[groups.length - 1][0] !== d) groups.push([d, []]); groups[groups.length - 1][1].push(j); }
+    if (phone) return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {groups.map(([d, list]) => (
+          <div key={d} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: THEME.muted, marginTop: 4 }}>{dayLabel(d, today)} · {days.get(d).n} ta · {nf(days.get(d).m2)} m²</div>
+            {list.map((j) => (
+              <button key={j.id} type="button" data-testid="rip-row" onClick={() => setSel(j.id)} style={{ ...card, display: "grid", gridTemplateColumns: "52px 1fr auto", gap: 9, alignItems: "center", padding: 6, textAlign: "left", cursor: "pointer", font: "inherit", color: THEME.text, width: "100%" }}>
+                <div style={{ width: 52, height: 52, borderRadius: 8, background: `${THEME.chip} center/cover no-repeat`, ...img(j) }} />
+                <div style={{ minWidth: 0 }}>
+                  <b style={{ fontSize: 12.5, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{j.name}</b>
+                  <span style={{ fontSize: 11.5, color: THEME.muted }}>{j.w ? `${j.w}×${j.h} mm · ` : ""}{hmOf(j)}</span>
+                  <div style={{ display: "flex", gap: 4, marginTop: 2, flexWrap: "wrap" }}>{tags(j)}{linkLine(j)}</div>
+                </div>
+                <em style={{ fontStyle: "normal", fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{nf(j.m2)} m²</em>
+              </button>
+            ))}
+          </div>
+        ))}
+        {cur.length > lim && <button type="button" style={{ ...btn, alignSelf: "center" }} onClick={() => setLim((n) => n + STEP)}>Yana ko'rsatish ({cur.length - lim} ta)</button>}
+      </div>
+    );
+    return (
+      <div>
+        {groups.map(([d, list]) => (
+          <div key={d}>
+            <div style={{ fontSize: 13, fontWeight: 600, margin: "2px 0 8px", display: "flex", gap: 8, color: THEME.text }}>{dayLabel(d, today)} <span style={{ color: THEME.muted, fontWeight: 500 }}>{days.get(d).n} ta ish · {nf(days.get(d).m2)} m²</span></div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 10, marginBottom: 14 }}>
+              {list.map((j) => (
+                <button key={j.id} type="button" data-testid="rip-card" onClick={() => setSel(j.id)} style={{ ...card, borderColor: sel === j.id ? THEME.violet : THEME.border, overflow: "hidden", padding: 0, textAlign: "left", cursor: "pointer", position: "relative", font: "inherit", color: THEME.text }}>
+                  <div style={{ aspectRatio: "4/3", background: `${THEME.chip} center/contain no-repeat`, ...img(j) }} />
+                  <div style={{ position: "absolute", left: 6, top: 6, display: "flex", gap: 4, flexWrap: "wrap" }}>{tags(j)}</div>
+                  <div style={{ padding: "7px 9px 9px", fontSize: 12, lineHeight: 1.35 }}>
+                    <b style={{ display: "block", fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{j.name}</b>
+                    <span style={{ color: THEME.muted }}>{j.w ? `${j.w} × ${j.h} mm · ${nf(j.m2)} m²` : "o'lcham yo'q"}</span><br />
+                    <span style={{ color: THEME.muted }}>{hmOf(j)}</span>
+                    <span style={{ display: "block", marginTop: 3 }}>{linkLine(j)}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+        {cur.length > lim && <button type="button" style={{ ...btn, display: "flex", margin: "4px auto 10px" }} onClick={() => setLim((n) => n + STEP)}>Yana ko'rsatish ({cur.length - lim} ta)</button>}
+      </div>
+    );
+  }
+  function linkLine(j) {
+    if (j.link) return <span style={{ fontSize: 11.5, fontWeight: 600, color: THEME.greenText, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "inline-block", maxWidth: "100%" }}>✓ {j.link.client}{j.link.orderNumber ? ` · ${j.link.orderNumber}` : j.link.kind === "chat" ? " · Telegram" : ""}</span>;
+    if (j.qayta === true) return null;
+    return <span style={{ fontSize: 11.5, fontWeight: 600, color: THEME.amberText }}>bog'lanmagan</span>;
+  }
+
+  // ---- Kalendar ----
+  function Kalendar() {
+    const by = byDay(all.filter((j) => markOk(j, mk) && (!s || j.name.toLowerCase().includes(s))));
+    const f = new Date(cal.y, cal.m, 1), lead = (f.getDay() + 6) % 7, nd = new Date(cal.y, cal.m + 1, 0).getDate();
+    let n = 0, a = 0;
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push(<div key={`o${i}`} />);
+    for (let d = 1; d <= nd; d++) {
+      const k = isoDay(new Date(cal.y, cal.m, d)), e = by.get(k);
+      if (e) { n += e.n; a += e.m2; }
+      cells.push(
+        <button key={k} type="button" disabled={!e} data-day={e ? k : undefined} aria-label={`${d}-${MON[cal.m]}${e ? `, ${e.n} ta ish` : ""}`}
+          onClick={() => { setPer("custom"); setCustom({ from: k, to: k }); setTab("Ishlar"); setSel(null); }}
+          style={{ aspectRatio: "1/1", borderRadius: 10, border: `1px solid ${e ? "transparent" : THEME.border}`, background: THEME.card, position: "relative", overflow: "hidden", padding: 0, cursor: e ? "pointer" : "default", font: "inherit" }}>
+          {e && <div style={{ position: "absolute", inset: 0, display: "grid", gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr", gap: 1 }}>{e.list.slice(0, 4).map((j) => <i key={j.id} style={{ background: `${THEME.chip} center/cover no-repeat`, ...img(j) }} />)}</div>}
+          {e && <div style={{ position: "absolute", inset: "auto 0 0", height: "45%", background: "linear-gradient(transparent,rgba(0,0,0,.55))" }} />}
+          <span style={{ position: "absolute", left: 7, top: 4, fontWeight: 700, fontSize: 13, color: e ? "#fff" : THEME.muted, textShadow: e ? "0 1px 3px rgba(0,0,0,.7)" : "none" }}>{d}</span>
+          {e && !phone && <span style={{ position: "absolute", left: 6, right: 6, bottom: 4, fontSize: 11, fontWeight: 600, display: "flex", justifyContent: "space-between", color: "#fff", textShadow: "0 1px 3px rgba(0,0,0,.7)" }}><span>{nf(e.m2)} m²</span><span>{e.n}</span></span>}
+        </button>,
+      );
+    }
+    const move = (k) => setCal(({ y, m }) => { const t = new Date(y, m + k, 1); return { y: t.getFullYear(), m: t.getMonth() }; });
+    return (
+      <div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
+          <button type="button" style={btn} onClick={() => move(-1)} aria-label="Oldingi oy"><ChevronLeft size={15} /></button>
+          <h3 style={{ margin: 0, fontSize: 18, minWidth: 150, color: THEME.text }}>{MON[cal.m][0].toUpperCase() + MON[cal.m].slice(1)} {cal.y}</h3>
+          <button type="button" style={btn} onClick={() => move(1)} aria-label="Keyingi oy"><ChevronRight size={15} /></button>
+          <span style={{ color: THEME.muted, fontSize: 13 }}>{n} ta ish · {nf(a)} m²</span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", gap: phone ? 4 : 6 }}>
+          {["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"].map((w) => <div key={w} style={{ fontSize: 11.5, color: THEME.muted, textAlign: "center", fontWeight: 600 }}>{w}</div>)}
+          {cells}
+        </div>
+        <p style={{ color: THEME.muted, fontSize: 12.5 }}>Kunni bossangiz — o'sha kunning ishlari ochiladi.</p>
+      </div>
+    );
+  }
+
+  // ---- Kunlar ----
+  function Kunlar() {
+    if (!cur.length) return <Empty text="Bu davrda ish yo'q" />;
+    const by = byDay(cur), ks = [...by.keys()].sort(), mx = Math.max(...ks.map((k) => by.get(k).m2), 0.01);
+    const open = (k) => { setPer("custom"); setCustom({ from: k, to: k }); setTab("Ishlar"); };
+    const th = { textAlign: "left", fontWeight: 600, color: THEME.muted, fontSize: 12, padding: "8px 12px", borderBottom: `1px solid ${THEME.border}`, background: THEME.surface };
+    const td = { padding: "7px 12px", borderBottom: `1px solid ${THEME.border}`, color: THEME.text };
+    return (
+      <div>
+        <div style={{ ...card, overflow: "hidden" }}>
+          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "center", gap: 3, height: 170, padding: "14px 14px 0" }}>
+            {ks.map((k) => <button key={k} type="button" onClick={() => open(k)} title={`${ddmm(k)}: ${by.get(k).n} ta ish · ${nf(by.get(k).m2)} m²`} aria-label={k} style={{ flex: 1, maxWidth: 46, height: `${Math.max(1, (by.get(k).m2 / mx) * 100)}%`, background: THEME.violet, opacity: 0.8, border: 0, borderRadius: "3px 3px 0 0", minHeight: 2, padding: 0, cursor: "pointer" }} />)}
+          </div>
+          <div style={{ display: "flex", justifyContent: "center", gap: 3, padding: "4px 14px 10px", fontSize: 9.5, color: THEME.muted }}>{ks.map((k) => <span key={k} style={{ flex: 1, maxWidth: 46, textAlign: "center", overflow: "hidden" }}>{ddmm(k)}</span>)}</div>
+        </div>
+        <div style={{ ...card, overflowX: "auto", marginTop: 12 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
+            <thead><tr><th style={th}>Sana</th><th style={{ ...th, textAlign: "right" }}>Ishlar</th><th style={{ ...th, textAlign: "right" }}>Maydon, m²</th></tr></thead>
+            <tbody>
+              {ks.slice().reverse().map((k) => <tr key={k} onClick={() => open(k)} style={{ cursor: "pointer" }}><td style={td}>{dayLabel(k, today)}</td><td style={{ ...td, textAlign: "right" }}>{by.get(k).n}</td><td style={{ ...td, textAlign: "right" }}>{nf(by.get(k).m2)}</td></tr>)}
+              <tr style={{ fontWeight: 700, background: THEME.surface }}><td style={td}>Jami</td><td style={{ ...td, textAlign: "right" }}>{cur.length}</td><td style={{ ...td, textAlign: "right" }}>{nf(sumM2(curCounted))}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        {qaytaInCur > 0 && <p style={{ color: THEME.muted, fontSize: 12.5 }}>Qayta RIP deb belgilangan {qaytaInCur} ta fayl m² jamiga qo'shilmaydi.</p>}
+      </div>
+    );
+  }
+
+  // ---- Mijozlar ----
+  function Mijozlar() {
+    const rows = byClient(cur);
+    const th = { textAlign: "left", fontWeight: 600, color: THEME.muted, fontSize: 12, padding: "8px 12px", borderBottom: `1px solid ${THEME.border}`, background: THEME.surface };
+    const td = { padding: "7px 12px", borderBottom: `1px solid ${THEME.border}`, color: THEME.text };
+    const r = { textAlign: "right" };
+    return (
+      <div>
+        <div style={{ ...card, overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
+            <thead><tr><th style={th}>Mijoz</th><th style={{ ...th, ...r }}>Ishlar</th><th style={{ ...th, ...r }}>Maydon, m²</th><th style={{ ...th, ...r }}>Brak, m²</th></tr></thead>
+            <tbody>
+              {rows.map(([k, v]) => <tr key={k || "_"}><td style={{ ...td, color: k ? THEME.text : THEME.amberText }}>{k || "(bog'lanmagan)"}</td><td style={{ ...td, ...r }}>{v.n}</td><td style={{ ...td, ...r }}>{nf(v.m2)}</td><td style={{ ...td, ...r }}>{v.brak ? nf(v.brak) : "—"}</td></tr>)}
+              <tr style={{ fontWeight: 700, background: THEME.surface }}><td style={td}>Jami</td><td style={{ ...td, ...r }}>{curCounted.length}</td><td style={{ ...td, ...r }}>{nf(sumM2(curCounted))}</td><td style={{ ...td, ...r }}>{nf(sumM2(curCounted.filter((j) => j.brak)))}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style={{ color: THEME.muted, fontSize: 12.5 }}>Ish buyurtmaga yoki Telegram chatga bog'langach, shu yerda mijoz bo'yicha chiqadi. Qayta RIP fayllar hisobga qo'shilmaydi.</p>
+      </div>
+    );
+  }
+
+  // ---- Tafsilot (drawer) ----
+  function Detail({ j }) {
+    if (!j) return <div style={{ ...card, borderStyle: "dashed", padding: "24px 10px", textAlign: "center", color: THEME.muted }}>Ishni bosing — tafsiloti shu yerda chiqadi</div>;
+    const kv = [["O'lcham", j.w ? `${j.w} × ${j.h} mm` : "—"], ["Maydon", `${nf(j.m2, 4)} m²`], ["DPI", j.dpi || "—"], ["Sana", `${ddmm(dayOf(j))}.${dayOf(j).slice(0, 4)} ${hmOf(j)}`]];
+    if (j.note) kv.push(["Izoh", j.note]);
+    const tgl = (on, tone) => ({ flex: 1, height: 32, borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: canEdit ? "pointer" : "default", border: `1px solid ${on ? tone[1] : THEME.border}`, background: on ? tone[0] : THEME.card, color: on ? tone[1] : THEME.muted });
+    return (
+      <div data-testid="rip-detail" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ aspectRatio: "4/3", borderRadius: 8, background: `${THEME.chip} center/contain no-repeat`, ...img(j) }} />
+        <h4 style={{ margin: 0, fontSize: 14, wordBreak: "break-word", color: THEME.text }}>{j.name}</h4>
+        <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 10px", fontSize: 12.5, fontVariantNumeric: "tabular-nums", margin: 0 }}>
+          {kv.map(([k, v]) => [<dt key={`${k}t`} style={{ color: THEME.muted }}>{k}</dt>, <dd key={`${k}d`} style={{ margin: 0, color: THEME.text, fontWeight: k === "O'lcham" ? 700 : 400, wordBreak: "break-word" }}>{v}</dd>])}
+        </dl>
+        {j.link ? (
+          <div data-testid="rip-linked" style={{ background: THEME.greenBg, borderRadius: 10, padding: "9px 10px", fontSize: 12.5, color: THEME.greenText, display: "flex", flexDirection: "column", gap: 6 }}>
+            <span><b>Bog'langan:</b> {j.link.client}{j.link.orderNumber ? ` · #${j.link.orderNumber}` : " · Telegram"}{j.link.title ? <><br />{j.link.title}</> : null}</span>
+            {canEdit && <button type="button" data-testid="rip-unlink" onClick={() => unlink(j.id)} style={{ alignSelf: "flex-start", height: 28, border: `1px solid ${THEME.border}`, background: THEME.card, borderRadius: 8, padding: "0 10px", fontSize: 12, fontWeight: 600, color: THEME.greenText, cursor: "pointer" }}>Bekor qilish</button>}
+          </div>
+        ) : canEdit ? (
+          <button type="button" data-testid="rip-link" style={{ ...pbtn, justifyContent: "center", height: 36 }} onClick={() => setPickFor(j.id)}><Link2 size={15} /> Bog'lash</button>
+        ) : <div style={{ fontSize: 12.5, color: THEME.amberText }}>Bog'lanmagan</div>}
+        {j.suggestQayta && canEdit && (
+          <div data-testid="rip-suggest" style={{ background: "#F7F3FE", border: `1px solid ${Q_COLOR.line}`, borderRadius: 10, padding: "9px 10px", fontSize: 12.5, color: "#4C1D95", display: "flex", flexDirection: "column", gap: 6 }}>
+            <span>Shu nom va o'lcham {ddmm(j.firstOf.at.slice(0, 10))} {j.firstOf.at.slice(11, 16)} da ham bor. Qayta RIP deb belgilaymi?</span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button" data-testid="rip-suggest-yes" onClick={() => mark(j.id, { qayta: true })} style={{ height: 28, borderRadius: 8, padding: "0 12px", fontSize: 12, fontWeight: 600, border: 0, background: Q_COLOR.fg, color: "#fff", cursor: "pointer" }}>Ha</button>
+              <button type="button" data-testid="rip-suggest-no" onClick={() => mark(j.id, { qayta: false })} style={{ height: 28, borderRadius: 8, padding: "0 12px", fontSize: 12, fontWeight: 600, border: `1px solid ${THEME.border2}`, background: "#fff", color: "#18181B", cursor: "pointer" }}>Yo'q</button>
+            </div>
+          </div>
+        )}
+        <span style={{ fontSize: 12, color: THEME.muted, fontWeight: 600 }}>Belgilar</span>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button type="button" data-testid="rip-toggle-q" disabled={!canEdit} aria-pressed={j.qayta === true} onClick={() => mark(j.id, { qayta: j.qayta === true ? false : true })} style={tgl(j.qayta === true, [Q_COLOR.bg, Q_COLOR.fg])}>Qayta RIP</button>
+          <button type="button" data-testid="rip-toggle-b" disabled={!canEdit} aria-pressed={!!j.brak} onClick={() => mark(j.id, { brak: !j.brak })} style={tgl(!!j.brak, [THEME.roseBg, THEME.roseText])}>Brak</button>
+        </div>
+      </div>
+    );
+  }
+
+  const pane = tab === "Ishlar" ? Ishlar() : tab === "Kalendar" ? Kalendar() : tab === "Kunlar" ? Kunlar() : Mijozlar();
+  const showSide = !phone && !(tab === "Kalendar" && !job);
+
+  return (
+    <div data-testid="rip-view" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        {!phone && <h2 style={{ margin: 0, fontSize: 22, letterSpacing: -0.3, color: THEME.text }}>RIP Arxiv</h2>}
+        <span style={{ flex: 1 }} />
+        <label style={{ position: "relative", display: "flex", alignItems: "center", flex: phone ? "1 1 100%" : "0 1 240px", order: phone ? 3 : 0 }}>
+          <Search size={14} color={THEME.dim} style={{ position: "absolute", left: 10 }} aria-hidden="true" />
+          <input value={q} onChange={(e) => { setQ(e.target.value); setLim(STEP); }} placeholder="Fayl yoki mijoz bo'yicha qidirish" aria-label="Qidirish" data-testid="rip-search"
+            style={{ height: 34, width: "100%", border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 10, padding: "0 10px 0 30px", font: "inherit", fontSize: 13 }} />
+        </label>
+        <button type="button" style={btn} onClick={exportExcel} disabled={!cur.length}><Download size={15} /> Excel</button>
+        {canEdit && <button type="button" style={pbtn} data-testid="rip-import-open" onClick={() => setImporting(true)}><Upload size={15} /> Excel yuklash</button>}
+      </div>
+      <div style={{ fontSize: 12, color: THEME.dim, marginTop: -6 }} data-testid="rip-last-import">
+        {last ? `Oxirgi yuklash: ${ago(last.at)} · ${last.added} ta yangi fayl${last.skipped ? `, ${last.skipped} tasi o'tkazildi` : ""}${last.by ? ` · ${last.by}` : ""}` : "Hali Excel yuklanmagan"}
+      </div>
+      {err && <div role="alert" style={{ color: THEME.roseText, background: THEME.roseBg, borderRadius: 10, padding: "8px 10px", fontSize: 13 }}>{err}</div>}
+
+      <div style={{ display: "flex", gap: 6, flexWrap: phone ? "nowrap" : "wrap", overflowX: phone ? "auto" : "visible", alignItems: "center", paddingBottom: phone ? 2 : 0 }}>
+        {PERIODS.map(([k, t]) => <button key={k} type="button" data-period={k} style={chip(per === k)} onClick={() => { setPer(k); setLim(STEP); }}>{t}</button>)}
+        {per === "custom" && <>
+          <input type="date" value={custom.from} aria-label="Sanadan" onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} style={{ height: 30, border: `1px solid ${THEME.border}`, borderRadius: 8, padding: "0 8px", font: "inherit", fontSize: 13, background: THEME.card, color: THEME.text }} />
+          <span style={{ color: THEME.muted }}>–</span>
+          <input type="date" value={custom.to} aria-label="Sanagacha" onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} style={{ height: 30, border: `1px solid ${THEME.border}`, borderRadius: 8, padding: "0 8px", font: "inherit", fontSize: 13, background: THEME.card, color: THEME.text }} />
+        </>}
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: phone ? "nowrap" : "wrap", overflowX: phone ? "auto" : "visible", alignItems: "center" }}>
+        <span style={{ fontSize: 12, color: THEME.muted, fontWeight: 600 }}>Belgi:</span>
+        {MARKS.map(([k, t]) => <button key={k} type="button" data-mark={k} style={chip(mk === k)} onClick={() => { setMk(k); setLim(STEP); }}>{t}</button>)}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: phone ? "repeat(2,minmax(0,1fr))" : "repeat(4,minmax(0,1fr))", gap: 12 }}>
+        <Metric testid="rip-met-period" label={`Chop etildi · ${perLabel}`} value={m2v(sumM2(curCounted))} badge={<span style={{ fontSize: 11.5, fontWeight: 600, borderRadius: 6, padding: "2px 8px", width: "max-content", background: THEME.greenBg, color: THEME.greenText }}>{curCounted.length} ta ish</span>} />
+        <Metric label={`Bugun · ${ddmm(today)}`} value={m2v(sumM2(tList.filter(counted)))} sub={`${tList.length} ta ish${tList[0] ? ` · oxirgisi ${hmOf(tList[0])}` : ""}`} onClick={() => { setPer("today"); setTab("Ishlar"); }} />
+        <Metric label={`Shu oy · ${MON[Number(today.slice(5, 7)) - 1]}`} value={m2v(sumM2(mList.filter(counted)))} sub={`${mList.length} ta ish`} onClick={() => { setPer("month"); setTab("Ishlar"); }} />
+        <Metric testid="rip-met-nolink" label="Bog'lanmagan" value={noLink} onClick={() => { setMk("nolink"); setTab("Ishlar"); }} badge={<span style={{ fontSize: 11.5, fontWeight: 600, borderRadius: 6, padding: "2px 8px", width: "max-content", background: THEME.amberBg, color: THEME.amberText }}>bog'lash kerak</span>} />
+      </div>
+
+      <div data-testid="rip-brak" style={{ ...card, padding: "10px 14px", display: "flex", flexWrap: "wrap", gap: "6px 18px", alignItems: "center", fontSize: 13, color: THEME.text }}>
+        <span>{MON[Number(today.slice(5, 7)) - 1][0].toUpperCase() + MON[Number(today.slice(5, 7)) - 1].slice(1)}: brak <b style={{ color: THEME.roseText, fontVariantNumeric: "tabular-nums" }}>{nf(bs.brak)} m²</b> · <b>{nf(bs.pct, 1)}%</b> jami {nf(bs.total)} m² dan</span>
+        <span style={{ flex: "1 1 160px", maxWidth: 260, height: 6, borderRadius: 3, background: THEME.chip, overflow: "hidden" }}><i style={{ display: "block", height: "100%", width: `${Math.min(100, bs.pct)}%`, minWidth: bs.brak ? 4 : 0, background: THEME.rose }} /></span>
+        <span style={{ color: THEME.muted }}>Qayta RIP: <b style={{ color: Q_COLOR.fg }}>{bs.qaytaCount} ta</b> (jamiga qo'shilmaydi)</span>
+      </div>
+
+      <div role="tablist" style={{ display: "flex", gap: 2, borderBottom: `1px solid ${THEME.border}`, overflowX: "auto" }}>
+        {TABS.map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} data-tab={t} onClick={() => { setTab(t); if (t === "Kalendar") setSel(null); }}
+          style={{ padding: "8px 12px", fontWeight: tab === t ? 600 : 500, color: tab === t ? THEME.text : THEME.muted, border: 0, background: "none", borderBottom: `2px solid ${tab === t ? THEME.violet : "transparent"}`, marginBottom: -1, cursor: "pointer", whiteSpace: "nowrap", font: "inherit" }}>{t}</button>)}
+      </div>
+
+      {jobs === null ? <div style={{ color: THEME.muted, padding: 20 }}>Yuklanmoqda…</div> : (
+        <div style={{ display: "grid", gridTemplateColumns: showSide ? "minmax(0,1fr) 280px" : "minmax(0,1fr)", gap: 14, alignItems: "start" }}>
+          <div>{pane}</div>
+          {showSide && <div style={{ ...card, padding: 12, position: "sticky", top: 10 }}><Detail j={job} /></div>}
+        </div>
+      )}
+
+      {phone && job && (
+        <div role="presentation" onClick={() => setSel(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", zIndex: 310, display: "flex", alignItems: "flex-end" }}>
+          <div role="dialog" aria-modal="true" aria-label={job.name} onClick={(e) => e.stopPropagation()} style={{ background: THEME.card, borderRadius: "18px 18px 0 0", padding: "12px 14px 18px", width: "100%", maxHeight: "88vh", overflowY: "auto" }}>
+            <div style={{ display: "flex", justifyContent: "flex-end" }}><button type="button" aria-label="Yopish" onClick={() => setSel(null)} style={{ border: 0, background: THEME.chip, borderRadius: 999, padding: 6, display: "flex", cursor: "pointer", color: THEME.muted }}><X size={15} /></button></div>
+            <Detail j={job} />
+          </div>
+        </div>
+      )}
+      {pickFor && <RipLinkPicker job={all.find((j) => j.id === pickFor)} orders={orders} leads={leads} onPick={link} onClose={() => setPickFor(null)} />}
+      {importing && <RipImportModal onClose={() => setImporting(false)} onDone={(r) => { load(); toast(`Yuklandi: ${r.added} ta yangi fayl`); }} />}
+    </div>
+  );
+}
+
+function Empty({ text }) {
+  return <div style={{ background: THEME.card, border: `1px dashed ${THEME.border}`, borderRadius: 12, padding: "40px 16px", textAlign: "center", color: THEME.muted }}>{text}</div>;
+}

@@ -1,5 +1,5 @@
 import { THEME, mixColors } from "./theme.js";
-import { Banknote, ClipboardCheck, Clock, Contact, Droplets, CreditCard, FileBarChart2, FolderTree, Landmark, LayoutDashboard, ListChecks, MessageCircle, Package, Settings, TrendingDown, Users, Users2, Wallet } from "lucide-react";
+import { Banknote, ClipboardCheck, Clock, Contact, Droplets, CreditCard, FileBarChart2, FolderTree, Landmark, LayoutDashboard, ListChecks, MessageCircle, Package, Printer, Settings, TrendingDown, Users, Users2, Wallet } from "lucide-react";
 
 export const DEFAULT_CATEGORIES = {
   "Material": ["Shisha", "MDF", "Plastik", "Alyuminiy", "Qog'oz", "Boshqa material"],
@@ -65,6 +65,7 @@ export const NAV = [
   { key: "jobs", label: "Vazifalar", icon: ClipboardCheck },
   { key: "categories", label: "Kategoriyalar", icon: FolderTree },
   { key: "paint", label: "Bo'yoq ombori", icon: Droplets },
+  { key: "rip", label: "RIP Arxiv", icon: Printer, adminOnly: true, managerOk: true },
   { key: "attendance", label: "Davomat", icon: Clock },
   { key: "employees", label: "Xodimlar", icon: Users, adminOnly: true },
   { key: "settings", label: "Sozlamalar", icon: Settings },
@@ -74,7 +75,7 @@ export const NAV = [
 export const NAV_GROUP = {
   orders: "Savdo", crm: "Savdo", chats: "Savdo", customers: "Savdo",
   expense: "Moliya", operations: "Moliya", kassa: "Moliya", report: "Moliya", card: "Moliya",
-  jobs: "Ishlab chiqarish", paint: "Ishlab chiqarish", attendance: "Ishlab chiqarish", categories: "Ishlab chiqarish",
+  jobs: "Ishlab chiqarish", paint: "Ishlab chiqarish", rip: "Ishlab chiqarish", attendance: "Ishlab chiqarish", categories: "Ishlab chiqarish",
   employees: "Jamoa",
 };
 

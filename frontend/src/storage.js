@@ -930,3 +930,13 @@ export const fetchCatKeywords = () => kwReq();
 export const saveCatKeywords = (keywords) => kwReq("PUT", { keywords });
 // 201: Naqd hamyon — server kalendari (sanash belgisi, doimiy xarajatlar, va'dalar)
 export const fetchKassaCalendar = (line, ym) => apiReq(`/kassa/calendar?line=${encodeURIComponent(line)}&ym=${encodeURIComponent(ym)}`);
+
+// ---- RIP Arxiv: RIP hisobot Excel'dan ishlar, bog'lash, Qayta RIP / Brak ----
+export const fetchRipJobs = () => apiReq("/rip/jobs");
+export const checkRipRows = (rows) => apiReq("/rip/import/check", "POST", { rows }).then((d) => d.rows || []);
+export const startRipImport = (body) => apiReq("/rip/import/start", "POST", body);
+export const addRipRows = (importId, rows) => apiReq(`/rip/import/${importId}/rows`, "POST", { rows });
+export const finishRipImport = (importId) => apiReq(`/rip/import/${importId}/finish`, "POST", {});
+export const markRipJob = (id, patch) => apiReq(`/rip/jobs/${id}/mark`, "PUT", patch).then((d) => d.job);
+export const linkRipJob = (id, body) => apiReq(`/rip/jobs/${id}/link`, "PUT", body).then((d) => d.job);
+export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").then((d) => d.job);

@@ -1,4 +1,4 @@
-// permissions.js (brauzer nusxasi; asli: backend/permissions.js — unit test bir xilligini tekshiradi) — rollar va huquqlar (49 ta, 5 tasi faqat rahbarda qulflangan). Server va brauzer bir xil ro'yxatdan foydalanadi
+// permissions.js (brauzer nusxasi; asli: backend/permissions.js — unit test bir xilligini tekshiradi) — rollar va huquqlar (51 ta, 5 tasi faqat rahbarda qulflangan). Server va brauzer bir xil ro'yxatdan foydalanadi
 // (brauzer nusxasi: frontend/src/lib/permissions.js — unit test ikkalasi bir xilligini tekshiradi).
 //
 // Qiymat turlari:
@@ -58,6 +58,8 @@ const RAW = [
   ["paint.edit", "production", "Bo'yoq: kirim, chiqim, sanoq", "", "bool", null, [1, 1, 0, 0, 1, 0], 1],
   ["att.view", "production", "Davomat: hammaning ro'yxati", "", "scope", [N, L, A], [A, L, N, N, N, N]],
   ["att.manage", "production", "Davomat: qo'lda tuzatish, sozlash", "", "bool", null, [1, 0, 0, 0, 0, 0]],
+  ["rip.view", "production", "RIP Arxiv: ko'rish", "chop etilgan PRN ishlar, m², brak", "bool", null, [1, 1, 0, 0, 0, 0]],
+  ["rip.edit", "production", "RIP Arxiv: Excel yuklash, bog'lash, belgilar", "Qayta RIP, Brak", "bool", null, [1, 1, 0, 0, 0, 0]],
 
   ["staff.view", "system", "Xodimlarni ko'rish", "", "scope", [N, L, A], [A, L, N, N, N, N]],
   ["staff.manage", "system", "Xodim qo'shish, rol berish, PIN tiklash", "", "bool", null, [1, 0, 0, 0, 0, 0]],

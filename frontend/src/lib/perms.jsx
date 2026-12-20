@@ -39,6 +39,6 @@ export function usePermsState(user, employee) {
 export const NAV_PERM = {
   orders: ["orders.view"], crm: ["crm.view"], chats: ["chats.view"], customers: ["customers.view"],
   expense: ["expense.add", "expense.edit"], operations: ["ops.view"], kassa: ["kassa.view"], report: ["report.view"],
-  jobs: ["jobs.view"], categories: ["categories.manage"], employees: ["staff.view"], paint: ["paint.view"],
+  jobs: ["jobs.view"], categories: ["categories.manage"], employees: ["staff.view"], paint: ["paint.view"], rip: ["rip.view"],
 };
 export const navAllowed = (key, can) => !NAV_PERM[key] || NAV_PERM[key].some((k) => can(k));
