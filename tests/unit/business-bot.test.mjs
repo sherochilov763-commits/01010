@@ -370,7 +370,7 @@ test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; 
   await s.fromClient("Assalomu alaykum. Banner narxi qancha?");
   const texts = s.toClient().map((c) => c.body.text);
   assert.equal(texts.length, 2);
-  assert.equal(texts[1], "Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab soat 10:00 dan keyin beramiz.\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
+  assert.equal(texts[1], "Ish vaqtimiz tugadi, ertaga soat 10:00 dan javob beramiz.\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
   s.clear();
   await s.fromClient("Yana bir rasm");
   assert.ok(!s.toClient().some((c) => /ish vaqtidan tashqari/.test(c.body.text)), "bir kechada bir marta");
@@ -384,7 +384,7 @@ test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; 
   s3.clock.t = NIGHT; await s3.connect(); s3.clear();
   await s3.fromClient("Narxi qancha?");
   assert.equal(s3.toClient().length, 1);
-  assert.equal(s3.toClient()[0].body.text, "Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab soat 10:00 dan keyin beramiz.\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
+  assert.equal(s3.toClient()[0].body.text, "Ish vaqtimiz tugadi, ertaga soat 10:00 dan javob beramiz.\n<blockquote>🤖 <i>UVIX AI yordamchi</i></blockquote>");
   s3.clear();
   await s3.fromClient("Yana bir savol");
   assert.equal(s3.toClient().length, 0, "bir kechada bir marta");
@@ -532,7 +532,7 @@ test("ish vaqti 10:00–19:00; lokatsiya yuborsangiz saqlanadi va manzil so'raga
   s.clock.t = new Date(T0.getTime() + 9.5 * 3600 * 1000); // 19:30
   s.clear();
   await s.fromClient("Narxi qancha?", {}, 8001, "Kech");
-  assert.match(allText(s.toClient()), /ertalab soat 10:00 dan keyin/);
+  assert.match(allText(s.toClient()), /Ish vaqtimiz tugadi, ertaga soat 10:00 dan javob beramiz/);
 });
 
 test("ruscha yozgan mijozga — ruscha matnlar (tanishtiruv, narx, ish vaqtidan keyin, uzr)", async () => {
@@ -653,4 +653,19 @@ test("manzil qayta so'ralsa: 10 daqiqada jim, 4 kun ichida avvalgi lokatsiya bel
   s.clock.t = new Date(T0.getTime() + 5 * 24 * 3600 * 1000); s.clear();
   await s.fromClient("Lokatsiya");
   assert.ok(s.calls.find((c) => c.method === "sendLocation"), "4 kundan keyin — yana yuboriladi");
+});
+
+test("ish vaqtidan tashqari matni: kechqurun «tugadi, ertaga», tongda «soat 10:00 da boshlanadi»; ruschasi ham", async () => {
+  const hours = { isWork: () => false, externalAway: () => false };
+  const EVE = new Date(T0.getTime() + 11 * 3600 * 1000); // 21:00
+  const DAWN = new Date(T0.getTime() - 4 * 3600 * 1000 + 24 * 3600 * 1000); // ertasi 06:00
+  const s = setup({ hours }); s.clock.t = DAWN; await s.connect(); s.clear();
+  await s.fromClient("Narxi qancha?");
+  assert.match(allText(s.toClient()), /Ish vaqtimiz soat 10:00 da boshlanadi, shunda javob beramiz\./);
+  const r = setup({ hours }); r.clock.t = EVE; await r.connect(); r.clear();
+  await r.fromClient("Сколько стоит баннер?");
+  assert.match(allText(r.toClient()), /Наш рабочий день закончился, ответим завтра с 10:00\./);
+  const r2 = setup({ hours }); r2.clock.t = DAWN; await r2.connect(); r2.clear();
+  await r2.fromClient("Сколько стоит баннер?");
+  assert.match(allText(r2.toClient()), /Наш рабочий день начинается в 10:00, тогда и ответим\./);
 });

@@ -59,7 +59,10 @@ const T = {
   welcomeBack: "Yaxshimisiz? Xabaringizni oldim, hozir javob beraman.",
   pinAgain: "Manzilimiz shu yerda 👆" + SIGN,
   oldAddr: (addr) => `Assalomu alaykum! Sizni yana ko'rganimizdan xursandmiz. Mana manzilimiz, kelishingizni kutamiz.${addr ? `\nManzil: ${addr}` : ""}${SIGN}`,
-  away: (from) => `Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab${from ? ` soat ${from} dan keyin` : ""} beramiz.${SIGN}`,
+  // evening: kun oxiri (ish tugagandan yarim tungacha), aks holda tong (yarim tundan ish boshlanguncha)
+  away: (from, evening) => (evening
+    ? `Ish vaqtimiz tugadi, ertaga ${from ? `soat ${from} dan` : "ish vaqtida"} javob beramiz.`
+    : `Ish vaqtimiz ${from ? `soat ${from} da` : "tez orada"} boshlanadi, shunda javob beramiz.`) + SIGN,
   sorry: "Kutib qolganingiz uchun uzr! Ustalarimiz hozir ish bilan band, bo'shashlari bilan o'zlari javob berishadi. Sabr qilganingiz uchun rahmat!" + SIGN,
   addrLater: "Manzilni hozir aniqlab aytaman.",
   hoursLater: "Ish vaqtini hozir aniqlab aytaman.",
@@ -97,7 +100,9 @@ const T_RU = {
   welcomeBack: "Как ваши дела? Сообщение получил, сейчас отвечу.",
   pinAgain: `Наш адрес здесь 👆${SIGN_RU}`,
   oldAddr: (addr) => `Здравствуйте! Рады видеть вас снова. Вот наш адрес, будем ждать вас.${addr ? `\nАдрес: ${addr}` : ""}${SIGN_RU}`,
-  away: (from) => `Сейчас нерабочее время, поэтому ответим утром${from ? ` после ${from}` : ""}.${SIGN_RU}`,
+  away: (from, evening) => (evening
+    ? `Наш рабочий день закончился, ответим завтра${from ? ` с ${from}` : " в рабочее время"}.`
+    : `Наш рабочий день начинается${from ? ` в ${from}` : " скоро"}, тогда и ответим.`) + SIGN_RU,
   sorry: `Извините за ожидание! Наши мастера сейчас заняты, как освободятся, ответят сами. Спасибо за терпение!${SIGN_RU}`,
   addrLater: "Адрес сейчас уточню.",
   hoursLater: "Время работы сейчас уточню.",
@@ -134,6 +139,7 @@ const RX = {
 };
 const greetOnly = (t) => RX.greet.test(t) && norm(t).replace(RX.greet, "").replace(/(alaykum|aleykum|алейкум|алайкум|yaxshimisiz|qalaysiz)/g, "").replace(/[^\p{L}\p{N}]/gu, "").length < 4;
 const tashkent = (d, opts) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", ...opts }).format(d);
+const tashHour = (d) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(d));
 const tashDay = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const hhmm = (d) => tashkent(d, { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -416,7 +422,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     // Siz shu chatda 10 daqiqa ichida yozgan bo'lsangiz — yubormaydi.
     const isNew = c.mode === "bot" || c._welcomed;
     if ((isNew ? c._n : true) && canTalk && !isWork() && !hours.externalAway?.() && ms() - (c.lastOwnerAt || 0) > OWNER_RECENT_MS && (!c.awaySentAt || ms() - c.awaySentAt > AWAY_REPEAT_MS)) {
-      if (await initiate(c, L(c).away(workFrom()))) { c.awaySentAt = ms(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
+      if (await initiate(c, L(c).away(workFrom(), tashHour(now()) >= 12))) { c.awaySentAt = ms(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
     }
     // Guruh ulangan bo'lsa: mijozning har xabari (bot o'zi javob bergan bo'lsa ham) uning mavzusida ko'rinadi
     if (group() && !c._n && (msg?.text || msg?.media)) {
