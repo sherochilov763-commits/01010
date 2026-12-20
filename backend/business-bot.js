@@ -17,6 +17,10 @@ const crypto = require("crypto");
 
 const KEY = "uvix:bizBot";
 const KEY_CFG = "uvix:bizBotCfg";
+const KEY_QS = "uvix:bizBotQs"; // mijoz savollari (bilim varag'i uchun): faqat matn, teg, sana; 90 kun, ko'pi 5000 ta
+const QS_MAX = 5000, QS_DAYS = 90;
+const STOP = new Set(["assalomu", "alaykum", "salom", "salam", "aka", "opa", "uka", "ham", "va", "bu", "shu", "uchun", "bilan", "men", "siz", "sizlar", "biz", "bor", "edi", "ekan", "kerak", "iltimos", "rahmat", "yaxshimisiz", "qalaysiz", "здравствуйте", "привет", "пожалуйста", "спасибо"]);
+const TOPICS = [["Narx", "price"], ["Manzil", "addr"], ["Ish vaqti", "hours"], ["Qila olasizmi", "can"], ["Dizayn", "design"], ["Qilgan ishlar", "works"]];
 const SESSION_MS = 24 * 3600 * 1000; // yangi mijoz bilan bot shuncha vaqt gaplashadi, keyin «oldin yozgan» bo'ladi
 const AUTO_DAILY_MAX = 8; // bitta mijozga kuniga ko'pi bilan shuncha avtojavob
 const QUIET_NOTIFY_MS = 3 * 3600 * 1000; // eski mijoz suhbati davom etsa — bildirishnoma 3 soatda 1 marta
@@ -221,9 +225,46 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   ];
   const knownProduct = (t) => cfg().products.some((p) => { const w = String(p).toLowerCase(); return w.length < 4 ? new RegExp(`(^|[^\\p{L}])${w}([^\\p{L}]|$)`, "u").test(t) : t.includes(w); });
 
+  // ---------- savollar statistikasi (bilim varag'i uchun) ----------
+  const qKey = (t) => [...new Set(norm(t).replace(/\d+([.,]\d+)?/g, " N ").split(/[^\p{L}N']+/u).map((w) => w.replace(/^'+|'+$/g, "")).filter((w) => w.length >= 3 && !STOP.has(w)))].sort().join(" ");
+  function logQuestion(c, text) {
+    const t = String(text || "").trim();
+    if (!t || greetOnly(norm(t)) || /^\d{1,3}$/.test(t)) return;
+    const key = qKey(t); if (!key) return;
+    const q = read(KEY_QS, null) || { items: [] };
+    const from = ms() - QS_DAYS * 24 * 3600 * 1000;
+    q.items = (q.items || []).filter((x) => x.at >= from);
+    q.items.push({ at: ms(), ch: c.ch, tag: c.tag || "", text: t.slice(0, 300), key });
+    if (q.items.length > QS_MAX) q.items = q.items.slice(-QS_MAX);
+    write(KEY_QS, q);
+  }
+  function questionStats(days = 30, top = 15) {
+    const from = ms() - days * 24 * 3600 * 1000;
+    const items = ((read(KEY_QS, null) || {}).items || []).filter((x) => x.at >= from);
+    const groups = new Map();
+    for (const x of items) {
+      const g = groups.get(x.key) || { count: 0, clients: new Set(), example: "", lastAt: 0 };
+      g.count++; g.clients.add(x.tag); if (x.at >= g.lastAt) { g.lastAt = x.at; g.example = x.text; }
+      groups.set(x.key, g);
+    }
+    const list = [...groups.values()].map((g) => ({ question: g.example, count: g.count, clients: g.clients.size, lastAt: new Date(g.lastAt).toISOString() }))
+      .sort((a, b) => b.clients - a.clients || b.count - a.count).slice(0, top);
+    const topics = TOPICS.map(([label, k]) => ({ topic: label, count: items.filter((x) => RX[k].test(norm(x.text))).length })).filter((x) => x.count).sort((a, b) => b.count - a.count);
+    return { days, total: items.length, clients: new Set(items.map((x) => x.tag)).size, topics, top: list };
+  }
+  function questionStatsText(s) {
+    if (!s.total) return `So'nggi ${s.days} kunda mijozlardan savol yozilmadi. Bot yig'ib boryapti.`;
+    const lines = [`<b>Eng ko'p so'ralgan savollar</b> (so'nggi ${s.days} kun: ${s.total} ta xabar, ${s.clients} mijoz)`];
+    if (s.topics.length) lines.push("", "Mavzular: " + s.topics.map((t) => `${esc(t.topic)} ${t.count}`).join(", "));
+    lines.push("");
+    s.top.forEach((q, i) => lines.push(`${i + 1}. «${esc(q.question).slice(0, 120)}» — ${q.clients} mijoz${q.count > q.clients ? `, ${q.count} marta` : ""}`));
+    return lines.join("\n");
+  }
+
   // Mijozdan kelgan xabar (ikkala kanal uchun). Sizga yuborilgan bo'lsa va ish vaqtidan tashqari bo'lsa —
   // yangi (yoki uzoq vaqtdan keyin qaytgan) mijozga bir marta «ertalab javob beramiz».
   async function onClientMessage(c, msg) {
+    try { logQuestion(c, msg?.text); } catch (e) { log("savol yozilmadi:", e.message); }
     c._n = false; c._welcomed = false;
     await route(c, msg);
     const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
@@ -374,6 +415,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (/^\/manzil\b/.test(text)) { const v = text.replace(/^\/manzil\s*/, ""); saveCfg({ address: v }); await toOwner(v ? `Manzil saqlandi: ${esc(v)}` : "Manzil o'chirildi. Endi bot «aniqlab aytaman» deydi."); return; }
     if (/^\/ishvaqti\b/.test(text)) { const v = text.replace(/^\/ishvaqti\s*/, ""); saveCfg({ hours: v }); await toOwner(v ? `Ish vaqti saqlandi: ${esc(v)}` : "Ish vaqti o'chirildi. Endi bot «aniqlab aytaman» deydi."); return; }
     if (/^\/xulosa\b/.test(text)) { await sendSummary(true); return; }
+    if (/^\/savollar\b/.test(text)) { const d = Number(text.replace(/^\/savollar\s*/, "")) || 30; await toOwner(questionStatsText(questionStats(Math.min(Math.max(d, 1), 90)))); return; }
     if (/^\/qaytish\b/.test(text)) { const n = Math.round(Number(text.replace(/^\/qaytish\s*/, ""))); if (n > 0 && n <= 365) { saveCfg({ returnDays: n }); await toOwner(`Saqlandi: ${n} kun yozmagan eski mijozga iliq salom beraman.`); } else await toOwner(`Hozir: ${cfg().returnDays} kun. O'zgartirish: /qaytish 14`); return; }
     if (/^\/holat\b/.test(text)) { const n = Object.values(st.clients).length; await toOwner(`Ulanish: ${st.conn?.enabled ? "bor" : "yo'q"}, javob ruxsati: ${st.conn?.canReply ? "bor" : "yo'q"}.\nMijozlar: ${n}, shundan yangi (bot javob beradi): ${Object.values(st.clients).filter((c) => c.mode === "bot").length}.`); return; }
     const fo = m.forward_origin;
@@ -589,7 +631,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     log(`egasi CRM orqali o'zgartirildi: user id ${v}`);
     return true;
   }
-  return { handleUpdate, handleInstagram, tick, setOwner, owner: lockedOwner, summary, summaryText, sendSummary, state: () => load(), _norm: norm, _greetOnly: greetOnly };
+  return { handleUpdate, handleInstagram, tick, setOwner, owner: lockedOwner, questionStats, questionStatsText, summary, summaryText, sendSummary, state: () => load(), _norm: norm, _greetOnly: greetOnly };
 }
 
 const HELP = [
@@ -600,6 +642,7 @@ const HELP = [
   "• /manzil matn — manzilni saqlash",
   "• /ishvaqti matn — ish vaqtini saqlash",
   "• /xulosa — hozirgi xulosa",
+  "• /savollar — eng ko'p so'ralgan savollar (/savollar 7 — so'nggi 7 kun)",
   "• /qaytish 14 — necha kun yozmagan eski mijozga iliq salom berish",
   "• Ish rasmlari kanalidan bitta postni shu yerga forward qiling: kanal ulanadi.",
 ].join("\n");
@@ -780,6 +823,7 @@ function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdm
     res.json({ token: !!token(), bot: botName ? "@" + botName : null, owner: bot.owner() || null, polling: health, connected: !!s.conn?.enabled, canReply: !!s.conn?.canReply, instagram: !!env.IG_ACCESS_TOKEN, portfolioChannel: s.portfolio.channelTitle || null, portfolioItems: s.portfolio.items.length });
   });
   app.get("/api/business-bot/summary", requireAuth, requireAdmin, (req, res) => res.json(bot.summary()));
+  app.get("/api/business-bot/questions", requireAuth, requireAdmin, (req, res) => res.json(bot.questionStats(Math.min(Math.max(Number(req.query.days) || 30, 1), 90), 50)));
   // Bot egasini (Telegram ID) faqat CRM admini o'zgartiradi
   app.put("/api/business-bot/owner", requireAuth, requireAdmin, (req, res) => {
     if (!bot.setOwner(req.body?.telegramId)) return res.status(400).json({ error: "bad_id", message: "Telegram ID faqat raqamlardan iborat bo'lsin" });

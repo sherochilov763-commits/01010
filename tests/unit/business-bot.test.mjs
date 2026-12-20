@@ -460,3 +460,21 @@ test("ulanish saqlangan, egasi hali yo'q bo'lsa — o'sha ulanish egasi bilan qu
   await s.fromClient("Assalomu alaykum");
   assert.equal(s.toClient().length, 1);
 });
+
+test("savollar yig'iladi: eng ko'p so'ralgani birinchi, /savollar bilan ko'rsatiladi; salom va raqamlar yozilmaydi", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Assalomu alaykum", {}, 1, "A");
+  await s.fromClient("Banner narxi qancha?", {}, 1, "A");
+  await s.fromClient("Qancha banner narxi", {}, 2, "B");
+  await s.fromClient("banner narxi qancha!!", {}, 3, "C");
+  await s.fromClient("Manzil qayerda?", {}, 4, "D");
+  await s.fromClient("7", {}, 4, "D");
+  const st = s.bot.questionStats(30);
+  assert.equal(st.total, 4);
+  assert.equal(st.top[0].clients, 3);
+  assert.match(st.top[0].question, /banner narxi qancha/i);
+  assert.deepEqual(st.topics.map((t) => t.topic), ["Narx", "Manzil"]);
+  s.clear();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "/savollar" } });
+  assert.match(s.toOwner()[0].body.text, /Eng ko'p so'ralgan savollar[\s\S]*1\. «banner narxi qancha!!» — 3 mijoz/);
+});
