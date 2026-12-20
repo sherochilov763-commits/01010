@@ -14,7 +14,7 @@ const OWNER = 111, CLIENT = 555, CONN = "bc-1";
 const INTRO = "Assalomu alaykum! Men UVIX'ning sun'iy intellekt yordamchisiman.";
 const T0 = new Date("2026-12-21T10:00:00+05:00");
 
-function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {} } = {}) {
+function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {}, hours = {} } = {}) {
   const db = { ...dbInit };
   const calls = [];
   const igSent = [];
@@ -37,6 +37,7 @@ function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, las
     write: (k, v) => { db[k] = JSON.parse(JSON.stringify(v)); },
     tg, tgFile: async () => Buffer.from("x"), ai, ig: igApi, search,
     crm: { ...BB.createCrmLookup((k, d) => (k in db ? db[k] : d)), lastContactAt: (id) => lastContact[id] || 0 },
+    hours,
     now: () => clock.t,
   });
   const connect = () => bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER, first_name: "Sherzod" }, user_chat_id: OWNER, is_enabled: true, rights: { can_reply: true, can_delete_sent_messages: true } } });
@@ -328,4 +329,54 @@ test("siz yozgan javobga hech narsa qo'shilmaydi", async () => {
   await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "ertaga keling" } });
   assert.equal(s.toClient()[0].body.text, "Chiroyli: ertaga keling");
   assert.doesNotMatch(allText(s.toClient()), /yordamchisiman/);
+});
+
+test("mijoz 30 daqiqa javob kutsa — sizga bir marta eslatma; javob bersangiz eslatma yo'q", async () => {
+  const s = setup(); await s.connect();
+  await s.fromClient("Peshtoq qilasizlarmi?");
+  s.clear();
+  const rem = () => s.toOwner().filter((c) => /Eslatma/.test(c.body.text || ""));
+  s.clock.t = new Date(T0.getTime() + 20 * 60 * 1000); await s.bot.tick();
+  assert.equal(rem().length, 0, "20 daqiqada hali emas");
+  assert.equal(s.toClient().length, 0);
+  s.clock.t = new Date(T0.getTime() + 31 * 60 * 1000); await s.bot.tick();
+  const r = rem();
+  assert.equal(r.length, 1);
+  const sorry = s.toClient();
+  assert.equal(sorry.length, 1);
+  assert.equal(sorry[0].body.text, "Kutib qolganingiz uchun uzr! Ustalarimiz hozir ish bilan band, bo'shashlari bilan o'zlari javob berishadi. Sabr qilganingiz uchun rahmat!\n\n— UVIX sun'iy intellekt yordamchisi");
+  assert.match(r[0].body.text, /Eslatma:.*Aziz 31 daqiqadan beri javobingizni kutyapti/);
+  assert.equal(r[0].body.reply_markup.inline_keyboard[0][0].text, "Javob berish");
+  s.clock.t = new Date(T0.getTime() + 50 * 60 * 1000); await s.bot.tick();
+  assert.equal(rem().length, 1, "bir marta");
+  assert.equal(s.toClient().length, 1, "uzr bir marta");
+  const s2 = setup(); await s2.connect();
+  await s2.fromClient("Peshtoq qilasizlarmi?");
+  await s2.bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id: CLIENT, type: "private" }, from: { id: OWNER }, text: "Ha, qilamiz" } });
+  s2.clear();
+  s2.clock.t = new Date(T0.getTime() + 40 * 60 * 1000); await s2.bot.tick();
+  assert.equal(s2.toOwner().filter((c) => /Eslatma/.test(c.body.text || "")).length, 0);
+  assert.equal(s2.toClient().length, 0, "siz javob bergansiz — uzr yo'q");
+});
+
+test("ish vaqtidan tashqari: yangi mijozga bir marta «ertalab javob beramiz»; Chatlar avtojavobi yoqilgan bo'lsa yo'q; eski mijozga yo'q", async () => {
+  const hours = { isWork: () => false, from: () => "09:00", externalAway: () => false };
+  const s = setup({ hours }); await s.connect(); s.clear();
+  await s.fromClient("Assalomu alaykum. Banner narxi qancha?");
+  const texts = s.toClient().map((c) => c.body.text);
+  assert.equal(texts.length, 2);
+  assert.equal(texts[1], "Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab soat 09:00 dan keyin beramiz.\n\n— UVIX sun'iy intellekt yordamchisi");
+  s.clear();
+  await s.fromClient("Yana bir rasm");
+  assert.ok(!s.toClient().some((c) => /ish vaqtidan tashqari/.test(c.body.text)), "bir kechada bir marta");
+  s.clear();
+  s.clock.t = new Date(T0.getTime() + 2 * 3600 * 1000); await s.bot.tick();
+  assert.equal(s.toOwner().length, 0, "kechasi eslatma yo'q");
+  const s2 = setup({ hours: { ...hours, externalAway: () => true } }); await s2.connect(); s2.clear();
+  await s2.fromClient("Narxi qancha?");
+  assert.equal(s2.toClient().length, 1);
+  const s3 = setup({ hours, db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * DAY } });
+  await s3.connect(); s3.clear();
+  await s3.fromClient("Narxi qancha?");
+  assert.equal(s3.toClient().length, 0);
 });
