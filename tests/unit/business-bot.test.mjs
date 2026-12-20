@@ -14,8 +14,8 @@ const OWNER = 111, CLIENT = 555, CONN = "bc-1";
 const INTRO = "Assalomu alaykum! Men UVIX'ning sun'iy intellekt yordamchisiman.";
 const T0 = new Date("2026-12-21T10:00:00+05:00");
 
-function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {}, hours = {} } = {}) {
-  const db = { ...dbInit };
+function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {}, hours = {}, owner = String(OWNER), admins = [] } = {}) {
+  const db = { ...(owner ? { "uvix:bizBotCfg": { ownerId: owner } } : {}), ...dbInit };
   const calls = [];
   const igSent = [];
   let mid = 1000;
@@ -37,7 +37,7 @@ function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, las
     write: (k, v) => { db[k] = JSON.parse(JSON.stringify(v)); },
     tg, tgFile: async () => Buffer.from("x"), ai, ig: igApi, search,
     crm: { ...BB.createCrmLookup((k, d) => (k in db ? db[k] : d)), lastContactAt: (id) => lastContact[id] || 0 },
-    hours,
+    hours, adminTgIds: () => admins,
     now: () => clock.t,
   });
   const connect = () => bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER, first_name: "Sherzod" }, user_chat_id: OWNER, is_enabled: true, rights: { can_reply: true, can_delete_sent_messages: true } } });
@@ -171,11 +171,11 @@ test("manzil: saqlangan bo'lsa aytadi, bo'lmasa «aniqlab aytaman» va sizga", a
   const s = setup(); await s.connect();
   await s.fromClient("Assalomu alaykum");
   s.clear();
-  await s.bot.handleUpdate({ callback_query: { id: "a", from: { id: CLIENT }, data: "bc:m:addr", message: { chat: { id: CLIENT } } } });
+  await s.bot.handleUpdate({ callback_query: { id: "a", from: { id: CLIENT }, data: "bc:m:addr", message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
   assert.equal(s.toClient()[0].body.text, "Manzilni hozir aniqlab aytaman.");
   await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "/manzil Chilonzor 5" } });
   s.clear();
-  await s.bot.handleUpdate({ callback_query: { id: "b", from: { id: CLIENT }, data: "bc:m:addr", message: { chat: { id: CLIENT } } } });
+  await s.bot.handleUpdate({ callback_query: { id: "b", from: { id: CLIENT }, data: "bc:m:addr", message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
   assert.match(s.toClient()[0].body.text, /^Manzil: Chilonzor 5/);
 });
 
@@ -184,7 +184,7 @@ test("dizayn: 5 uslub + «O'z fikringiz bormi?», g'oya bo'yicha 10 variant, raq
   const s = setup({ search: async () => variants }); await s.connect();
   await s.fromClient("Assalomu alaykum");
   s.clear();
-  await s.bot.handleUpdate({ callback_query: { id: "d", from: { id: CLIENT }, data: "bc:m:design", message: { chat: { id: CLIENT } } } });
+  await s.bot.handleUpdate({ callback_query: { id: "d", from: { id: CLIENT }, data: "bc:m:design", message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
   const [styles, own] = s.toClient();
   assert.deepEqual(styles.body.reply_markup.inline_keyboard.flat().map((b) => b.text), ["Abstrakt", "Tabiat", "Shahar", "Minimalizm", "Bolalar uchun"]);
   assert.equal(own.body.text, "O'z fikringiz bormi? Yozib yuboring, shunga qarab aniqlashtirib taklif beramiz.");
@@ -220,11 +220,11 @@ test("qilgan ishlar: kanal forward bilan ulanadi, yangi rasmga bo'lim so'raladi,
   assert.equal(s.bot.state().portfolio.items[0].cat, "Shisha");
   await s.fromClient("Assalomu alaykum");
   s.clear();
-  await s.bot.handleUpdate({ callback_query: { id: "w", from: { id: CLIENT }, data: "bc:m:works", message: { chat: { id: CLIENT } } } });
+  await s.bot.handleUpdate({ callback_query: { id: "w", from: { id: CLIENT }, data: "bc:m:works", message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
   const menu = s.toClient()[0];
   assert.deepEqual(menu.body.reply_markup.inline_keyboard.flat().map((b) => b.text), ["Shisha"]);
   s.clear();
-  await s.bot.handleUpdate({ callback_query: { id: "w2", from: { id: CLIENT }, data: menu.body.reply_markup.inline_keyboard[0][0].callback_data, message: { chat: { id: CLIENT } } } });
+  await s.bot.handleUpdate({ callback_query: { id: "w2", from: { id: CLIENT }, data: menu.body.reply_markup.inline_keyboard[0][0].callback_data, message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
   assert.ok(s.calls.find((c) => c.method === "sendPhoto" && c.body.photo === "p1"));
   assert.match(allText(s.toClient()), /Shisha ishlaridan namunalar/);
 });
@@ -393,4 +393,49 @@ test("bot o'zi boshlagan xabar bitta mijozga kuniga bitta: salomdan keyin uzr ke
   s.clock.t = new Date(T0.getTime() + 31 * 60 * 1000); await s.bot.tick();
   assert.equal(s.toClient().length, 0, "uzr bugun yuborilmaydi — salom allaqachon ketgan");
   assert.equal(s.toOwner().filter((c) => /Eslatma/.test(c.body.text || "")).length, 1, "sizga eslatma baribir keladi");
+});
+
+test("bot faqat egasiga: begona ulasa ham, siz uzib qo'ysangiz ham ishlamaydi; botga yozgan begonaga javob yo'q", async () => {
+  const s = setup(); await s.connect();
+  await s.bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER }, user_chat_id: OWNER, is_enabled: false, rights: { can_reply: true } } });
+  s.clear();
+  await s.bot.handleUpdate({ business_connection: { id: "bc-x", user: { id: 999 }, user_chat_id: 999, is_enabled: true, rights: { can_reply: true } } });
+  assert.equal(s.calls.length, 0, "begona ulanishga hech narsa yozilmaydi");
+  await s.bot.handleUpdate({ business_message: { business_connection_id: "bc-x", chat: { id: 4242, type: "private" }, from: { id: 4242, first_name: "X" }, text: "Salom" } });
+  assert.equal(s.calls.filter((c) => c.method !== "getBusinessConnection").length, 0, "begonaning chatida bot jim");
+  assert.equal(s.bot.owner(), String(OWNER), "egasi o'zgarmadi");
+  await s.bot.handleUpdate({ message: { chat: { id: 4242, type: "private" }, from: { id: 4242 }, text: "/start" } });
+  await s.bot.handleUpdate({ message: { chat: { id: 4242, type: "private" }, from: { id: 4242 }, text: "/holat" } });
+  assert.equal(s.calls.filter((c) => c.method === "sendMessage").length, 0, "botga yozgan begonaga javob yo'q");
+  await s.connect();
+  s.clear();
+  await s.fromClient("Assalomu alaykum");
+  assert.equal(s.toClient().length, 1, "siz qayta ulasangiz — ishlaydi");
+});
+
+test("egasi hali saqlanmagan bo'lsa: faqat CRM admini (UVIX botiga ulangan) qabul qilinadi; o'zgartirish faqat CRM orqali", async () => {
+  const s = setup({ owner: "", admins: [String(OWNER)] });
+  await s.bot.handleUpdate({ business_connection: { id: "bc-x", user: { id: 999 }, user_chat_id: 999, is_enabled: true, rights: { can_reply: true } } });
+  assert.equal(s.bot.owner(), "", "birinchi ulagan begona egasi bo'lmaydi");
+  await s.connect();
+  assert.equal(s.bot.owner(), String(OWNER));
+  const s2 = setup({ owner: "" });
+  await s2.connect();
+  assert.equal(s2.bot.owner(), "", "admin ham, eski ulanish ham yo'q — qabul qilinmaydi");
+  assert.equal(s.bot.setOwner("abc"), false);
+  assert.equal(s.bot.setOwner("777000"), true);
+  assert.equal(s.bot.owner(), "777000");
+  s.clear();
+  await s.fromClient("Assalomu alaykum");
+  assert.equal(s.calls.filter((c) => c.method !== "getBusinessConnection").length, 0, "egasi o'zgardi — eski ulanish bekor");
+});
+
+test("har bildirishnoma mijozning doimiy tegi bilan boshlanadi (#Aziz_0555), bitta chatda", async () => {
+  const s = setup(); await s.connect(); s.clear();
+  await s.fromClient("Narxi qancha?");
+  await s.fromClient("Narxi qancha?", {}, 99887766, "Ali Valiyev");
+  const n = s.toOwner().map((c) => c.body.text);
+  assert.match(n[0], /^#Aziz_555 <b>Yangi xabar · Aziz<\/b>/);
+  assert.match(n[1], /^#Ali_Valiyev_7766 <b>Yangi xabar/);
+  assert.ok(s.toOwner().every((c) => String(c.body.chat_id) === String(OWNER)), "faqat sizga, guruhga emas");
 });

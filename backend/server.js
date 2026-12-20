@@ -686,7 +686,7 @@ const voiceLog = require("./voice-log")(app, {
 });
 staffBot.onMessage((m) => voiceLog.handle(m));
 // Mijozlarga javob boti (Telegram Business + Instagram Direct): token — BUSINESS_BOT_TOKEN (Railway o'zgaruvchisi)
-require("./business-bot").registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdmin, ai: voiceAi, db, chatTools });
+require("./business-bot").registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdmin, ai: voiceAi, db, chatTools, readEmployees, crmTgAccounts: () => [telegramUserbot.getStatus()?.me?.id, tgOnyx.getStatus?.()?.me?.id] });
 // CRM ichidagi mikrofon: gap → to'ldirilgan forma (server hech narsa saqlamaydi)
 require("./voice-command")(app, { getStmt, upsertStmt, readEmployees, requireAuth, ai: voiceAi });
 
