@@ -43,6 +43,8 @@ const DEFAULT_PRODUCTS = ["akril", "harf", "yozuv", "peshtoq", "vivyeska", "vive
 
 // Mijozga botning birinchi xabari shu bilan boshlanadi (bot ekanini bilsin). Siz yozgan xabarlarga hech narsa qo'shilmaydi.
 const INTRO = "Assalomu alaykum! Men UVIX'ning sun'iy intellekt yordamchisiman.";
+// Imzo: Telegram'da alohida qatorda, qiya harflar bilan (CRM'dagi «Menejer: ...» kabi) chiqadi — say() ichida.
+const SIGN = "\n\n— UVIX AI yordamchi";
 const T = {
   greet: "Va alaykum assalom! UVIX Print'ga xush kelibsiz. Sizni nima qiziqtiryapti?",
   hello: "Assalomu alaykum! UVIX Print'ga xush kelibsiz. Sizni nima qiziqtiryapti?",
@@ -53,9 +55,9 @@ const T = {
   gotPhoto: "Rasmni oldim, ko'rib chiqib hozir javob beraman.",
   got: "Xabaringizni oldim, hozir javob beraman.",
   welcomeBack: "Yaxshimisiz? Xabaringizni oldim, hozir javob beraman.",
-  oldAddr: (addr) => `Assalomu alaykum! Sizni yana ko'rganimizdan xursandmiz. Mana manzilimiz, kelishingizni kutamiz.${addr ? `\nManzil: ${addr}` : ""}\n\n— UVIX sun'iy intellekt yordamchisi`,
-  away: (from) => `Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab${from ? ` soat ${from} dan keyin` : ""} beramiz.\n\n— UVIX sun'iy intellekt yordamchisi`,
-  sorry: "Kutib qolganingiz uchun uzr! Ustalarimiz hozir ish bilan band, bo'shashlari bilan o'zlari javob berishadi. Sabr qilganingiz uchun rahmat!\n\n— UVIX sun'iy intellekt yordamchisi",
+  oldAddr: (addr) => `Assalomu alaykum! Sizni yana ko'rganimizdan xursandmiz. Mana manzilimiz, kelishingizni kutamiz.${addr ? `\nManzil: ${addr}` : ""}${SIGN}`,
+  away: (from) => `Hozir ish vaqtidan tashqari, shuning uchun javobni ertalab${from ? ` soat ${from} dan keyin` : ""} beramiz.${SIGN}`,
+  sorry: "Kutib qolganingiz uchun uzr! Ustalarimiz hozir ish bilan band, bo'shashlari bilan o'zlari javob berishadi. Sabr qilganingiz uchun rahmat!" + SIGN,
   addrLater: "Manzilni hozir aniqlab aytaman.",
   hoursLater: "Ish vaqtini hozir aniqlab aytaman.",
   fileLine: "Fayl yoki rasmni shu chatga tashlab yuborsangiz bo'ladi.",
@@ -80,7 +82,7 @@ const tagOf = (ch, id, name, username) => {
 };
 // Rus tilida yozgan mijozga — shu matnlarning ruscha nusxasi (yangi va'da yo'q). Sukut bo'yicha o'zbekcha.
 const INTRO_RU = "Здравствуйте! Я ИИ-помощник UVIX.";
-const SIGN_RU = "\n\n— ИИ-помощник UVIX";
+const SIGN_RU = "\n\n— UVIX AI ассистент";
 const T_RU = {
   greet: "Здравствуйте! Добро пожаловать в UVIX Print. Что вас интересует?",
   can: "Да, сделаем. Сроки и цену сейчас уточню.",
@@ -180,6 +182,11 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   async function say(c, text, rows) {
     if (c.ch === "ig") { if (!ig) return null; const r = await ig.send(c.id, { text, buttons: (rows || []).flat() }); remember(r?.mid); return r; }
     if (!st.conn?.id || !st.conn.canReply) return null;
+    const sig = [SIGN, SIGN_RU].find((x) => String(text).endsWith(x));
+    if (sig) { // asosiy matndan ajralib turishi uchun: bo'sh qator, keyin 🤖 va qiya harfli imzo
+      const body = esc(String(text).slice(0, -sig.length));
+      return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text: `${body}\n\n🤖 <i>${esc(sig.replace(/^\s*— /, ""))}</i>`, parse_mode: "HTML", reply_markup: kb(rows) });
+    }
     return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text, reply_markup: kb(rows) });
   }
   async function sayMedia(c, media) { // media: [{type:'photo'|'video', src, caption}]
