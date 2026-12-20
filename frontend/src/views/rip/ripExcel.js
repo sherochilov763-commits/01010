@@ -2,7 +2,8 @@
 // Fayl tuzilishi (RIP-hisobot_2026-12-20.xlsx): 1-varaq, sarlavha 3-qatorda, ma'lumot 4-qatordan;
 // ustunlar: № · Rasm · Fayl nomi · Sana · Eni (mm) · Bo'yi (mm) · Maydon · DPI · Izoh. Rasmlar katakka joylangan.
 // Ustunlar sarlavha matnidan topiladi (o'zbek / rus / ingliz), topilmasa — yuqoridagi tartib.
-// «x.prn.bmp» qatorlari — PRN'ning rasm nusxasi: alohida ish bo'lmaydi, rasmi «x.prn» ishiga beriladi (o'zida rasm bo'lmasa).
+// «x.prn.bmp» qatorlari — PRN'ning BMP nusxasi: «BMP» format filtri uchun saqlanadi (m² jamiga kirmaydi);
+// rasmi «x.prn» ishiga ham beriladi (o'zida rasm bo'lmasa).
 
 const HEAD = [
   ["name", /fayl|nomi|name|файл|имя/i],
@@ -82,7 +83,6 @@ export async function parseRipExcel(file) {
       bmp++;
       const img = imgByRow.get(r);
       if (img) bmpImg.set(normName(name.replace(/\.bmp$/i, "")), img);
-      continue;
     }
     const at = cellDate(row.getCell(cols.date).value);
     if (!at) { bad++; continue; }
@@ -94,13 +94,15 @@ export async function parseRipExcel(file) {
       img: imgByRow.get(r) || null,
     });
   }
-  for (const j of jobs) if (!j.img) j.img = bmpImg.get(normName(j.name)) || null;
+  for (const j of jobs) if (!j.img && !/\.bmp$/i.test(j.name)) j.img = bmpImg.get(normName(j.name)) || null;
+  const prn = jobs.filter((j) => !/\.(bmp|tiff?|jpe?g|png|webp)$/i.test(j.name));
   jobs.sort((a, b) => a.at.localeCompare(b.at));
   return {
     jobs, bmp, bad,
     from: jobs[0]?.at || null, to: jobs[jobs.length - 1]?.at || null,
-    noSize: jobs.filter((j) => !j.w || !j.h).length,
-    withImg: jobs.filter((j) => j.img).length,
+    prn: prn.length,
+    noSize: prn.filter((j) => !j.w || !j.h).length,
+    withImg: prn.filter((j) => j.img).length,
   };
 }
 

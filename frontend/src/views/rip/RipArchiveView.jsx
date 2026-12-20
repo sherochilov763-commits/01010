@@ -3,7 +3,7 @@
 // Davr tugmalari, ko'rsatkichlar, oylik brak, Ishlar / Kalendar / Kunlar / Mijozlar, ish tafsiloti (kompyuterda o'ngda, telefonda pastdan).
 // Bog'lash — qo'lda (buyurtma yoki Telegram chat). Belgilar: Qayta RIP (taklif → tasdiq), Brak (qo'lda). Buyurtma kartasiga hech narsa qo'shilmaydi.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Link2, Search, Upload, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Link2, Upload, X } from "lucide-react";
 import { THEME } from "../../theme.js";
 import { useIsMobile } from "../../components/ui.jsx";
 import { usePerms } from "../../lib/perms.jsx";
@@ -11,7 +11,8 @@ import { exportRows } from "../../lib/excel.js";
 import { fetchRipJobs, linkRipJob, markRipJob, unlinkRipJob } from "../../storage.js";
 import { RipLinkPicker } from "./RipLinkPicker.jsx";
 import { RipImportModal } from "./RipImportModal.jsx";
-import { MARKS, MON, PERIODS, brakStats, byClient, byDay, counted, dayLabel, dayOf, ddmm, hmOf, inRange, isoDay, markOk, nf, periodRange, sumM2 } from "./ripLib.js";
+import { RipFilterBar, periodLabel } from "./RipFilterBar.jsx";
+import { MON, brakStats, byClient, byDay, counted, dayLabel, dayOf, ddmm, fmtOk, hmOf, inRange, isoDay, markOk, nf, periodRange, sumM2 } from "./ripLib.js";
 
 const TABS = ["Ishlar", "Kalendar", "Kunlar", "Mijozlar"];
 const Q_COLOR = { bg: "#F1EBFC", fg: "#6D28D9", line: "#E4D8FB" };
@@ -33,6 +34,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const [per, setPer] = useState(initial?.per || "week");
   const [custom, setCustom] = useState(() => { const t = isoDay(new Date()); return { from: `${t.slice(0, 8)}01`, to: t }; });
   const [mk, setMk] = useState("all");
+  const [fmt, setFmt] = useState("all"); // Hammasi | PRN | BMP | Rasmlar
   const [tab, setTab] = useState(initial?.tab || "Ishlar");
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(initial?.sel || null);
@@ -49,7 +51,10 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const all = jobs || [];
   const range = periodRange(per, today, custom);
   const s = q.trim().toLowerCase();
-  const cur = useMemo(() => all.filter((j) => inRange(j, range) && (!s || j.name.toLowerCase().includes(s) || (j.link?.client || "").toLowerCase().includes(s)) && markOk(j, mk)), [all, range[0], range[1], s, mk]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Davr + qidiruv + format — belgi sonlari shu ro'yxatdan; keyin belgi filtri
+  const base = useMemo(() => all.filter((j) => inRange(j, range) && fmtOk(j, fmt) && (!s || j.name.toLowerCase().includes(s) || (j.link?.client || "").toLowerCase().includes(s))), [all, range[0], range[1], s, fmt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cur = useMemo(() => base.filter((j) => markOk(j, mk)), [base, mk]);
+  const markCounts = useMemo(() => ({ all: base.length, nolink: base.filter((j) => markOk(j, "nolink")).length, q: base.filter((j) => markOk(j, "q")).length, b: base.filter((j) => markOk(j, "b")).length }), [base]);
   const job = sel ? all.find((j) => j.id === sel) || null : null;
 
   // O'zgargan ishni ro'yxatga qo'yish (Qayta RIP taklifi boshqa ishlarga ham ta'sir qilishi mumkin — keyin to'liq yangilanadi)
@@ -72,7 +77,6 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
 
   // ---- ko'rinish yordamchilari ----
   const card = { background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12 };
-  const chip = (on) => ({ height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${on ? THEME.text : THEME.border}`, background: on ? THEME.text : THEME.card, color: on ? THEME.card : THEME.muted, fontSize: 13, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 });
   const btn = { height: 34, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 10, padding: "0 12px", fontSize: 13, fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" };
   const pbtn = { ...btn, border: 0, background: THEME.primarySolid, color: "#fff", fontWeight: 600 };
   const img = (j) => (j?.thumb ? { backgroundImage: `url('${j.thumb}')` } : {});
@@ -85,13 +89,13 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   );
 
   // ---- yuqori qism ----
-  const perLabel = per === "custom" ? (range[0] === range[1] ? ddmm(range[0]) : `${ddmm(range[0])} – ${ddmm(range[1])}`) : PERIODS.find((p) => p[0] === per)[1].toLowerCase();
+  const perLabel = per === "custom" ? periodLabel(per, custom) : periodLabel(per, custom).toLowerCase();
   const tList = all.filter((j) => dayOf(j) === today);
   const mList = all.filter((j) => dayOf(j).startsWith(today.slice(0, 7)));
   const curCounted = cur.filter(counted);
-  const noLink = cur.filter((j) => !j.link && j.qayta !== true).length;
+  const noLink = cur.filter((j) => !j.link && counted(j)).length;
   const bs = brakStats(all, today.slice(0, 7));
-  const qaytaInCur = cur.length - curCounted.length;
+  const qaytaInCur = cur.filter((j) => j.qayta === true).length;
 
   const Metric = ({ label, value, sub, badge, onClick, testid }) => {
     const Tag = onClick ? "button" : "div";
@@ -166,7 +170,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
 
   // ---- Kalendar ----
   function Kalendar() {
-    const by = byDay(all.filter((j) => markOk(j, mk) && (!s || j.name.toLowerCase().includes(s))));
+    const by = byDay(all.filter((j) => markOk(j, mk) && fmtOk(j, fmt) && (!s || j.name.toLowerCase().includes(s))));
     const f = new Date(cal.y, cal.m, 1), lead = (f.getDay() + 6) % 7, nd = new Date(cal.y, cal.m + 1, 0).getDate();
     let n = 0, a = 0;
     const cells = [];
@@ -301,11 +305,6 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         {!phone && <h2 style={{ margin: 0, fontSize: 22, letterSpacing: -0.3, color: THEME.text }}>RIP Arxiv</h2>}
         <span style={{ flex: 1 }} />
-        <label style={{ position: "relative", display: "flex", alignItems: "center", flex: phone ? "1 1 100%" : "0 1 240px", order: phone ? 3 : 0 }}>
-          <Search size={14} color={THEME.dim} style={{ position: "absolute", left: 10 }} aria-hidden="true" />
-          <input value={q} onChange={(e) => { setQ(e.target.value); setLim(STEP); }} placeholder="Fayl yoki mijoz bo'yicha qidirish" aria-label="Qidirish" data-testid="rip-search"
-            style={{ height: 34, width: "100%", border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 10, padding: "0 10px 0 30px", font: "inherit", fontSize: 13 }} />
-        </label>
         <button type="button" style={btn} onClick={exportExcel} disabled={!cur.length}><Download size={15} /> Excel</button>
         {canEdit && <button type="button" style={pbtn} data-testid="rip-import-open" onClick={() => setImporting(true)}><Upload size={15} /> Excel yuklash</button>}
       </div>
@@ -314,23 +313,13 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
       </div>
       {err && <div role="alert" style={{ color: THEME.roseText, background: THEME.roseBg, borderRadius: 10, padding: "8px 10px", fontSize: 13 }}>{err}</div>}
 
-      <div style={{ display: "flex", gap: 6, flexWrap: phone ? "nowrap" : "wrap", overflowX: phone ? "auto" : "visible", alignItems: "center", paddingBottom: phone ? 2 : 0 }}>
-        {PERIODS.map(([k, t]) => <button key={k} type="button" data-period={k} style={chip(per === k)} onClick={() => { setPer(k); setLim(STEP); }}>{t}</button>)}
-        {per === "custom" && <>
-          <input type="date" value={custom.from} aria-label="Sanadan" onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} style={{ height: 30, border: `1px solid ${THEME.border}`, borderRadius: 8, padding: "0 8px", font: "inherit", fontSize: 13, background: THEME.card, color: THEME.text }} />
-          <span style={{ color: THEME.muted }}>–</span>
-          <input type="date" value={custom.to} aria-label="Sanagacha" onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} style={{ height: 30, border: `1px solid ${THEME.border}`, borderRadius: 8, padding: "0 8px", font: "inherit", fontSize: 13, background: THEME.card, color: THEME.text }} />
-        </>}
-      </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: phone ? "nowrap" : "wrap", overflowX: phone ? "auto" : "visible", alignItems: "center" }}>
-        <span style={{ fontSize: 12, color: THEME.muted, fontWeight: 600 }}>Belgi:</span>
-        {MARKS.map(([k, t]) => <button key={k} type="button" data-mark={k} style={chip(mk === k)} onClick={() => { setMk(k); setLim(STEP); }}>{t}</button>)}
-      </div>
+      <RipFilterBar phone={phone} q={q} onQ={(v) => { setQ(v); setLim(STEP); }} per={per} onPer={(k) => { setPer(k); setLim(STEP); }} custom={custom} onCustom={setCustom}
+        mk={mk} onMk={(k) => { setMk(k); setLim(STEP); }} fmt={fmt} onFmt={(k) => { setFmt(k); setLim(STEP); }} counts={markCounts} resultN={cur.length} resultM2={sumM2(curCounted)} />
 
       <div style={{ display: "grid", gridTemplateColumns: phone ? "repeat(2,minmax(0,1fr))" : "repeat(4,minmax(0,1fr))", gap: 12 }}>
         <Metric testid="rip-met-period" label={`Chop etildi · ${perLabel}`} value={m2v(sumM2(curCounted))} badge={<span style={{ fontSize: 11.5, fontWeight: 600, borderRadius: 6, padding: "2px 8px", width: "max-content", background: THEME.greenBg, color: THEME.greenText }}>{curCounted.length} ta ish</span>} />
-        <Metric label={`Bugun · ${ddmm(today)}`} value={m2v(sumM2(tList.filter(counted)))} sub={`${tList.length} ta ish${tList[0] ? ` · oxirgisi ${hmOf(tList[0])}` : ""}`} onClick={() => { setPer("today"); setTab("Ishlar"); }} />
-        <Metric label={`Shu oy · ${MON[Number(today.slice(5, 7)) - 1]}`} value={m2v(sumM2(mList.filter(counted)))} sub={`${mList.length} ta ish`} onClick={() => { setPer("month"); setTab("Ishlar"); }} />
+        <Metric label={`Bugun · ${ddmm(today)}`} value={m2v(sumM2(tList.filter(counted)))} sub={`${tList.filter(counted).length} ta ish${tList[0] ? ` · oxirgisi ${hmOf(tList[0])}` : ""}`} onClick={() => { setPer("today"); setTab("Ishlar"); }} />
+        <Metric label={`Shu oy · ${MON[Number(today.slice(5, 7)) - 1]}`} value={m2v(sumM2(mList.filter(counted)))} sub={`${mList.filter(counted).length} ta ish`} onClick={() => { setPer("month"); setTab("Ishlar"); }} />
         <Metric testid="rip-met-nolink" label="Bog'lanmagan" value={noLink} onClick={() => { setMk("nolink"); setTab("Ishlar"); }} badge={<span style={{ fontSize: 11.5, fontWeight: 600, borderRadius: 6, padding: "2px 8px", width: "max-content", background: THEME.amberBg, color: THEME.amberText }}>bog'lash kerak</span>} />
       </div>
 

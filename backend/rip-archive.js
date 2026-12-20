@@ -28,6 +28,8 @@ const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const normName = (s) => clip(s, NAME_MAX).toLowerCase().replace(/\s+/g, " ");
 const sizeKey = (name, w, h) => `${normName(name)}|${w}|${h}`;
 const rowKey = (name, at, w, h) => `${normName(name)}|${at}|${w}|${h}`;
+// PRN'ning «.prn.bmp» nusxasi va rasmlar ham saqlanadi (format filtri uchun), lekin Qayta RIP taklifi faqat PRN uchun
+const isPrn = (name) => !/\.(bmp|tiff?|jpe?g|png|webp)$/i.test(String(name || "").trim());
 const m2Of = (w, h) => Math.round((w * h) / 1e6 * 10000) / 10000;
 
 function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
@@ -99,12 +101,12 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     const rows = q.all.all().map(shape);
     const first = new Map();
     for (const r of [...rows].sort((a, b) => a.at.localeCompare(b.at) || a.id - b.id)) {
-      if (!r.w || !r.h) continue;
+      if (!r.w || !r.h || !isPrn(r.name)) continue;
       const k = sizeKey(r.name, r.w, r.h);
       if (!first.has(k)) first.set(k, r);
     }
     for (const r of rows) {
-      const f = r.w && r.h ? first.get(sizeKey(r.name, r.w, r.h)) : null;
+      const f = r.w && r.h && isPrn(r.name) ? first.get(sizeKey(r.name, r.w, r.h)) : null;
       r.firstOf = f && f.id !== r.id ? { id: f.id, at: f.at } : null;
       r.suggestQayta = !!r.firstOf && r.qayta === null;
     }
@@ -133,7 +135,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
       seen.add(k);
       const sk = sizeKey(r.name, r.w, r.h);
       let qayta = false;
-      if (r.w && r.h) {
+      if (r.w && r.h && isPrn(r.name)) {
         qayta = !!q.sizeFirst.get(sk) || sizes.has(sk);
         sizes.add(sk);
       }
@@ -170,7 +172,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
           if (x.thumb) { const t = saveThumb(x.thumb); if (t && q.thumb.run({ thumb: t, t: iso(), id: had.id }).changes === 0) fs.rmSync(path.join(uploadsDir, t), { force: true }); }
           skipped++; continue;
         }
-        q.insert.run({ ...r, ukey, skey: r.w && r.h ? sizeKey(r.name, r.w, r.h) : "", thumb: x.thumb ? saveThumb(x.thumb) : null, import_id: importId, created_at: iso() });
+        q.insert.run({ ...r, ukey, skey: r.w && r.h && isPrn(r.name) ? sizeKey(r.name, r.w, r.h) : "", thumb: x.thumb ? saveThumb(x.thumb) : null, import_id: importId, created_at: iso() });
         added++;
       }
     });
@@ -267,4 +269,4 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
   });
 }
 
-module.exports = { createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of };
+module.exports = { createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of, isPrn };

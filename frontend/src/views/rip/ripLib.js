@@ -24,13 +24,17 @@ export function periodRange(p, today, custom = {}) {
 }
 export const inRange = (j, [a, b]) => { const d = dayOf(j); return d >= a && d <= b; };
 
-// Qayta RIP (tasdiqlangan) — jamiga qo'shilmaydi: bir fayl ikki marta hisoblanmasin
-export const counted = (j) => j.qayta !== true;
+// Fayl turi nomidan: «x.prn.bmp» — PRN'ning BMP nusxasi (oq, lak qatlamlari ko'rinadi); TIF/JPG/PNG — rasm; qolgani — PRN
+export const kindOf = (j) => { const n = String(j?.name || "").toLowerCase(); return /\.bmp$/.test(n) ? "bmp" : /\.(tiff?|jpe?g|png|webp)$/.test(n) ? "img" : "prn"; };
+export const FORMATS = [["all", "Hammasi"], ["prn", "PRN"], ["bmp", "BMP"], ["img", "Rasmlar"]];
+export const fmtOk = (j, f) => !f || f === "all" || kindOf(j) === f;
+// Jamiga faqat PRN ish kiradi; Qayta RIP (tasdiqlangan) — kirmaydi: bir fayl ikki marta hisoblanmasin
+export const counted = (j) => j.qayta !== true && kindOf(j) === "prn";
 export const sumM2 = (list) => list.reduce((s, j) => s + (Number(j.m2) || 0), 0);
 
 export const MARKS = [["all", "Hammasi"], ["nolink", "Bog'lanmagan"], ["q", "Qayta RIP"], ["b", "Brak"]];
 export function markOk(j, mk) {
-  if (mk === "nolink") return !j.link && j.qayta !== true;
+  if (mk === "nolink") return !j.link && counted(j);
   if (mk === "q") return j.qayta === true || j.suggestQayta;
   if (mk === "b") return !!j.brak;
   return true;

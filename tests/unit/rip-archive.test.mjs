@@ -121,3 +121,20 @@ test("ripExcel: sana kataklari devordagi soat bo'yicha", () => {
   assert.equal(X.cellDate({ result: "01.12.26" }), "2026-12-01T00:00");
   assert.equal(X.cellDate("yo'q"), "");
 });
+
+test("format: .prn.bmp nusxa saqlanadi, lekin jamiga ham, Qayta RIP taklifiga ham kirmaydi", () => {
+  const { rip } = setup();
+  const id = rip.startImport({}).importId;
+  assert.deepEqual(rip.addRows(id, [row("bismillah.prn", "2026-12-18T16:26", 745, 615), row("bismillah.prn.bmp", "2026-12-18T16:26", 745, 615), row("bismillah.prn.bmp", "2026-12-19T16:26", 745, 615)]), { added: 3, skipped: 0 });
+  const jobs = rip.list();
+  assert.equal(jobs.filter((j) => j.suggestQayta).length, 0);
+  assert.deepEqual(rip.check([row("bismillah.prn.bmp", "2026-12-20T10:00", 745, 615)]).map((s) => !!s.qayta), [false]);
+  assert.equal(L.kindOf({ name: "x.prn.bmp" }), "bmp");
+  assert.equal(L.kindOf({ name: "x.TIF" }), "img");
+  assert.equal(L.kindOf({ name: "x.prn" }), "prn");
+  assert.equal(L.counted({ name: "x.prn.bmp", qayta: null }), false);
+  assert.equal(L.fmtOk({ name: "x.prn" }, "bmp"), false);
+  assert.equal(L.markOk({ name: "x.prn.bmp", link: null, qayta: null }, "nolink"), false);
+  const st = L.brakStats([{ name: "a.prn", at: "2026-12-10T10:00", m2: 2, brak: false, qayta: null }, { name: "a.prn.bmp", at: "2026-12-10T10:00", m2: 2, brak: false, qayta: null }], "2026-12");
+  assert.equal(st.total, 2);
+});

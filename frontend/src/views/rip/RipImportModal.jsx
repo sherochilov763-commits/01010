@@ -35,7 +35,7 @@ export function RipImportModal({ onClose, onDone }) {
     setFile(f); setErr(""); setParsed(null); setStates(null); setStage("read");
     try {
       const p = await parseRipExcel(f);
-      if (!p.jobs.length) throw new Error("Faylda PRN ishlar topilmadi. Bu UVIX RIP Arxiv dasturining «RIP hisobot» fayli ekanini tekshiring.");
+      if (!p.prn) throw new Error("Faylda PRN ishlar topilmadi. Bu UVIX RIP Arxiv dasturining «RIP hisobot» fayli ekanini tekshiring.");
       const st = await checkRipRows(p.jobs.map(({ name, at, w, h }) => ({ name, at, w, h })));
       setParsed(p); setStates(st); setStage("ready");
     } catch (e) { setErr(e.message || "Faylni o'qib bo'lmadi"); setStage("pick"); }
@@ -95,7 +95,7 @@ export function RipImportModal({ onClose, onDone }) {
             <div style={{ flex: 1, minWidth: 0 }}>
               <b style={{ fontSize: 14, color: THEME.text, wordBreak: "break-word" }}>{file ? file.name : "Excel faylni tanlang yoki shu yerga tashlang"}</b>
               <div style={{ fontSize: 12.5, color: THEME.muted }}>
-                {stage === "read" ? "O'qilmoqda…" : parsed ? `${parsed.jobs.length} ta PRN ish${parsed.bmp ? ` · ${parsed.bmp} ta .prn.bmp nusxa (rasm sifatida)` : ""}` : "«RIP hisobot» — .xlsx"}
+                {stage === "read" ? "O'qilmoqda…" : parsed ? `${parsed.prn} ta PRN ish${parsed.bmp ? ` · ${parsed.bmp} ta .prn.bmp nusxa` : ""}` : "«RIP hisobot» — .xlsx"}
               </div>
             </div>
             <button type="button" style={btn} disabled={stage === "send" || stage === "read"} onClick={() => input.current?.click()} data-testid="rip-import-choose">{file ? "Boshqa fayl" : "Fayl tanlash"}</button>
@@ -124,9 +124,9 @@ export function RipImportModal({ onClose, onDone }) {
                 </table>
                 {parsed.jobs.length > sample.length && <div style={{ padding: "7px 12px", fontSize: 12, color: THEME.dim }}>va yana {parsed.jobs.length - sample.length} ta qator</div>}
               </div>
-              {(parsed.noSize > 0 || parsed.withImg < parsed.jobs.length || parsed.bad > 0) && (
+              {(parsed.noSize > 0 || parsed.withImg < parsed.prn || parsed.bad > 0) && (
                 <div style={{ fontSize: 12.5, color: THEME.amberText, background: THEME.amberBg, borderRadius: 10, padding: "8px 10px" }}>
-                  {[parsed.noSize > 0 && `${parsed.noSize} ta ishning o'lchami yo'q (m² 0)`, parsed.withImg < parsed.jobs.length && `${parsed.jobs.length - parsed.withImg} ta ishda rasm yo'q`, parsed.bad > 0 && `${parsed.bad} ta qatorda sana o'qilmadi — o'tkaziladi`].filter(Boolean).join(" · ")}
+                  {[parsed.noSize > 0 && `${parsed.noSize} ta ishning o'lchami yo'q (m² 0)`, parsed.withImg < parsed.prn && `${parsed.prn - parsed.withImg} ta ishda rasm yo'q`, parsed.bad > 0 && `${parsed.bad} ta qatorda sana o'qilmadi — o'tkaziladi`].filter(Boolean).join(" · ")}
                 </div>
               )}
             </>
