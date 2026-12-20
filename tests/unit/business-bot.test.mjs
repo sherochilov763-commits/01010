@@ -439,3 +439,17 @@ test("har bildirishnoma mijozning doimiy tegi bilan boshlanadi (#Aziz_0555), bit
   assert.match(n[1], /^#Ali_Valiyev_7766 <b>Yangi xabar/);
   assert.ok(s.toOwner().every((c) => String(c.body.chat_id) === String(OWNER)), "faqat sizga, guruhga emas");
 });
+
+test("Business ulanishi kelmagan bo'lsa ham egasining /start'iga javob bor (ulanish yo'qligini aytadi); CRM akkaunti /start bilan egasi bo'ladi", async () => {
+  const s = setup();
+  await s.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "/start" } });
+  assert.match(s.toOwner()[0].body.text, /Business ulanishi hali botga kelmadi/);
+  const s2 = setup({ owner: "", admins: [String(OWNER)] });
+  await s2.bot.handleUpdate({ message: { chat: { id: OWNER, type: "private" }, from: { id: OWNER }, text: "/start" } });
+  assert.equal(s2.bot.owner(), String(OWNER));
+  assert.equal(s2.toOwner().length, 1);
+  const s3 = setup({ owner: "", admins: [String(OWNER)] });
+  await s3.bot.handleUpdate({ message: { chat: { id: 4242, type: "private" }, from: { id: 4242 }, text: "/start" } });
+  assert.equal(s3.bot.owner(), "");
+  assert.equal(s3.calls.length, 0);
+});
