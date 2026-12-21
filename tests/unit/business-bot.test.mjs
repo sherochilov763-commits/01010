@@ -14,7 +14,7 @@ const OWNER = 111, CLIENT = 555, CONN = "bc-1";
 const INTRO = "Assalomu alaykum! Men UVIX'ning sun'iy intellekt yordamchisiman.";
 const T0 = new Date("2026-12-21T10:00:00+05:00");
 
-function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {}, hours = {}, owner = String(OWNER), admins = [] } = {}) {
+function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, lastContact = {}, hours = {}, owner = String(OWNER), admins = [], fail = null } = {}) {
   const db = { ...(owner ? { "uvix:bizBotCfg": { ownerId: owner } } : {}), ...dbInit };
   const calls = [];
   const igSent = [];
@@ -24,6 +24,7 @@ function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, las
   const clock = { t: T0 };
   const tg = async (method, body) => {
     calls.push({ method, body });
+    if (fail && fail(method, body)) throw new Error("fetch failed");
     if (method === "createForumTopic") return { message_thread_id: topicSeq++ };
     if (method === "getMe") return { id: 4242000, username: "Mijozgajavob_bot" };
     if (method === "getChatMember") return memberOf(body);
@@ -43,6 +44,7 @@ function setup({ db: dbInit = {}, search = null, aiReady = true, ig = false, las
     crm: { ...BB.createCrmLookup((k, d) => (k in db ? db[k] : d)), lastContactAt: (id) => lastContact[id] || 0 },
     hours, adminTgIds: () => admins,
     now: () => clock.t,
+    sleep: async () => {},
   });
   const connect = () => bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER, first_name: "Sherzod" }, user_chat_id: OWNER, is_enabled: true, rights: { can_reply: true, can_delete_sent_messages: true } } });
   const fromClient = (text, extra = {}, id = CLIENT, name = "Aziz") => bot.handleUpdate({ business_message: { business_connection_id: CONN, chat: { id, type: "private" }, from: { id, first_name: name }, text, ...extra } });
@@ -690,4 +692,28 @@ test("yakshanba dam olish: kun bo'yi «bugun dam olish kunimiz», shanba kechqur
   r.clock.t = new Date(T0.getTime() + 11 * 3600 * 1000); r.clear(); // dushanba 21:00 — yangi davr
   await r.fromClient("Yana savol");
   assert.match(allText(r.toClient()), /ertaga soat 10:00/);
+});
+
+test("guruhga yuborishda tarmoq uzilsa — qayta urinadi va mavzuga yetkazadi", async () => {
+  let fails = 2;
+  const s = setup({ fail: (m, b) => m === "sendMessage" && String(b.chat_id) === String(GROUP) && fails-- > 0 });
+  await s.connect(); await bindGroup(s); s.clear();
+  await s.fromClient("Banner narxi qancha?");
+  const ok = toGroup(s).filter((c) => c.method === "sendMessage" && c.body.message_thread_id);
+  assert.ok(ok.length >= 1, "mavzuga yetdi");
+  assert.equal(s.toOwner().filter((c) => c.method === "sendMessage").length, 0, "shaxsiy chatga tushmadi");
+});
+
+test("yopiq vaqtda yozgan mijozga soat 10:00 da uzr ketmaydi; kutish 10:00 dan sanaladi, 10:30 da faqat sizga eslatma", async () => {
+  const s = setup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * 24 * 3600 * 1000 } });
+  s.clock.t = new Date(T0.getTime() - 2 * 3600 * 1000); // dushanba 08:00
+  await s.connect(); s.clear();
+  await s.fromClient("Assalomu alaykum, ish qachon tayyor?");
+  assert.match(allText(s.toClient()), /xayrli tong/);
+  s.clear(); s.clock.t = new Date(T0.getTime() + 60 * 1000); await s.bot.tick(); // 10:01
+  assert.equal(s.toClient().length, 0, "10:00 da uzr yo'q");
+  assert.equal(s.toOwner().filter((m) => /Eslatma/.test(m.body.text || "")).length, 0, "10:00 da eslatma ham yo'q");
+  s.clear(); s.clock.t = new Date(T0.getTime() + 35 * 60 * 1000); await s.bot.tick(); // 10:35
+  assert.equal(s.toClient().length, 0, "uzr yo'q");
+  assert.equal(s.toOwner().filter((m) => /Eslatma/.test(m.body.text || "")).length, 1, "sizga eslatma bor");
 });

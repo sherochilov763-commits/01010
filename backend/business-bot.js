@@ -154,7 +154,7 @@ const hhmm = (d) => tashkent(d, { hour: "2-digit", minute: "2-digit", hour12: fa
 // Egasi: uvix:bizBotCfg.ownerId (Telegram user id). U «birinchi ulagan» emas: qat'iy saqlanadi, bot uzilganda ham
 // bo'shamaydi, faqat CRM admini o'zgartira oladi (PUT /api/business-bot/owner). Hali yo'q bo'lsa — CRM adminining
 // UVIX botiga ulangan Telegram ID'si yoki bugungi (eski) ulanish egasi bilan qulflanadi. Boshqa ulanishlar e'tiborsiz.
-function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, hours = {}, adminTgIds = () => [], now = () => new Date(), log = () => {} }) {
+function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, hours = {}, adminTgIds = () => [], now = () => new Date(), log = () => {}, sleep = (t) => new Promise((r) => setTimeout(r, t)) }) {
   const L = (c) => (c?.lang === "ru" ? T_RU : T);
   // Ish vaqti: botning o'z sozlamasi (10:00–19:00 kabi) bo'lsa — shu, Toshkent vaqti; dam olish kunlari CRM Chatlar'dan
   const awayWhen = () => { const d = now(), dow = tashDow(d); if (dow === 0) return ["sunday", false]; return tashHour(d) >= 12 ? ["evening", dow === 6] : ["morning", false]; };
@@ -262,9 +262,15 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   async function sendPlace(c, method, body) {
     const g = group();
     if (g) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // Mavzu o'chgan bo'lsa — bir marta qayta ochiladi; tarmoq uzilsa (fetch failed) — 2 marta qayta urinadi (1 va 3 soniyadan keyin)
+      let topicRetry = true, netRetry = 0;
+      for (;;) {
         try { const th = await topicFor(c); if (th) return await tg(method, { chat_id: g.id, message_thread_id: th, ...body }); break; }
-        catch (e) { if (attempt === 0 && c.topicId && /thread|topic/i.test(e.message)) { c.topicId = null; continue; } log("guruhga yuborilmadi:", e.message); break; }
+        catch (e) {
+          if (topicRetry && c.topicId && /thread|topic/i.test(e.message)) { topicRetry = false; c.topicId = null; continue; }
+          if (netRetry < 2 && /fetch failed|ETIMEDOUT|ECONNRESET|EAI_AGAIN|socket|network|timeout|50[234]/i.test(e.message)) { await sleep(netRetry ? 3000 : 1000); netRetry++; continue; }
+          log("guruhga yuborilmadi:", e.message, netRetry ? `(${netRetry} marta qayta urinildi)` : ""); break;
+        }
       }
     }
     if (!ownerChat()) return null;
@@ -306,7 +312,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     } catch (e) { log("notify:", e.message); }
     trackNotif(r?.message_id, c.key);
     c.lastNotifAt = ms(); c._n = true;
-    if (!c.needsOwnerSince) { c.needsOwnerSince = ms(); c.reminded = false; }
+    if (!c.needsOwnerSince) { c.needsOwnerSince = ms(); c.reminded = false; c.offHours = !isWork(); }
     return r;
   }
 
@@ -772,12 +778,16 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (changed) save();
     if (!isWork() || !ownerChat()) return;
     for (const c of Object.values(st.clients)) {
+      // Yopiq vaqtda yozgan mijoz: kutish soati ish boshlanganda boshlanadi (soat 10:00 da darrov uzr/eslatma yo'q)
+      if (c.needsOwnerSince && c.offHours && !c.reminded) { c.needsOwnerSince = ms(); c.offHours = false; c.noSorry = true; changed = true; continue; }
       const since = c.needsOwnerSince || 0;
       if (!since || c.reminded || ms() - since < REMIND_MS || ms() - since > AWAY_REPEAT_MS || (c.later && c.later > since)) continue;
       c.reminded = true; changed = true;
       // Bot avval gaplashgan mijozga bir marta uzr (kuniga ko'pi bilan bir marta); siz javob bergan bo'lsangiz — yo'q
       const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
-      if (canTalk && c.introduced && (!c.sorryAt || ms() - c.sorryAt > 24 * 3600 * 1000)) {
+      // yopiq vaqtda yozganga uzr yo'q: u «ertalab javob beramiz» xabarini olgan
+      const noSorry = c.noSorry; c.noSorry = false;
+      if (canTalk && !noSorry && c.introduced && (!c.sorryAt || ms() - c.sorryAt > 24 * 3600 * 1000)) {
         if (await initiate(c, L(c).sorry).catch((e) => { log("uzr:", e.message); return false; })) { c.sorryAt = ms(); log("30 daqiqa — mijozga uzr yuborildi"); if (group()) await sendPlace(c, "sendMessage", { text: "Mijozga bir marta uzr yuborildi (30 daqiqa javob bo'lmadi)." }).catch(() => {}); }
       }
       const mins = Math.round((ms() - since) / 60000);
