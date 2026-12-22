@@ -907,3 +907,24 @@ test("mijoz chatidagi tugmalar qolib ketmaydi: bosilganda, yangisi chiqqanda va 
   s.clear(); s.clock.t = new Date(s.clock.t.getTime() + 5 * 60 * 1000); await s.bot.tick();
   assert.equal(strip().length, 0, "ikkinchi marta olinmaydi");
 });
+
+test("ish vaqtidan tashqari: siz shu chatda 3 soat ichida yozgan bo'lsangiz — «yakunlandi» xabari ketmaydi", async () => {
+  const NIGHT = new Date(T0.getTime() + 9.5 * 3600 * 1000); // 19:30
+  const s = setup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * 24 * 3600 * 1000 } });
+  s.clock.t = new Date(NIGHT.getTime() - 2 * 3600 * 1000); await s.connect();
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, message_id: 50, chat: { id: CLIENT, type: "private" }, from: { id: OWNER }, text: "Ertaga tayyor bo'ladi" } });
+  s.clock.t = NIGHT; s.clear();
+  await s.fromClient("Rahmat, kelaman");
+  assert.equal(s.toClient().length, 0);
+  s.clock.t = new Date(NIGHT.getTime() + 2 * 3600 * 1000); s.clear(); // 21:30, sizning xabaringizdan 4 soat o'tdi
+  await s.fromClient("Yana bir savol bor edi");
+  assert.match(allText(s.toClient()), /Bugungi ish kunimiz yakunlandi/);
+});
+
+test("ish vaqtidan tashqari: daqiqalik tekshiruv bir vaqtda ishlasa ham bitta mijozga bitta xabar", async () => {
+  const NIGHT = new Date(T0.getTime() + 9.5 * 3600 * 1000);
+  const s = setup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 2 * 24 * 3600 * 1000 } });
+  s.clock.t = NIGHT; await s.connect(); s.clear();
+  await Promise.all([s.fromClient("Salom"), s.bot.tick(), s.fromClient("Savol bor"), s.bot.tick(), s.fromClient("Javob kutaman")]);
+  assert.equal(s.toClient().filter((c) => /yakunlandi/.test(c.body.text || "")).length, 1);
+});

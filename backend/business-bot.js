@@ -23,6 +23,7 @@ const STOP = new Set(["assalom", "assalomalekum", "alekum", "aleykum", "алей
 const TOPICS = [["Narx", "price"], ["Manzil", "addr"], ["Ish vaqti", "hours"], ["Qila olasizmi", "can"], ["Dizayn", "design"], ["Qilgan ishlar", "works"]];
 const PIN_REPEAT_MS = 4 * 24 * 3600 * 1000; // shu vaqt ichida manzil qayta so'ralsa — avvalgi lokatsiya belgilanadi
 const PIN_QUIET_MS = 10 * 60 * 1000; // manzilga javobdan keyin shu vaqt ichida qayta so'rasa — bot jim
+const OWNER_ACTIVE_MS = 3 * 3600 * 1000; // siz shu chatda shu vaqt ichida yozgan bo'lsangiz — «ish kunimiz yakunlandi» yuborilmaydi
 const OWNER_RECENT_MS = 10 * 60 * 1000; // siz shu chatda yaqinda yozgan bo'lsangiz, bot eski mijozga aralashmaydi
 const SESSION_MS = 24 * 3600 * 1000; // yangi mijoz bilan bot shuncha vaqt gaplashadi, keyin «oldin yozgan» bo'ladi
 const AUTO_DAILY_MAX = 8; // bitta mijozga kuniga ko'pi bilan shuncha avtojavob
@@ -173,6 +174,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   const awayWhen = () => { const d = now(), dow = tashDow(d); if (dow === 0) return ["sunday", false]; return tashHour(d) >= 12 ? ["evening", dow === 6] : ["morning", false]; };
   // Yopiq davr: kechqurun 19:00 dan keyingi ish kuni 10:00 gacha (shanba kechqurun — dushanba ertalabgacha bitta davr).
   // Davr nomi = keyingi ochilish kunining sanasi; bitta mijozga bitta davrda bitta xabar.
+  // Logda mijozni tanimasdan ajratish uchun: id'dan olingan 4 belgili belgi (ism yoki raqam emas)
+  const mark = (c) => require("crypto").createHash("sha256").update(String(c.key)).digest("hex").slice(0, 4);
   const awayPeriod = () => { const d = now(), dow = tashDow(d), plus = dow === 0 ? 1 : tashHour(d) >= 12 ? (dow === 6 ? 2 : 1) : 0; return tashDay(new Date(d.getTime() + plus * 24 * 3600 * 1000)); };
   const isWork = () => {
     try {
@@ -623,10 +626,10 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     await route(c, msg);
     const canTalk = c.ch === "ig" ? !!ig : !!st.conn?.canReply;
     // Eski mijozga ham (bot boshqa paytda jim turadi): ish vaqtidan tashqari yozsa — «ertalab javob beramiz».
-    // Siz shu chatda 10 daqiqa ichida yozgan bo'lsangiz — yubormaydi.
+    // Siz shu chatda oxirgi 3 soatda yozgan bo'lsangiz — yubormaydi (suhbat davom etyapti).
     const isNew = c.mode === "bot" || c._welcomed;
-    if ((isNew ? c._n : true) && canTalk && !isWork() && !hours.externalAway?.() && ms() - (c.lastOwnerAt || 0) > OWNER_RECENT_MS && c.awayPeriod !== awayPeriod()) {
-      if (await initiate(c, L(c).away(workFrom() || "10:00", ...awayWhen()))) { c.awaySentAt = ms(); c.awayPeriod = awayPeriod(); log("ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi"); }
+    if ((isNew ? c._n : true) && canTalk && !isWork() && !hours.externalAway?.() && ms() - (c.lastOwnerAt || 0) > OWNER_ACTIVE_MS && c.awayPeriod !== awayPeriod()) {
+      if (await initiate(c, L(c).away(workFrom() || "10:00", ...awayWhen()))) { c.awaySentAt = ms(); c.awayPeriod = awayPeriod(); log(`ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi (mijoz belgisi ${mark(c)})`); }
     }
     // Guruh ulangan bo'lsa: mijozning har xabari (bot o'zi javob bergan bo'lsa ham) uning mavzusida ko'rinadi
     if (group() && !c._n && (msg?.text || msg?.media)) {
@@ -1035,7 +1038,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       if (!st.conn && bm.business_connection_id) { try { await handleUpdate({ business_connection: await tg("getBusinessConnection", { business_connection_id: bm.business_connection_id }), quiet: true }); } catch (e) { log("conn:", e.message); } st = load(); }
       if (!connOk() || bm.business_connection_id !== st.conn.id) return;
       if (String(bm.from?.id) === ownerId() && /^\/namuna(@\w+)?(\s|$)/i.test(String(bm.text || ""))) { await ownerSamplesCommand(bm); return; }
-      if (String(bm.from?.id) === ownerId()) { const c = st.clients[`tg:${bm.chat.id}`]; if (c) { c.human = true; c.waiting = false; c.price = false; c.lastOwnerAt = ms(); c.needsOwnerSince = 0; save(); } return; }
+      // Siz yozdingiz: mijoz yozuvi bo'lmasa ham ochiladi — «siz suhbatdasiz» belgisi yo'qolmasin
+      if (String(bm.from?.id) === ownerId()) { const c = st.clients[`tg:${bm.chat.id}`] || client("tg", bm.chat.id, { name: nameOf(bm.chat), username: bm.chat?.username }); if (c) { c.human = true; c.waiting = false; c.price = false; c.lastOwnerAt = ms(); c.needsOwnerSince = 0; save(); } return; }
       const c = client("tg", bm.chat.id, { name: nameOf(bm.from), username: bm.from?.username });
       await onClientMessage(c, { text: bm.text || bm.caption || "", media: mediaOf(bm) });
       return;
@@ -1109,7 +1113,11 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     log(`egasi CRM orqali o'zgartirildi: user id ${v}`);
     return true;
   }
-  return { handleUpdate, handleInstagram, tick, setOwner, owner: lockedOwner, questionStats, questionStatsText, summary, summaryText, sendSummary, state: () => load(), _norm: norm, _greetOnly: greetOnly };
+  // Bitta-bitta: daqiqalik tekshiruv (tick) va yangilanishlar bir vaqtda ishlasa, biri ikkinchisining
+  // o'zgarishini (masalan «bu davrda xabar yuborildi» belgisini) yo'qotib qo'yardi — shuning uchun navbat bilan.
+  let queue = Promise.resolve();
+  const serial = (fn) => (...a) => { const p = queue.then(() => fn(...a)); queue = p.catch(() => {}); return p; };
+  return { handleUpdate: serial(handleUpdate), handleInstagram: serial(handleInstagram), tick: serial(tick), setOwner, owner: lockedOwner, questionStats, questionStatsText, summary, summaryText, sendSummary, state: () => load(), _norm: norm, _greetOnly: greetOnly };
 }
 
 const HELP = [
