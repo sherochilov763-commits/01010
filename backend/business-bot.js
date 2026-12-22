@@ -50,6 +50,7 @@ const SAMPLE_WORDS = {
   "kovrik": ["kovrik", "gilamcha", "gilam", "коврик", "ковер", "ковёр"],
 };
 const DEFAULT_SAMPLE_TOPICS = ["Idish", "Kartinka", "MDF", "Oyna kartinka", "Kovrik"];
+const KB_TTL_MS = 10 * 60 * 1000; // mijoz chatidagi tugmalar 10 daqiqa turadi
 const SAMPLES_PER_SEND = 3, SAMPLE_SENDS_DAILY = 3, MAX_SAMPLE_ITEMS = 300;
 const DEFAULT_PRODUCTS = ["akril", "harf", "yozuv", "peshtoq", "vivyeska", "viveska", "lazer", "shisha", "uv", "pechat", "stiker", "nakleyka", "tablichka", "laytboks", "lightbox", "orgsteklo", "pvx", "forex", "logotip", "oyna", "вывеск", "букв", "акрил", "стекл", "лазер", "наклейк", "табличк"];
 
@@ -216,11 +217,21 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (c.ch === "ig") { if (!ig) return null; const r = await ig.send(c.id, { text, buttons: (rows || []).flat() }); remember(r?.mid); return r; }
     if (!st.conn?.id || !st.conn.canReply) return null;
     const sig = [SIGN, SIGN_RU].find((x) => String(text).endsWith(x));
-    if (sig) { // asosiy matndan ajralib turishi uchun: imzo iqtibos ramkasi ichida, 🤖 va qiya harf
-      const body = esc(String(text).slice(0, -sig.length));
-      return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text: `${body}\n<blockquote>🤖 <i>${esc(sig.replace(/^\s*— /, ""))}</i></blockquote>`, parse_mode: "HTML", reply_markup: kb(rows), ...extra });
-    }
-    return tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, text, reply_markup: kb(rows), ...extra });
+    const payload = sig // asosiy matndan ajralib turishi uchun: imzo iqtibos ramkasi ichida, 🤖 va qiya harf
+      ? { text: `${esc(String(text).slice(0, -sig.length))}\n<blockquote>🤖 <i>${esc(sig.replace(/^\s*— /, ""))}</i></blockquote>`, parse_mode: "HTML" }
+      : { text };
+    const hasKb = !!(rows && rows.length);
+    if (hasKb) await dropButtons(c); // chatda faqat oxirgi tugmalar qoladi
+    const r = await tg("sendMessage", { business_connection_id: st.conn.id, chat_id: c.id, ...payload, reply_markup: kb(rows), ...extra });
+    if (hasKb && r?.message_id) c.kbMsg = { id: r.message_id, at: ms() };
+    return r;
+  }
+  // Mijoz chatidagi tugmalar qolib ketmasin: bosilganda, yangisi chiqqanda yoki 10 daqiqadan keyin olib tashlanadi (xabar qoladi)
+  async function dropButtons(c, messageId) {
+    const id = messageId || c.kbMsg?.id;
+    if (!id || !st.conn?.id) return;
+    if (c.kbMsg?.id === id) delete c.kbMsg;
+    await tg("editMessageReplyMarkup", { business_connection_id: st.conn.id, chat_id: c.id, message_id: id, reply_markup: { inline_keyboard: [] } }).catch((e) => log("tugma olinmadi:", e.message));
   }
   async function sayMedia(c, media) { // media: [{type:'photo'|'video', src, caption}]
     if (!media.length) return;
@@ -961,6 +972,10 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       try { await tg("closeForumTopic", { chat_id: g.id, message_thread_id: c.topicId }); c.topicClosed = true; changed = true; log("2 hafta yozmagan mijozning mavzusi yopildi"); }
       catch (e) { log("mavzu yopilmadi:", e.message); c.topicClosed = true; changed = true; }
     }
+    for (const c of Object.values(st.clients)) {
+      if (c.ch !== "tg" || !c.kbMsg || ms() - c.kbMsg.at < KB_TTL_MS) continue;
+      await dropButtons(c); changed = true;
+    }
     if (changed) save();
     if (!isWork() || !ownerChat()) return;
     for (const c of Object.values(st.clients)) {
@@ -1033,6 +1048,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       else if (data.startsWith("bc:") && connOk() && cq.message?.business_connection_id === st.conn.id) {
         const chatId = cq.message?.chat?.id || cq.from?.id;
         const byOwner = String(cq.from?.id) === ownerId(), c = st.clients[`tg:${chatId}`];
+        if (c && cq.message?.message_id) { await dropButtons(c, cq.message.message_id); save(); }
         if (c && (/^bc:(n|no):/.test(data) || (byOwner && /^bc:(s|so)(:|$)/.test(data)))) answer = await samplesButton(c, data, byOwner).catch((e) => { log("samplesBtn:", e.message); return ""; });
         else if (c && !byOwner) await onClientButton(c, data).catch((e) => log("clientBtn:", e.message));
       }

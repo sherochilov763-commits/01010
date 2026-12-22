@@ -882,3 +882,28 @@ test("namunalar: bot o'zi chiqargan tur tugmalarini siz ham bosa olasiz", async 
   await s.bot.handleUpdate({ callback_query: { id: "qo", from: { id: OWNER }, data, message: { business_connection_id: CONN, chat: { id: CLIENT }, message_id: 8 } } });
   assert.ok(s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(CLIENT)), "kovrik ketdi");
 });
+
+test("mijoz chatidagi tugmalar qolib ketmaydi: bosilganda, yangisi chiqqanda va 10 daqiqadan keyin olib tashlanadi", async () => {
+  const s = await samplesSetup();
+  const OLD = 5570;
+  const strip = () => s.calls.filter((c) => c.method === "editMessageReplyMarkup" && c.body.business_connection_id === CONN && String(c.body.chat_id) === String(OLD) && c.body.reply_markup.inline_keyboard.length === 0).map((c) => c.body.message_id);
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, message_id: 903, chat: { id: OLD, type: "private", first_name: "Kamola" }, from: { id: OWNER, first_name: "Sherzod" }, text: "/namuna" } });
+  // ikkinchi /namuna — birinchisining tugmalari olib tashlanadi
+  s.clear();
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, message_id: 904, chat: { id: OLD, type: "private", first_name: "Kamola" }, from: { id: OWNER, first_name: "Sherzod" }, text: "/namuna" } });
+  assert.equal(strip().length, 1, "oldingi tugmalar olindi");
+  // bosilganda — shu xabar tugmalari darrov olinadi
+  const ask2 = s.calls.find((c) => c.method === "sendMessage" && String(c.body.chat_id) === String(OLD));
+  const data = ask2.body.reply_markup.inline_keyboard.flat().find((b) => b.text === "Kovrik").callback_data;
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "qk", from: { id: OLD }, data, message: { business_connection_id: CONN, chat: { id: OLD }, message_id: 4321 } } });
+  assert.ok(strip().includes(4321), "bosilgan xabar tugmalari olindi");
+  assert.ok(s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(OLD)), "rasm ketdi");
+  // «Yana ko'rsatish / Boshqa tur» — hech kim bosmasa 10 daqiqadan keyin olinadi
+  s.clear(); s.clock.t = new Date(s.clock.t.getTime() + 9 * 60 * 1000); await s.bot.tick();
+  assert.equal(strip().length, 0, "9 daqiqada hali turadi");
+  s.clock.t = new Date(s.clock.t.getTime() + 2 * 60 * 1000); await s.bot.tick();
+  assert.equal(strip().length, 1, "10 daqiqadan keyin olindi");
+  s.clear(); s.clock.t = new Date(s.clock.t.getTime() + 5 * 60 * 1000); await s.bot.tick();
+  assert.equal(strip().length, 0, "ikkinchi marta olinmaydi");
+});
