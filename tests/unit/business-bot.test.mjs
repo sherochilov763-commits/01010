@@ -792,3 +792,20 @@ test("namunalar: rasmi yo'q mavzu mijozga ko'rsatilmaydi va yuborilmaydi", async
   assert.doesNotMatch(allText(s.toClient()), /Kovrik/, "bo'sh mavzu tugmasi bosilsa ham yuborilmaydi");
   assert.ok(!s.calls.find((c) => /sendPhoto|sendMediaGroup/.test(c.method)));
 });
+
+test("namunalar: /namuna standart mavzularni o'zi ochadi, borini qayta ochmaydi, ikkinchi marta ochmaydi", async () => {
+  const s = setup(); await s.connect();
+  const G = -1007777;
+  await s.bot.handleUpdate({ message: { chat: { id: G, type: "supergroup", is_forum: true, title: "Namunalar" }, from: { id: OWNER }, text: "/namuna" } });
+  // bot hali guruhda yo'q edi (birinchi /namuna), keyin «Kovrik»ni siz ochgansiz
+  const made1 = s.calls.filter((c) => c.method === "createForumTopic").map((c) => c.body.name);
+  assert.deepEqual(made1, ["Idish", "Kartinka", "MDF", "Oyna kartinka", "Kovrik"]);
+  assert.match(s.calls.filter((c) => c.method === "sendMessage" && String(c.body.chat_id) === String(G)).pop().body.text, /Ochilgan mavzular: Idish, Kartinka, MDF, Oyna kartinka, Kovrik/);
+  s.clear();
+  await s.bot.handleUpdate({ message: { chat: { id: G, type: "supergroup", is_forum: true, title: "Namunalar" }, from: { id: OWNER }, text: "/namuna" } });
+  assert.equal(s.calls.filter((c) => c.method === "createForumTopic").length, 0, "qayta ochilmaydi");
+  const s2 = setup({ db: { "uvix:bizBotCfg": { ownerId: String(OWNER), samples: { id: String(G), title: "Namunalar" } } } }); await s2.connect(); // avvalgi versiyada ulangan
+  await s2.bot.handleUpdate({ message: { chat: { id: G, type: "supergroup", is_forum: true }, from: { id: OWNER }, message_thread_id: 5, forum_topic_created: { name: "Kovrik" } } });
+  await s2.bot.handleUpdate({ message: { chat: { id: G, type: "supergroup", is_forum: true, title: "Namunalar" }, from: { id: OWNER }, text: "/namuna" } });
+  assert.ok(!s2.calls.filter((c) => c.method === "createForumTopic").some((c) => c.body.name === "Kovrik"), "bor mavzu qayta ochilmaydi");
+});

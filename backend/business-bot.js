@@ -49,6 +49,7 @@ const SAMPLE_WORDS = {
   "oyna kartinka": ["oyna", "shisha", "kartina", "ойна", "стекл", "зеркал"],
   "kovrik": ["kovrik", "gilamcha", "gilam", "коврик", "ковер", "ковёр"],
 };
+const DEFAULT_SAMPLE_TOPICS = ["Idish", "Kartinka", "MDF", "Oyna kartinka", "Kovrik"];
 const SAMPLES_PER_SEND = 3, SAMPLE_SENDS_DAILY = 3, MAX_SAMPLE_ITEMS = 300;
 const DEFAULT_PRODUCTS = ["akril", "harf", "yozuv", "peshtoq", "vivyeska", "viveska", "lazer", "shisha", "uv", "pechat", "stiker", "nakleyka", "tablichka", "laytboks", "lightbox", "orgsteklo", "pvx", "forex", "logotip", "oyna", "вывеск", "букв", "акрил", "стекл", "лазер", "наклейк", "табличк"];
 
@@ -336,9 +337,22 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       const mb = await tg("getChatMember", { chat_id: chat.id, user_id: me.id });
       if (mb?.status !== "administrator") { await reply("Botni guruhga admin qiling, keyin /namuna ni qayta yuboring."); return; }
     } catch (e) { log("namunalar guruhi tekshirilmadi:", e.message); await reply("Guruhni tekshirib bo'lmadi. Bot admin ekanini tekshirib, /namuna ni qayta yuboring."); return; }
-    saveCfg({ samples: { id: String(chat.id), title: chat.title || "" } });
+    const prev = samplesGroup();
+    saveCfg({ samples: { id: String(chat.id), title: chat.title || "", defaultsDone: prev?.id === String(chat.id) ? !!prev.defaultsDone : false } });
     log(`namunalar guruhi ulandi: chat id ${chat.id}`);
-    await reply("Namunalar guruhi ulandi. Har ish turiga alohida mavzu oching va rasmlarni o'sha mavzuga tashlang. Mavzuda /soz oyna, зеркало deb yozsangiz, bot shu so'zlarni ham taniydi.");
+    // Standart mavzular: guruhda hali yo'qlarini bot o'zi ochadi (bir marta; o'chirsangiz, qayta ochmaydi)
+    let made = [], failed = false;
+    if (!samplesGroup().defaultsDone) {
+      const have = new Set(Object.values(st.samples.topics || {}).map((t) => norm(t.name)));
+      for (const name of DEFAULT_SAMPLE_TOPICS) {
+        if (have.has(norm(name))) continue;
+        try { const r = await tg("createForumTopic", { chat_id: chat.id, name }); if (r?.message_thread_id) { topicRec(String(r.message_thread_id), name); made.push(name); } }
+        catch (e) { log("namuna mavzusi ochilmadi:", e.message); failed = true; break; }
+      }
+      if (!failed) saveCfg({ samples: { ...samplesGroup(), defaultsDone: true } });
+      save();
+    }
+    await reply(`Namunalar guruhi ulandi.${made.length ? ` Ochilgan mavzular: ${made.join(", ")}.` : ""}${failed ? " Mavzularni ocholmadim: botga «Mavzularni boshqarish» ruxsatini bering va /namuna ni qayta yuboring." : ""} Rasmlarni o'z mavzusiga tashlang. Mavzuda /soz oyna, зеркало deb yozsangiz, bot shu so'zlarni ham taniydi.`);
   }
   // Namunalar guruhidagi xabar: yangi mavzu, nom o'zgarishi, rasm/video, /soz
   async function onSamplesMessage(m) {
