@@ -842,3 +842,43 @@ test("namunalar: siz eski mijoz chatida /namuna yozasiz — buyruq o'chadi, rasm
   await s.bot.handleUpdate({ callback_query: { id: "q2", from: { id: OWNER }, data, message: { chat: { id: OWNER }, message_id: 5 } } });
   assert.ok(s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(OLD) && c.body.photo === "P13_9"), "tanlangan MDF ketdi");
 });
+
+test("namunalar: /namuna (tursiz) — tugmalar mijoz chatining o'zida; siz ham, eski mijoz ham bosadi; mijozga kunlik chegara", async () => {
+  const s = await samplesSetup();
+  const OLD = 5560;
+  s.clear();
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, message_id: 902, chat: { id: OLD, type: "private", first_name: "Dilnoza" }, from: { id: OWNER, first_name: "Sherzod" }, text: "/namuna" } });
+  assert.equal(s.toOwner().length, 0, "bot chatingizga tugma kelmaydi");
+  const ask = s.calls.find((c) => c.method === "sendMessage" && String(c.body.chat_id) === String(OLD));
+  assert.match(ask.body.text, /Qaysi ish turidan ko'rsatay\?/);
+  assert.match(ask.body.text, /UVIX AI yordamchi/);
+  const btn = (msg, text) => msg.body.reply_markup.inline_keyboard.flat().find((b) => b.text === text).callback_data;
+  const press = (from, data) => s.bot.handleUpdate({ callback_query: { id: "q" + Math.random(), from: { id: from }, data, message: { business_connection_id: CONN, chat: { id: OLD }, message_id: 7 } } });
+  // siz bosasiz
+  s.clear(); await press(OWNER, btn(ask, "MDF"));
+  assert.ok(s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(OLD)), "MDF rasmi ketdi");
+  const ans = s.calls.find((c) => c.method === "answerCallbackQuery");
+  assert.match(ans.body.text, /MDF: 1 ta rasm yuborildi/);
+  // eski mijoz bosadi: Boshqa tur -> Oyna kartinka
+  const after = s.calls.find((c) => c.method === "sendMessage" && /MDF ishlaridan namunalar/.test(c.body.text || ""));
+  s.clear(); await press(OLD, btn(after, "Boshqa tur"));
+  const ask2 = s.calls.find((c) => c.method === "sendMessage" && String(c.body.chat_id) === String(OLD));
+  s.clear(); await press(OLD, btn(ask2, "Oyna kartinka"));
+  assert.equal(s.calls.find((c) => c.method === "sendMediaGroup").body.media.length, 3, "eski mijozga 3 ta ketdi");
+  const more = s.calls.find((c) => c.method === "sendMessage" && /Oyna kartinka ishlaridan/.test(c.body.text || ""));
+  await press(OLD, btn(more, "Yana ko'rsatish")); await press(OLD, btn(more, "Yana ko'rsatish"));
+  s.clear(); await press(OLD, btn(more, "Yana ko'rsatish"));
+  assert.match(allText(s.toClient()), /namunalarni ko'p ko'rdingiz/, "mijozga kuniga 3 marta");
+  s.clear(); await press(OWNER, btn(more, "Yana ko'rsatish"));
+  assert.ok(s.calls.find((c) => /^send(Photo|MediaGroup)$/.test(c.method)), "sizga chegara yo'q");
+});
+
+test("namunalar: bot o'zi chiqargan tur tugmalarini siz ham bosa olasiz", async () => {
+  const s = await samplesSetup();
+  await s.fromClient("Namunalaringizni ko'rsam bo'ladimi?");
+  const menu = s.toClient().find((c) => c.body.reply_markup);
+  const data = menu.body.reply_markup.inline_keyboard.flat().find((b) => b.text === "Kovrik").callback_data;
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "qo", from: { id: OWNER }, data, message: { business_connection_id: CONN, chat: { id: CLIENT }, message_id: 8 } } });
+  assert.ok(s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(CLIENT)), "kovrik ketdi");
+});

@@ -90,7 +90,7 @@ const T = {
   picked: (n) => `Zo'r, ${n}-variantni tanladingiz. O'lchamini kelishib, hozir aniqlab aytamiz.`,
   addr: (v) => `Manzil: ${v}`, hours: (v) => `Ish vaqti: ${v}`, map: "Joylashuvimiz xaritada:",
   works: (name) => `${name} ishlaridan namunalar.`, more: "Yana ko'rsatish", other: "Boshqa tur",
-  samplesAsk: "Albatta! Qaysi ish turidan ko'rsatay?", samplesLimit: "Bugun namunalarni ko'p ko'rdingiz. Qolganini ertaga yoki ustamizdan so'rasangiz bo'ladi.",
+  samplesAsk: "Albatta! Qaysi ish turidan ko'rsatay?", samplesPick: "Qaysi ish turidan ko'rsatay?", samplesLimit: "Bugun namunalarni ko'p ko'rdingiz. Qolganini ertaga yoki ustamizdan so'rasangiz bo'ladi.",
   menu: ["Narx bilish", "Qilgan ishlarimiz", "Dizayn g'oyalari", "Manzil", "Ish vaqti"],
   styles: ["Abstrakt", "Tabiat", "Shahar", "Minimalizm", "Bolalar uchun"],
 };
@@ -133,7 +133,7 @@ const T_RU = {
   picked: (n) => `Отлично, вы выбрали вариант ${n}. Уточним размер и сейчас ответим.`,
   addr: (v) => `Адрес: ${v}`, hours: (v) => `Время работы: ${v}`, map: "Мы на карте:",
   works: (name) => `Примеры работ: ${name}.`, more: "Ещё", other: "Другой вид",
-  samplesAsk: "Конечно! Какой вид работ показать?", samplesLimit: "Сегодня вы уже посмотрели много примеров. Остальные можно завтра или спросить у мастера.",
+  samplesAsk: "Конечно! Какой вид работ показать?", samplesPick: "Какой вид работ показать?", samplesLimit: "Сегодня вы уже посмотрели много примеров. Остальные можно завтра или спросить у мастера.",
   menu: ["Узнать цену", "Наши работы", "Идеи дизайна", "Адрес", "Время работы"],
   styles: ["Абстракция", "Природа", "Город", "Минимализм", "Для детей"],
 };
@@ -433,6 +433,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const exact = what && list.find((x) => norm(x.name) === norm(what));
     const t = exact || (what ? matchTopic(what) : null);
     if (t) { await ownerSendSamples(c, t.tid, n); return save(); }
+    if (!what) { await ownerAskInChat(c, n); return save(); } // tur aytilmadi — tugmalar mijoz chatining o'zida
     const rows = []; for (let k = 0; k < list.length; k += 2) rows.push(list.slice(k, k + 2).map((x) => ({ text: x.name.slice(0, 40), data: `bb:n:${x.tid}:${n}:${c.key}` })));
     await toOwner(`${what ? `«${esc(what)}» degan namuna topilmadi. ` : ""}${esc(c.name)} uchun qaysi namunani yuboray? Mijozga hali hech narsa ketmadi.`, rows);
     return save();
@@ -442,8 +443,31 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (!rec || !(rec.items || []).length) return "Bu mavzuda rasm yo'q";
     const { chunk } = nextSamples(c, rec, tid, n);
     await sayMedia(c, chunk.map((x) => ({ type: x.type, src: x.fileId })));
+    await say(c, L(c).works(rec.name), [[{ text: L(c).more, data: `bc:n:${tid}:${n}` }, { text: L(c).other, data: `bc:no:${n}` }]]);
     log(`siz chaqirgan namuna yuborildi: ${chunk.length} ta`);
     return `${rec.name}: ${chunk.length} ta rasm yuborildi`;
+  }
+  // /namuna (tur aytilmagan): mijoz chatida sizning nomingizdan tur tugmalari. Bosishni siz ham, mijoz ham qila oladi.
+  async function ownerAskInChat(c, n) {
+    const list = sampleTopics();
+    const rows = []; for (let k = 0; k < list.length; k += 2) rows.push(list.slice(k, k + 2).map((x) => ({ text: x.name.slice(0, 40), data: `bc:n:${x.tid}:${n}` })));
+    await say(c, L(c).samplesPick + (c.lang === "ru" ? SIGN_RU : SIGN), rows);
+  }
+  // Namuna tugmalari: bc:n / bc:no (/namuna dan keyin) — siz ham, mijoz ham, eski mijozda ham.
+  // bc:s / bc:so (bot o'zi chiqargan) — siz bossangiz ham ishlaydi. Mijozga kuniga chegara bor, sizga yo'q.
+  async function samplesButton(c, data, byOwner) {
+    const [, kind, a, b] = String(data).split(":");
+    if (!byOwner) c.lastAt = ms();
+    if (kind === "no" || kind === "so") { await ownerAskInChat(c, Number(a) || samplesPer()); save(); return ""; }
+    const tid = String(a), n = kind === "n" ? Number(b) || samplesPer() : samplesPer();
+    if (!byOwner) {
+      const d = tashDay(now());
+      if (c.sampleDay !== d) { c.sampleDay = d; c.sampleSends = 0; }
+      if (c.sampleSends >= SAMPLE_SENDS_DAILY) { await say(c, L(c).samplesLimit); save(); return ""; }
+      c.sampleSends++;
+    }
+    const r = await ownerSendSamples(c, tid, n);
+    save(); return byOwner ? r : "";
   }
 
 
@@ -1008,7 +1032,9 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       if (data.startsWith("bb:")) { if (String(cq.from?.id) === ownerId()) answer = await onOwnerButton(cq).catch((e) => { log("ownerBtn:", e.message); return ""; }); }
       else if (data.startsWith("bc:") && connOk() && cq.message?.business_connection_id === st.conn.id) {
         const chatId = cq.message?.chat?.id || cq.from?.id;
-        if (String(cq.from?.id) !== ownerId() && st.clients[`tg:${chatId}`]) await onClientButton(st.clients[`tg:${chatId}`], data).catch((e) => log("clientBtn:", e.message));
+        const byOwner = String(cq.from?.id) === ownerId(), c = st.clients[`tg:${chatId}`];
+        if (c && (/^bc:(n|no):/.test(data) || (byOwner && /^bc:(s|so)(:|$)/.test(data)))) answer = await samplesButton(c, data, byOwner).catch((e) => { log("samplesBtn:", e.message); return ""; });
+        else if (c && !byOwner) await onClientButton(c, data).catch((e) => log("clientBtn:", e.message));
       }
       await tg("answerCallbackQuery", { callback_query_id: cq.id, text: answer || undefined }).catch(() => {});
       return;
