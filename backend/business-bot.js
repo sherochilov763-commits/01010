@@ -359,6 +359,13 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const tid = m.message_thread_id && (m.is_topic_message || m.forum_topic_created) ? String(m.message_thread_id) : null;
     if (m.forum_topic_created) { topicRec(String(m.message_thread_id), m.forum_topic_created.name); log("namunalar: yangi mavzu"); return save(); }
     if (m.forum_topic_edited?.name && tid) { topicRec(tid).name = m.forum_topic_edited.name; return save(); }
+    if (/^\/soni(@\w+)?\b/.test(String(m.text || "")) && String(m.from?.id) === ownerId()) {
+      const n = Number(String(m.text).replace(/^\/soni(@\w+)?\s*/, ""));
+      const ok = Number.isInteger(n) && n >= 1 && n <= 10;
+      if (ok) saveCfg({ samples: { ...samplesGroup(), per: n } });
+      await tg("sendMessage", { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: ok ? `Endi mijozga bir martada ${n} ta namuna ketadi.` : "1 dan 10 gacha son yozing, masalan /soni 3" }).catch(() => {});
+      return;
+    }
     if (!tid) return;
     const rec = topicRec(tid, m.reply_to_message?.forum_topic_created?.name);
     const text = String(m.text || "");
@@ -383,6 +390,21 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const rows = []; for (let k = 0; k < list.length; k += 2) rows.push(list.slice(k, k + 2).map((x) => ({ text: x.name.slice(0, 40), data: `bc:s:${x.tid}:0` })));
     await auto(c, hi && c.lang !== "ru" ? `Va alaykum assalom! ${L(c).samplesAsk}` : L(c).samplesAsk, rows);
   }
+  // Bir martada nechta rasm: Namunalar guruhida /soni N (sukut bo'yicha 3)
+  const samplesPer = () => { const n = Number(samplesGroup()?.per); return n >= 1 && n <= 10 ? n : SAMPLES_PER_SEND; };
+  // Navbatdagi rasmlar: mijoz ko'rganlari qayta ketmaydi; hammasi ko'rilgan bo'lsa — boshidan
+  function nextSamples(c, rec, tid, n, q = "") {
+    const qw = norm(q).split(/[^\p{L}0-9'#]+/u).map((w) => w.replace(/^#/, "")).filter((w) => w.length >= 3);
+    const score = (it) => qw.filter((w) => it.cap && it.cap.includes(w)).length;
+    const items = rec.items.map((it, i) => ({ it, i })).sort((a, b) => score(b.it) - score(a.it) || b.i - a.i).map((x) => x.it);
+    c.seen = c.seen || {};
+    let seen = new Set(c.seen[tid] || []);
+    let fresh = items.filter((x) => !seen.has(x.fileId));
+    if (!fresh.length) { seen = new Set(); fresh = items; }
+    const chunk = fresh.slice(0, n);
+    c.seen[tid] = [...seen, ...chunk.map((x) => x.fileId)].slice(-MAX_SAMPLE_ITEMS);
+    return { chunk, more: fresh.length > chunk.length };
+  }
   async function samplesPage(c, tid, page, text) {
     const rec = st.samples.topics[tid];
     if (!rec || !(rec.items || []).length) return samplesMenu(c);
@@ -390,19 +412,40 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const d = tashDay(now());
     if (c.sampleDay !== d) { c.sampleDay = d; c.sampleSends = 0; }
     if (c.sampleSends >= SAMPLE_SENDS_DAILY) { await auto(c, L(c).samplesLimit); return; }
-    const q = c.sampleQuery || "";
-    const qw = q.split(/[^\p{L}0-9'#]+/u).map((w) => w.replace(/^#/, "")).filter((w) => w.length >= 3);
-    const score = (it) => qw.filter((w) => it.cap && it.cap.includes(w)).length;
-    const items = rec.items.map((it, i) => ({ it, i })).sort((a, b) => score(b.it) - score(a.it) || b.i - a.i).map((x) => x.it);
-    const chunk = items.slice(page * SAMPLES_PER_SEND, page * SAMPLES_PER_SEND + SAMPLES_PER_SEND);
-    if (!chunk.length) { await auto(c, L(c).worksEmpty, [[{ text: L(c).other, data: "bc:so" }]]); return; }
     if (!canAuto(c)) return;
+    const { chunk } = nextSamples(c, rec, tid, samplesPer(), c.sampleQuery || "");
     c.autoCount++; c.sampleSends++;
     await sayMedia(c, chunk.map((x) => ({ type: x.type, src: x.fileId })));
-    const more = items.length > (page + 1) * SAMPLES_PER_SEND;
-    await say(c, L(c).works(rec.name), [[...(more ? [{ text: L(c).more, data: `bc:s:${tid}:${page + 1}` }] : []), { text: L(c).other, data: "bc:so" }]]);
+    await say(c, L(c).works(rec.name), [[{ text: L(c).more, data: `bc:s:${tid}:1` }, { text: L(c).other, data: "bc:so" }]]);
     c.lastAuto = L(c).works(rec.name);
   }
+  // Siz mijoz chatida /namuna [tur] [son] yozsangiz (eski mijozga ham). Tur aniq bo'lmasa — mijozga hech narsa,
+  // sizga bot chatida tugmalar. Buyruq yozuvi mijoz chatidan o'chiriladi (ruxsat bo'lsa).
+  async function ownerSamplesCommand(bm) {
+    if (st.conn?.canDeleteAll) await tg("deleteBusinessMessages", { business_connection_id: st.conn.id, message_ids: [bm.message_id] }).catch((e) => log("buyruq o'chirilmadi:", e.message));
+    const c = client("tg", bm.chat.id, { name: nameOf(bm.chat), username: bm.chat?.username });
+    const args = String(bm.text || "").replace(/^\/namuna(@\w+)?\s*/i, "").trim();
+    const m = args.match(/(?:^|\s)(\d{1,2})$/);
+    const n = m ? Math.min(10, Math.max(1, Number(m[1]))) : samplesPer();
+    const what = (m ? args.slice(0, m.index) : args).trim();
+    const list = sampleTopics();
+    if (!list.length) { await toOwner("Namunalar guruhida hali rasm yo'q. Avval rasmlarni mavzularga tashlang."); return save(); }
+    const exact = what && list.find((x) => norm(x.name) === norm(what));
+    const t = exact || (what ? matchTopic(what) : null);
+    if (t) { await ownerSendSamples(c, t.tid, n); return save(); }
+    const rows = []; for (let k = 0; k < list.length; k += 2) rows.push(list.slice(k, k + 2).map((x) => ({ text: x.name.slice(0, 40), data: `bb:n:${x.tid}:${n}:${c.key}` })));
+    await toOwner(`${what ? `«${esc(what)}» degan namuna topilmadi. ` : ""}${esc(c.name)} uchun qaysi namunani yuboray? Mijozga hali hech narsa ketmadi.`, rows);
+    return save();
+  }
+  async function ownerSendSamples(c, tid, n) {
+    const rec = st.samples.topics[tid];
+    if (!rec || !(rec.items || []).length) return "Bu mavzuda rasm yo'q";
+    const { chunk } = nextSamples(c, rec, tid, n);
+    await sayMedia(c, chunk.map((x) => ({ type: x.type, src: x.fileId })));
+    log(`siz chaqirgan namuna yuborildi: ${chunk.length} ta`);
+    return `${rec.name}: ${chunk.length} ta rasm yuborildi`;
+  }
+
 
   async function notify(c, { text = "", media = null, tags = [], sentToClient = "" } = {}) {
     const tagLine = [c.ch === "ig" ? "Instagram" : null, ...tags].filter(Boolean).map((t) => `[${esc(t)}]`).join(" ");
@@ -811,6 +854,13 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       if (inGroup) await tg("sendMessage", { chat_id: cq.message.chat.id, message_thread_id: cq.message.message_thread_id, text: t, parse_mode: "HTML" }).catch(() => {}); else await toOwner(t);
       return "";
     }
+    if (kind === "n") { // bb:n:<tid>:<son>:<mijoz>
+      const key = String(cq.data).split(":").slice(4).join(":");
+      const c = st.clients[key]; if (!c) return "Mijoz topilmadi";
+      const r = await ownerSendSamples(c, String(a), Number(b) || samplesPer());
+      await tg("editMessageReplyMarkup", { chat_id: cq.message?.chat?.id || ownerChat(), message_id: cq.message?.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      save(); return r;
+    }
     if (kind === "l") { const c = st.clients[rest]; if (c) { c.later = ms(); save(); } return "Keyinroqqa qoldirildi. Ertalabki xulosada eslataman."; }
     if (kind === "u") {
       const key = String(cq.data).split(":").slice(3).join(":");
@@ -934,7 +984,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       const uid = String(bc.user?.id || "");
       if (!acceptOwner(uid)) { log(`begona Business ulanish rad etildi: user id ${uid}`); return; }
       log(`Business ulanish: ${bc.is_enabled !== false ? "yoqilgan" : "o'chirilgan"}, javob ruxsati: ${bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false}`);
-      st.conn = { id: bc.id, ownerId: String(bc.user?.id || ""), ownerChat: String(bc.user_chat_id || bc.user?.id || ""), canReply: bc.is_enabled !== false && (bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false), canDelete: !!bc.rights?.can_delete_sent_messages, enabled: bc.is_enabled !== false, at: ms() };
+      st.conn = { id: bc.id, ownerId: String(bc.user?.id || ""), ownerChat: String(bc.user_chat_id || bc.user?.id || ""), canReply: bc.is_enabled !== false && (bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false), canDelete: !!bc.rights?.can_delete_sent_messages, canDeleteAll: !!bc.rights?.can_delete_all_messages, enabled: bc.is_enabled !== false, at: ms() };
       save();
       if (u.quiet) return;
       await toOwner(st.conn.enabled ? (st.conn.canReply ? "Bot Telegram Business'ga ulandi. Endi yangi mijozlarga sizning nomingizdan javob beraman." : "Bot ulandi, lekin «xabarlarga javob berish» ruxsati yo'q. Telegram → Sozlamalar → Telegram Business → Chatbotlar'da ruxsatni yoqing.") : "Bot Telegram Business'dan uzildi.").catch(() => {});
@@ -945,6 +995,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       if (bm.chat?.type !== "private" || bm.sender_business_bot) return;
       if (!st.conn && bm.business_connection_id) { try { await handleUpdate({ business_connection: await tg("getBusinessConnection", { business_connection_id: bm.business_connection_id }), quiet: true }); } catch (e) { log("conn:", e.message); } st = load(); }
       if (!connOk() || bm.business_connection_id !== st.conn.id) return;
+      if (String(bm.from?.id) === ownerId() && /^\/namuna(@\w+)?(\s|$)/i.test(String(bm.text || ""))) { await ownerSamplesCommand(bm); return; }
       if (String(bm.from?.id) === ownerId()) { const c = st.clients[`tg:${bm.chat.id}`]; if (c) { c.human = true; c.waiting = false; c.price = false; c.lastOwnerAt = ms(); c.needsOwnerSince = 0; save(); } return; }
       const c = client("tg", bm.chat.id, { name: nameOf(bm.from), username: bm.from?.username });
       await onClientMessage(c, { text: bm.text || bm.caption || "", media: mediaOf(bm) });

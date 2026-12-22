@@ -809,3 +809,36 @@ test("namunalar: /namuna standart mavzularni o'zi ochadi, borini qayta ochmaydi,
   await s2.bot.handleUpdate({ message: { chat: { id: G, type: "supergroup", is_forum: true, title: "Namunalar" }, from: { id: OWNER }, text: "/namuna" } });
   assert.ok(!s2.calls.filter((c) => c.method === "createForumTopic").some((c) => c.body.name === "Kovrik"), "bor mavzu qayta ochilmaydi");
 });
+
+test("namunalar: qayta so'rasa keyingilari ketadi, tugasa boshidan; /soni bilan son o'zgaradi", async () => {
+  const s = await samplesSetup(); s.clear();
+  const press = (data) => s.bot.handleUpdate({ callback_query: { id: "q", from: { id: CLIENT }, data, message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
+  const sent = () => s.calls.filter((c) => /sendPhoto|sendMediaGroup/.test(c.method)).flatMap((c) => c.body.media ? c.body.media.map((m) => m.media) : [c.body.photo]);
+  await s.fromClient("Assalomu alaykum"); s.clear();
+  await press("bc:s:14:0"); const a = sent(); s.clear();
+  await press("bc:s:14:1"); const b = sent(); s.clear();
+  assert.equal(a.length, 3); assert.equal(b.length, 1);
+  assert.equal(new Set([...a, ...b]).size, 4, "takrorlanmadi");
+  await s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true }, from: { id: OWNER }, message_thread_id: 14, is_topic_message: true, text: "/soni 2" } });
+  s.clear(); s.clock.t = new Date(T0.getTime() + 24 * 3600 * 1000);
+  await press("bc:s:14:0");
+  assert.equal(sent().length, 2, "hammasi ko'rilgan — boshidan, /soni 2 bo'yicha 2 ta");
+});
+
+test("namunalar: siz eski mijoz chatida /namuna yozasiz — buyruq o'chadi, rasmlar ketadi; xato yozsangiz mijozga hech narsa, sizga tugmalar", async () => {
+  const s = await samplesSetup();
+  const OLD = 5550;
+  const own = (text) => s.bot.handleUpdate({ business_message: { business_connection_id: CONN, message_id: 901, chat: { id: OLD, type: "private", first_name: "Bobur" }, from: { id: OWNER, first_name: "Sherzod" }, text } });
+  s.clear(); await own("/namuna kovrik");
+  assert.ok(s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(OLD)), "kovrik rasmi ketdi");
+  s.clear(); await own("/namuna Oyna kartinka 2");
+  assert.equal(s.calls.find((c) => c.method === "sendMediaGroup").body.media.length, 2);
+  s.clear(); await own("/namuna gilos");
+  assert.equal(s.calls.filter((c) => String(c.body?.chat_id) === String(OLD) && /^send/.test(c.method)).length, 0, "mijozga hech narsa");
+  const ask = s.toOwner().pop();
+  assert.match(ask.body.text, /«gilos» degan namuna topilmadi/);
+  const data = ask.body.reply_markup.inline_keyboard.flat().find((b) => b.text === "MDF").callback_data;
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "q2", from: { id: OWNER }, data, message: { chat: { id: OWNER }, message_id: 5 } } });
+  assert.ok(s.calls.find((c) => c.method === "sendPhoto" && String(c.body.chat_id) === String(OLD) && c.body.photo === "P13_9"), "tanlangan MDF ketdi");
+});
