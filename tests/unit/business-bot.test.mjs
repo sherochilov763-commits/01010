@@ -777,3 +777,18 @@ test("namunalar: tugma bosilsa yana 3 ta; kuniga 3 martadan ko'p emas; /soz bila
   await s2.fromClient("Palas namunalari bormi", {}, 9201, "Ra'no");
   assert.equal(s2.calls.find((c) => /send(Photo|MediaGroup)/.test(c.method))?.body.photo, "P15_7");
 });
+
+test("namunalar: rasmi yo'q mavzu mijozga ko'rsatilmaydi va yuborilmaydi", async () => {
+  const s = setup(); await s.connect();
+  await s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true, title: "Namunalar" }, from: { id: OWNER }, text: "/namuna" } });
+  for (const [tid, name] of [[21, "Idish"], [22, "Kovrik"]]) await s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true }, from: { id: OWNER }, message_thread_id: tid, forum_topic_created: { name } } });
+  await s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true }, from: { id: OWNER }, message_thread_id: 21, is_topic_message: true, photo: [{ file_id: "I1" }] } });
+  s.clear();
+  await s.fromClient("Namunalaringiz bormi?");
+  const btns = s.toClient()[0].body.reply_markup.inline_keyboard.flat().map((b) => b.text);
+  assert.deepEqual(btns, ["Idish"], "bo'sh Kovrik yo'q");
+  s.clear();
+  await s.bot.handleUpdate({ callback_query: { id: "q", from: { id: CLIENT }, data: "bc:s:22:0", message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
+  assert.doesNotMatch(allText(s.toClient()), /Kovrik/, "bo'sh mavzu tugmasi bosilsa ham yuborilmaydi");
+  assert.ok(!s.calls.find((c) => /sendPhoto|sendMediaGroup/.test(c.method)));
+});
