@@ -41,6 +41,15 @@ const STYLES = [
   { label: "Bolalar uchun", q: "kids cartoon wall art" },
 ];
 // Bot «Ha, qilib beramiz» deyishi mumkin bo'lgan ishlar (so'z boshlari). Qolganiga — «aniqlab aytaman».
+// «Namunalar» guruhi: mavzu nomiga qarab tayyor so'zlar (siz /soz bilan qo'shib borasiz)
+const SAMPLE_WORDS = {
+  "idish": ["idish", "krujka", "kruzhka", "chashka", "piyola", "likopcha", "tarelka", "kosa", "кружк", "посуд", "тарелк", "чашк"],
+  "kartinka": ["kartinka", "kartina", "xolst", "holst", "холст", "картин"],
+  "mdf": ["mdf", "мдф", "yog'och", "дерев"],
+  "oyna kartinka": ["oyna", "shisha", "kartina", "ойна", "стекл", "зеркал"],
+  "kovrik": ["kovrik", "gilamcha", "gilam", "коврик", "ковер", "ковёр"],
+};
+const SAMPLES_PER_SEND = 3, SAMPLE_SENDS_DAILY = 3, MAX_SAMPLE_ITEMS = 300;
 const DEFAULT_PRODUCTS = ["akril", "harf", "yozuv", "peshtoq", "vivyeska", "viveska", "lazer", "shisha", "uv", "pechat", "stiker", "nakleyka", "tablichka", "laytboks", "lightbox", "orgsteklo", "pvx", "forex", "logotip", "oyna", "вывеск", "букв", "акрил", "стекл", "лазер", "наклейк", "табличк"];
 
 // Mijozga botning birinchi xabari shu bilan boshlanadi (bot ekanini bilsin). Siz yozgan xabarlarga hech narsa qo'shilmaydi.
@@ -80,6 +89,7 @@ const T = {
   picked: (n) => `Zo'r, ${n}-variantni tanladingiz. O'lchamini kelishib, hozir aniqlab aytamiz.`,
   addr: (v) => `Manzil: ${v}`, hours: (v) => `Ish vaqti: ${v}`, map: "Joylashuvimiz xaritada:",
   works: (name) => `${name} ishlaridan namunalar.`, more: "Yana ko'rsatish", other: "Boshqa tur",
+  samplesAsk: "Albatta! Qaysi ish turidan ko'rsatay?", samplesLimit: "Bugun namunalarni ko'p ko'rdingiz. Qolganini ertaga yoki ustamizdan so'rasangiz bo'ladi.",
   menu: ["Narx bilish", "Qilgan ishlarimiz", "Dizayn g'oyalari", "Manzil", "Ish vaqti"],
   styles: ["Abstrakt", "Tabiat", "Shahar", "Minimalizm", "Bolalar uchun"],
 };
@@ -122,6 +132,7 @@ const T_RU = {
   picked: (n) => `Отлично, вы выбрали вариант ${n}. Уточним размер и сейчас ответим.`,
   addr: (v) => `Адрес: ${v}`, hours: (v) => `Время работы: ${v}`, map: "Мы на карте:",
   works: (name) => `Примеры работ: ${name}.`, more: "Ещё", other: "Другой вид",
+  samplesAsk: "Конечно! Какой вид работ показать?", samplesLimit: "Сегодня вы уже посмотрели много примеров. Остальные можно завтра или спросить у мастера.",
   menu: ["Узнать цену", "Наши работы", "Идеи дизайна", "Адрес", "Время работы"],
   styles: ["Абстракция", "Природа", "Город", "Минимализм", "Для детей"],
 };
@@ -176,8 +187,8 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   const workFrom = () => (read(KEY_CFG, {}) || {}).workFrom || hours.from?.() || "";
   // 2026-12-20: siz aytgan ish vaqti — 10:00 dan 19:00 gacha (bir marta yoziladi; /ishvaqti bilan o'zgaradi)
   { const c0 = read(KEY_CFG, {}) || {}; if (!c0.workFrom && !c0.hoursSetAt) write(KEY_CFG, { ...c0, workFrom: "10:00", workTo: "19:00", hours: c0.hours || "10:00 dan 19:00 gacha", hoursSetAt: new Date().toISOString() }); }
-  const blank = () => ({ conn: null, clients: {}, notif: {}, topics: {}, pending: null, portfolio: { channelId: null, channelTitle: "", items: [], lastCat: null }, sent: {}, igThread: null, lastSummaryDay: "" });
-  const load = () => { const s = read(KEY, null); return s && typeof s === "object" ? { ...blank(), ...s, topics: s.topics || {}, portfolio: { ...blank().portfolio, ...(s.portfolio || {}) } } : blank(); };
+  const blank = () => ({ conn: null, clients: {}, notif: {}, topics: {}, pending: null, portfolio: { channelId: null, channelTitle: "", items: [], lastCat: null }, samples: { topics: {} }, sent: {}, igThread: null, lastSummaryDay: "" });
+  const load = () => { const s = read(KEY, null); return s && typeof s === "object" ? { ...blank(), ...s, topics: s.topics || {}, portfolio: { ...blank().portfolio, ...(s.portfolio || {}) }, samples: { topics: {}, ...(s.samples || {}) } } : blank(); };
   let st = load();
   const save = () => write(KEY, st);
   const cfg = () => { const c = read(KEY_CFG, {}) || {}; return { location: c.location && Number.isFinite(c.location.lat) && Number.isFinite(c.location.lng) ? c.location : null, returnDays: Number.isFinite(Number(c.returnDays)) && Number(c.returnDays) > 0 ? Number(c.returnDays) : 14, address: c.address || "", hours: c.hours || "", cats: Array.isArray(c.cats) && c.cats.length ? c.cats : DEFAULT_CATS, products: Array.isArray(c.products) && c.products.length ? c.products : DEFAULT_PRODUCTS }; };
@@ -293,6 +304,90 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     log(`mijozlar guruhi ulandi: chat id ${chat.id}`);
     await reply("Guruh ulandi. Endi har mijoz o'z mavzusida bo'ladi. 2 hafta yozmagan mijozning mavzusi yopiladi, qaytib yozsa qayta ochiladi. Mavzuda yozgan javobingiz mijozga sizning nomingizdan ketadi.");
     await toOwner(`Mijozlar guruhi ulandi: <b>${esc(chat.title || "guruh")}</b>.`).catch(() => {});
+  }
+
+  // ---------- «Namunalar» guruhi: har mavzu bitta ish turi, rasmlar shu mavzuga tashlanadi ----------
+  const samplesGroup = () => { const g = (read(KEY_CFG, {}) || {}).samples; return g?.id ? g : null; };
+  const sampleTopics = () => Object.entries(st.samples.topics || {}).map(([tid, t]) => ({ tid, ...t })).filter((t) => (t.items || []).length);
+  const wordsOf = (t) => { const n = norm(t.name); return [...new Set([...(SAMPLE_WORDS[n] || []), ...n.split(/[^\p{L}0-9']+/u).filter((w) => w.length >= 3), ...(t.words || [])].map(norm).filter(Boolean))]; };
+  const hit = (t, w) => (w.length < 4 ? new RegExp(`(^|[^\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\p{L}]|$)`, "u").test(t) : t.includes(w));
+  // Mijoz matni qaysi mavzuga mos: eng ko'p so'z mos kelgani; teng bo'lsa yoki hech biri — null (tugmalar chiqadi)
+  function matchTopic(text) {
+    const t = norm(text); if (!t) return null;
+    // teng bo'lsa: nomidagi so'zlarning ko'prog'i mos kelgani («kartinka» → Kartinka, «oyna kartinka» emas)
+    const nameFit = (x) => { const ws = norm(x.name).split(/[^\p{L}0-9']+/u).filter((w) => w.length >= 3); return ws.length ? ws.filter((w) => hit(t, w)).length / ws.length : 0; };
+    const scored = sampleTopics().map((x) => ({ x, n: wordsOf(x).filter((w) => hit(t, w)).length, f: nameFit(x) })).filter((y) => y.n > 0).sort((a, b) => b.n - a.n || b.f - a.f);
+    if (!scored.length || (scored[1] && scored[1].n === scored[0].n && scored[1].f === scored[0].f)) return null;
+    return scored[0].x;
+  }
+  function topicRec(tid, name) {
+    const T = st.samples.topics;
+    if (!T[tid]) T[tid] = { name: name || "Mavzu", words: [], items: [] };
+    else if (name && (!T[tid].name || T[tid].name === "Mavzu")) T[tid].name = name;
+    return T[tid];
+  }
+  async function bindSamples(m) {
+    const chat = m.chat;
+    const reply = (t) => tg("sendMessage", { chat_id: chat.id, message_thread_id: m.message_thread_id, text: t }).catch(() => {});
+    if (group()?.id === String(chat.id)) { await reply("Bu guruh mijozlar guruhi sifatida ulangan. Namunalar uchun alohida guruh oching."); return; }
+    if (!chat.is_forum) { await reply("Guruhda «Mavzular» (Темы) yoqilmagan. Yoqib, /namuna ni qayta yuboring."); return; }
+    try {
+      const me = await tg("getMe", {});
+      const mb = await tg("getChatMember", { chat_id: chat.id, user_id: me.id });
+      if (mb?.status !== "administrator") { await reply("Botni guruhga admin qiling, keyin /namuna ni qayta yuboring."); return; }
+    } catch (e) { log("namunalar guruhi tekshirilmadi:", e.message); await reply("Guruhni tekshirib bo'lmadi. Bot admin ekanini tekshirib, /namuna ni qayta yuboring."); return; }
+    saveCfg({ samples: { id: String(chat.id), title: chat.title || "" } });
+    log(`namunalar guruhi ulandi: chat id ${chat.id}`);
+    await reply("Namunalar guruhi ulandi. Har ish turiga alohida mavzu oching va rasmlarni o'sha mavzuga tashlang. Mavzuda /soz oyna, зеркало deb yozsangiz, bot shu so'zlarni ham taniydi.");
+  }
+  // Namunalar guruhidagi xabar: yangi mavzu, nom o'zgarishi, rasm/video, /soz
+  async function onSamplesMessage(m) {
+    const tid = m.message_thread_id && (m.is_topic_message || m.forum_topic_created) ? String(m.message_thread_id) : null;
+    if (m.forum_topic_created) { topicRec(String(m.message_thread_id), m.forum_topic_created.name); log("namunalar: yangi mavzu"); return save(); }
+    if (m.forum_topic_edited?.name && tid) { topicRec(tid).name = m.forum_topic_edited.name; return save(); }
+    if (!tid) return;
+    const rec = topicRec(tid, m.reply_to_message?.forum_topic_created?.name);
+    const text = String(m.text || "");
+    if (/^\/soz(@\w+)?\b/.test(text)) {
+      if (String(m.from?.id) !== ownerId()) return save();
+      const add = text.replace(/^\/soz(@\w+)?\s*/, "").split(/[,;\n]+/).map((w) => norm(w)).filter(Boolean);
+      rec.words = [...new Set([...(rec.words || []), ...add])].slice(0, 60);
+      await tg("sendMessage", { chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: `«${rec.name}» so'zlari: ${wordsOf(rec).join(", ")}` }).catch(() => {});
+      return save();
+    }
+    const media = m.photo?.length ? { type: "photo", fileId: m.photo[m.photo.length - 1].file_id } : m.video ? { type: "video", fileId: m.video.file_id } : null;
+    if (!media) return save();
+    rec.items = [...(rec.items || []), { ...media, cap: norm(m.caption || "").slice(0, 200), at: ms() }].slice(-MAX_SAMPLE_ITEMS);
+    log(`namunalar: rasm qo'shildi (${rec.items.length} ta)`);
+    return save();
+  }
+  // Mijozga namuna: mos mavzudan 3 tadan; izoh so'zlari mijoz so'ziga mos rasmlar oldinga
+  async function samplesMenu(c, hi, text = "") {
+    const list = sampleTopics();
+    const t = text ? matchTopic(text) : null;
+    if (t) return samplesPage(c, t.tid, 0, text);
+    const rows = []; for (let k = 0; k < list.length; k += 2) rows.push(list.slice(k, k + 2).map((x) => ({ text: x.name.slice(0, 40), data: `bc:s:${x.tid}:0` })));
+    await auto(c, hi && c.lang !== "ru" ? `Va alaykum assalom! ${L(c).samplesAsk}` : L(c).samplesAsk, rows);
+  }
+  async function samplesPage(c, tid, page, text) {
+    const rec = st.samples.topics[tid];
+    if (!rec || !(rec.items || []).length) return samplesMenu(c);
+    if (text !== undefined) c.sampleQuery = norm(text).slice(0, 200);
+    const d = tashDay(now());
+    if (c.sampleDay !== d) { c.sampleDay = d; c.sampleSends = 0; }
+    if (c.sampleSends >= SAMPLE_SENDS_DAILY) { await auto(c, L(c).samplesLimit); return; }
+    const q = c.sampleQuery || "";
+    const qw = q.split(/[^\p{L}0-9'#]+/u).map((w) => w.replace(/^#/, "")).filter((w) => w.length >= 3);
+    const score = (it) => qw.filter((w) => it.cap && it.cap.includes(w)).length;
+    const items = rec.items.map((it, i) => ({ it, i })).sort((a, b) => score(b.it) - score(a.it) || b.i - a.i).map((x) => x.it);
+    const chunk = items.slice(page * SAMPLES_PER_SEND, page * SAMPLES_PER_SEND + SAMPLES_PER_SEND);
+    if (!chunk.length) { await auto(c, L(c).worksEmpty, [[{ text: L(c).other, data: "bc:so" }]]); return; }
+    if (!canAuto(c)) return;
+    c.autoCount++; c.sampleSends++;
+    await sayMedia(c, chunk.map((x) => ({ type: x.type, src: x.fileId })));
+    const more = items.length > (page + 1) * SAMPLES_PER_SEND;
+    await say(c, L(c).works(rec.name), [[...(more ? [{ text: L(c).more, data: `bc:s:${tid}:${page + 1}` }] : []), { text: L(c).other, data: "bc:so" }]]);
+    c.lastAuto = L(c).works(rec.name);
   }
 
   async function notify(c, { text = "", media = null, tags = [], sentToClient = "" } = {}) {
@@ -500,11 +595,12 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (RX.price.test(t)) { c.price = true; const s = pre(L(c).price); await auto(c, s); await notify(c, { text, media, tags: ["Narx so'radi"], sentToClient: c.lastAuto || s }); return save(); }
     // 5) manzil / ish vaqti
     if (!media && (RX.addr.test(t) || RX.hours.test(t))) { await infoAnswer(c, RX.addr.test(t) ? "addr" : "hours", text, pre); return save(); }
+    // 6a) namuna / qilgan ishlar («namunalaringiz bormi?» ham shu yerga, «qila olasizmi» emas)
+    if (!media && RX.works.test(t)) { if (c.ch === "tg" && sampleTopics().length) await samplesMenu(c, hi, text); else await worksMenu(c, hi); return save(); }
     // 6) «qila olasizmi?» — ha (ma'lum ish) yoki «aniqlab aytaman»; «qila olmaymiz» yo'q
     if (RX.can.test(t)) { const s = pre(knownProduct(t) ? L(c).can : L(c).unknown); await auto(c, s); await notify(c, { text, media, tags: knownProduct(t) ? [] : ["Aniqlash kerak"], sentToClient: c.lastAuto || s }); return save(); }
     // 7) dizayn / qilgan ishlar so'zlari
     if (!media && RX.design.test(t)) { await designStart(c, hi); return save(); }
-    if (!media && RX.works.test(t)) { await worksMenu(c, hi); return save(); }
     // 8) boshqa hammasi: qisqa javob + sizga
     const s = pre(media && media.kind === "photo" ? L(c).gotPhoto : L(c).got);
     await initiate(c, s, first ? menuRows(c) : undefined);
@@ -609,11 +705,13 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const [, kind, a, b] = String(data).split(":");
     if (kind === "m") {
       if (a === "price") { c.price = true; await auto(c, L(c).priceAsk); }
-      else if (a === "works") await worksMenu(c);
+      else if (a === "works") { if (c.ch === "tg" && sampleTopics().length) await samplesMenu(c); else await worksMenu(c); }
       else if (a === "design") await designStart(c);
       else if (a === "addr" || a === "hours") await infoAnswer(c, a);
     } else if (kind === "w") await worksPage(c, Number(a) || 0, Number(b) || 0);
     else if (kind === "wo") await worksMenu(c);
+    else if (kind === "s") await samplesPage(c, String(a), Number(b) || 0);
+    else if (kind === "so") await samplesMenu(c);
     else if (kind === "d" && STYLES[Number(a)]) await designSearch(c, STYLES[Number(a)].q, `Uslub tanladi: ${STYLES[Number(a)].label}`);
     return save();
   }
@@ -854,6 +952,9 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const m = u.message;
     if (m && (m.chat?.type === "supergroup" || m.chat?.type === "group")) {
       const fromOwner = !!ownerId() && String(m.from?.id) === ownerId();
+      const sg = samplesGroup();
+      if (fromOwner && /^\/namuna(@\w+)?\b/.test(String(m.text || ""))) { await bindSamples(m); return; }
+      if (sg && String(m.chat.id) === sg.id) { await onSamplesMessage(m); return; } // guruh a'zolari namuna tashlashi mumkin
       if (!fromOwner) return; // guruhda begonalar — e'tiborsiz
       if (/^\/guruh(@\w+)?\b/.test(String(m.text || ""))) { await bindGroup(m); return; }
       const g = group();
@@ -917,6 +1018,7 @@ const HELP = [
   "• /qaytish 14 — necha kun yozmagan eski mijozga iliq salom berish",
   "• Mijozlar guruhi: guruhda Mavzular yoqilgan, bot admin bo'lsin; guruhga /guruh yuboring — har mijoz o'z mavzusida",
   "• Ish rasmlari kanalidan bitta postni shu yerga forward qiling: kanal ulanadi.",
+  "• Namunalar guruhi: Mavzular yoqilgan guruhda botni admin qilib /namuna yuboring. Har ish turiga mavzu oching, rasmlarni o'sha mavzuga tashlang; mavzuda /soz oyna, зеркало — qo'shimcha so'zlar",
 ].join("\n");
 
 // ---------- Dizayn variantlarini qidirish (kalit bo'lsa) ----------

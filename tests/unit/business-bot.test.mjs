@@ -717,3 +717,63 @@ test("yopiq vaqtda yozgan mijozga soat 10:00 da uzr ketmaydi; kutish 10:00 dan s
   assert.equal(s.toClient().length, 0, "uzr yo'q");
   assert.equal(s.toOwner().filter((m) => /Eslatma/.test(m.body.text || "")).length, 1, "sizga eslatma bor");
 });
+
+const SGROUP = -1005555;
+async function samplesSetup() {
+  const s = setup(); await s.connect();
+  await s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true, title: "Namunalar" }, from: { id: OWNER }, text: "/namuna" } });
+  const names = { 11: "Idish", 12: "Kartinka", 13: "MDF", 14: "Oyna kartinka", 15: "Kovrik" };
+  for (const [tid, name] of Object.entries(names)) await s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true }, from: { id: 777 }, message_thread_id: Number(tid), forum_topic_created: { name } } });
+  let n = 0;
+  const post = (tid, caption) => s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true }, from: { id: 888 }, message_thread_id: tid, is_topic_message: true, photo: [{ file_id: "small" }, { file_id: `P${tid}_${++n}` }], caption } });
+  for (let i = 0; i < 4; i++) await post(14, i === 0 ? "#manzara" : "");
+  for (let i = 0; i < 2; i++) await post(12);
+  await post(15); await post(11); await post(13);
+  return s;
+}
+
+test("namunalar guruhi: /namuna bilan ulanadi, mavzular va rasmlar yig'iladi", async () => {
+  const s = await samplesSetup();
+  assert.equal(s.db["uvix:bizBotCfg"].samples.id, String(SGROUP));
+  const topics = s.db["uvix:bizBot"].samples.topics;
+  assert.equal(topics["14"].name, "Oyna kartinka");
+  assert.equal(topics["14"].items.length, 4);
+  assert.equal(topics["12"].items[0].fileId, "P12_5", "eng katta o'lchamdagi rasm saqlanadi");
+});
+
+test("namunalar: mijoz aniq yozsa — mos mavzudan 3 ta rasm, izohi mosi birinchi; umumiy yozsa — tugmalar", async () => {
+  const s = await samplesSetup(); s.clear();
+  await s.fromClient("Oyna kartina namunalaringiz bormi? manzara bo'lsa");
+  const grp = s.calls.find((c) => c.method === "sendMediaGroup");
+  assert.ok(grp);
+  assert.equal(grp.body.media.length, 3);
+  assert.equal(grp.body.media[0].media, "P14_1", "#manzara izohli rasm birinchi");
+  const btn = s.toClient().filter((c) => c.method === "sendMessage").pop();
+  assert.match(btn.body.text, /Oyna kartinka ishlaridan namunalar/);
+  assert.deepEqual(btn.body.reply_markup.inline_keyboard.flat().map((b) => b.callback_data), ["bc:s:14:1", "bc:so"]);
+  const s2 = await samplesSetup(); s2.clear();
+  await s2.fromClient("Namunalaringizni ko'rsam bo'ladimi?", {}, 9101, "Nodira");
+  const ask = s2.toClient()[0];
+  assert.match(ask.body.text, /Qaysi ish turidan ko'rsatay/);
+  assert.deepEqual(ask.body.reply_markup.inline_keyboard.flat().map((b) => b.text), ["Idish", "Kartinka", "MDF", "Oyna kartinka", "Kovrik"]);
+  const s3 = await samplesSetup(); s3.clear();
+  await s3.fromClient("kartinka namunasi bormi", {}, 9102, "Olim");
+  assert.equal(s3.calls.find((c) => c.method === "sendMediaGroup").body.media[0].media, "P12_6", "Kartinka, Oyna kartinka emas");
+});
+
+test("namunalar: tugma bosilsa yana 3 ta; kuniga 3 martadan ko'p emas; /soz bilan yangi so'z", async () => {
+  const s = await samplesSetup(); s.clear();
+  const press = (data) => s.bot.handleUpdate({ callback_query: { id: "q", from: { id: CLIENT }, data, message: { business_connection_id: CONN, chat: { id: CLIENT } } } });
+  await s.fromClient("Namuna ko'rsating");
+  await press("bc:s:14:0");
+  await press("bc:s:14:1");
+  assert.equal(s.calls.filter((c) => c.method === "sendMediaGroup").length, 1);
+  assert.equal(s.calls.filter((c) => c.method === "sendPhoto").length, 1, "ikkinchi sahifada 1 ta rasm qoldi");
+  await press("bc:s:12:0");
+  s.clear(); await press("bc:s:15:0");
+  assert.match(allText(s.toClient()), /namunalarni ko'p ko'rdingiz/);
+  await s.bot.handleUpdate({ message: { chat: { id: SGROUP, type: "supergroup", is_forum: true }, from: { id: OWNER }, message_thread_id: 15, is_topic_message: true, text: "/soz palas, poyandoz" } });
+  const s2 = s; s2.clock.t = new Date(T0.getTime() + 24 * 3600 * 1000); s2.clear();
+  await s2.fromClient("Palas namunalari bormi", {}, 9201, "Ra'no");
+  assert.equal(s2.calls.find((c) => /send(Photo|MediaGroup)/.test(c.method))?.body.photo, "P15_7");
+});
