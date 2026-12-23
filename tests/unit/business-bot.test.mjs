@@ -928,3 +928,21 @@ test("ish vaqtidan tashqari: daqiqalik tekshiruv bir vaqtda ishlasa ham bitta mi
   await Promise.all([s.fromClient("Salom"), s.bot.tick(), s.fromClient("Savol bor"), s.bot.tick(), s.fromClient("Javob kutaman")]);
   assert.equal(s.toClient().filter((c) => /yakunlandi/.test(c.body.text || "")).length, 1);
 });
+
+test("yopiq vaqtda yangi mijoz: salomdan keyin ham «ish kunimiz boshlanadi» xabari ketadi (kunlik chegaraga kirmaydi), bir davrda bir marta", async () => {
+  const s = setup(); s.clock.t = new Date(T0.getTime() - 15 * 60 * 1000); // dushanba 09:45
+  await s.connect(); s.clear();
+  await s.fromClient("Assalomu alaykum");
+  s.clear(); // faqat salom — menyu bilan salom, sizga hali yuborilmaydi
+  await s.fromClient("Menga stol uchun oyna kartina kerak edi, 60 ga 40");
+  assert.match(allText(s.toClient()), /xayrli tong/, "kunlik chegara (salom) uni to'smaydi");
+  s.clear();
+  await s.fromClient("Banner kerak edi");
+  assert.doesNotMatch(allText(s.toClient()), /xayrli tong/, "bir davrda bir marta");
+  const o = setup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 20 * 24 * 3600 * 1000 } });
+  o.clock.t = new Date(T0.getTime() + 4 * 3600 * 1000); await o.connect(); // 14:00: eski mijoz 20 kundan keyin — iliq salom (kunlik chegara)
+  await o.fromClient("Salom");
+  o.clock.t = new Date(T0.getTime() + 10 * 3600 * 1000); o.clear(); // 20:00 o'sha kuni
+  await o.fromClient("Ertaga kelsam bo'ladimi?");
+  assert.match(allText(o.toClient()), /Bugungi ish kunimiz yakunlandi/, "kunduzgi iliq salom kechki xabarni to'smaydi");
+});
