@@ -234,7 +234,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     const id = messageId || c.kbMsg?.id;
     if (!id || !st.conn?.id) return;
     if (c.kbMsg?.id === id) delete c.kbMsg;
-    await tg("editMessageReplyMarkup", { business_connection_id: st.conn.id, chat_id: c.id, message_id: id, reply_markup: { inline_keyboard: [] } }).catch((e) => log("tugma olinmadi:", e.message));
+    await tg("editMessageReplyMarkup", { business_connection_id: st.conn.id, chat_id: c.id, message_id: id, reply_markup: { inline_keyboard: [] } }).catch((e) => { if (!/MESSAGE_ID_INVALID|message is not modified|message to edit not found/i.test(e.message)) log("tugma olinmadi:", e.message); }); // xabar o'chgan yoki tugmasi yo'q — muammo emas
   }
   async function sayMedia(c, media) { // media: [{type:'photo'|'video', src, caption}]
     if (!media.length) return;
@@ -629,7 +629,9 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     // Siz shu chatda oxirgi 3 soatda yozgan bo'lsangiz — yubormaydi (suhbat davom etyapti).
     const isNew = c.mode === "bot" || c._welcomed;
     if ((isNew ? c._n : true) && canTalk && !isWork() && !hours.externalAway?.() && ms() - (c.lastOwnerAt || 0) > OWNER_ACTIVE_MS && c.awayPeriod !== awayPeriod()) {
-      if (await initiate(c, L(c).away(workFrom() || "10:00", ...awayWhen()))) { c.awaySentAt = ms(); c.awayPeriod = awayPeriod(); log(`ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi (mijoz belgisi ${mark(c)})`); }
+      // Kunlik «bitta xabar» chegarasiga kirmaydi: o'zining chegarasi bor (bitta yopiq davrga bitta). Aks holda yangi
+      // mijozga salom ketgach, kechki/ertalabki xabar hech qachon yetib bormasdi.
+      if (await auto(c, L(c).away(workFrom() || "10:00", ...awayWhen()))) { c.awaySentAt = ms(); c.awayPeriod = awayPeriod(); log(`ish vaqtidan tashqari — «ertalab javob beramiz» yuborildi (mijoz belgisi ${mark(c)})`); }
     }
     // Guruh ulangan bo'lsa: mijozning har xabari (bot o'zi javob bergan bo'lsa ham) uning mavzusida ko'rinadi
     if (group() && !c._n && (msg?.text || msg?.media)) {
