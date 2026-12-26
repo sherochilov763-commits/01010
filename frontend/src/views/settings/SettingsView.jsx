@@ -18,6 +18,7 @@ import { FeedbackSection } from "./FeedbackSection.jsx";
 import { AppearancePreviewCard, AppearanceSection, CompanyAppearanceCard } from "./AppearanceSection.jsx";
 import { VoiceSettingsCard } from "../../components/VoiceAssistant.jsx";
 import { OrdersViewCard } from "./OrdersViewCard.jsx";
+import { OrderRemindCard } from "./OrderRemindCard.jsx";
 import { TrashSection } from "./TrashSection.jsx";
 import { TgGroupCard } from "./TgGroupCard.jsx";
 import { CashTemplatesCard } from "./CashTemplatesCard.jsx";
@@ -359,6 +360,7 @@ function useSettingsBody({ onOpenView, categories, notif, bgState, currentUser, 
     bildirish: <>
       {notif?.prefs ? <NotificationsSection n={notif} /> : <Card><div style={{ fontSize: 13, color: THEME.muted }}>Bildirishnomalar yuklanmoqda…</div></Card>}
       <TgPrefsCard Card={Card} />
+      {isAdmin && <OrderRemindCard settings={settings} onPatch={patchSettings} />}
     </>,
     savdo: canSales && <>
       <LineProfilesSection settings={settings} onSaveSettings={onSaveSettings} />

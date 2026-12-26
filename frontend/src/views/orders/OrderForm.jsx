@@ -76,6 +76,7 @@ export function OrderForm({ initial, currentUser, categories, employees, setting
   const curLine = useLine();
   const [bizLine, setBizLine] = useState(initial?.subcategory || (curLine.line !== "all" ? curLine.line : BIZ_LINES[0]));
   const [manager, setManager] = useState(initial?.manager || managerNames[0] || "");
+  const [dueDate, setDueDate] = useState(initial?.dueDate || ""); // qo'lda topshirish muddati (bo'sh bo'lsa — to'lovdan N kun)
 
   const [materialLines, setMaterialLines] = useState(
     initial?.materialLines?.length
@@ -205,6 +206,7 @@ export function OrderForm({ initial, currentUser, categories, employees, setting
       materialType: initial?.materialType || "",
       materialLines: initial?.materialLines || [],
       manager,
+      dueDate: dueDate || "",
       area: initial?.area || 0,
       exchangeRate: initial?.exchangeRate || 0,
       agreementUsd: initial?.agreementUsd || 0,
@@ -326,6 +328,13 @@ export function OrderForm({ initial, currentUser, categories, employees, setting
           )}
           <div style={{ fontSize: 11, color: THEME.muted, marginTop: 4 }}>
             Ushbu buyurtma uchun mas'ul bo'lgan menedjer — "Xodimlar" bo'limida qo'shilgan xodimlar ro'yxatidan tanlanadi.
+          </div>
+        </Field>
+
+        <Field label="Topshirish muddati (ixtiyoriy)">
+          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} style={getInputStyle()} data-testid="order-due" />
+          <div style={{ fontSize: 11, color: THEME.muted, marginTop: 4 }}>
+            Bo'sh qolsa — birinchi to'lovdan keyin standart kun (Sozlamalarda, odatda 4 kun). Muddatdan bir kun oldin va kechiksa menejerga va rahbarga Telegram xabari boradi.
           </div>
         </Field>
 

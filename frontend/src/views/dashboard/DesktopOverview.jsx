@@ -16,9 +16,13 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const prevDay = (s) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() - 1); return localDateStr(d); };
 const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return localDateStr(d); };
 export const DEFAULT_DUE_DAYS = 4;
-// Buyurtma muddati: qo'lda belgilangan (o.dueDate) yoki birinchi fakt to'lovdan (bo'lmasa buyurtma sanasidan) N kun
+// Buyurtma muddati: qo'lda belgilangan (buyurtma, pechat yoki dizayn vazifasidagi muddat),
+// bo'lmasa birinchi fakt to'lovdan (to'lov bo'lmasa buyurtma sanasidan) N kun (standart 4)
+const isDay = (v) => /^\d{4}-\d{2}-\d{2}/.test(String(v || ""));
 export function orderDue(o, days = DEFAULT_DUE_DAYS) {
-  if (o?.dueDate) return String(o.dueDate).slice(0, 10);
+  days = Number(days) > 0 ? Number(days) : DEFAULT_DUE_DAYS;
+  const set = [o?.dueDate, o?.print?.deadline, o?.design?.deadline].find(isDay);
+  if (set) return String(set).slice(0, 10);
   const pays = activePayments(o).filter((p) => p.fact).map((p) => String(p.date || "")).filter(Boolean).sort();
   const start = pays[0] || String(o?.date || "").slice(0, 10);
   return start ? addDays(start, days) : "";
