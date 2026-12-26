@@ -654,7 +654,8 @@ require("./task-notify").createTaskNotifier({
 
 // «Buyurtma yo'li»: to'lovga bog'langan buyurtma — mas'ul menejer va rahbarga 3 xabar (boshlandi, ertaga muddat, kechikyapti)
 require("./order-remind").createOrderReminder({
-  getStmt, upsertStmt, readEmployees, nowTashkent: () => tashkentNow(),
+  app, requireAuth, getStmt, upsertStmt, readEmployees, nowTashkent: () => tashkentNow(),
+  isLinked: (id) => { try { return !!JSON.parse(getStmt.get("uvix:staffTg")?.value || "{}")[id]?.chatId && tgAllowed(id, "tasks"); } catch { return false; } },
   sendToEmployee: (id, text, extra) => (tgAllowed(id, "tasks") ? staffBot.sendToEmployee(id, text, extra) : Promise.resolve(false)),
   appUrl: () => { try { return JSON.parse(getStmt.get("uvix:attConfig")?.value || "{}").appUrl || ""; } catch { return ""; } },
   interval: process.env.UVIX_ORDER_REMIND_MS ? Number(process.env.UVIX_ORDER_REMIND_MS) : 60000,

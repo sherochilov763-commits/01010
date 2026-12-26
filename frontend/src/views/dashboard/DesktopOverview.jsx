@@ -23,9 +23,13 @@ export function orderDue(o, days = DEFAULT_DUE_DAYS) {
   days = Number(days) > 0 ? Number(days) : DEFAULT_DUE_DAYS;
   const set = [o?.dueDate, o?.print?.deadline, o?.design?.deadline].find(isDay);
   if (set) return String(set).slice(0, 10);
-  const pays = activePayments(o).filter((p) => p.fact).map((p) => String(p.date || "")).filter(Boolean).sort();
-  const start = pays[0] || String(o?.date || "").slice(0, 10);
-  return start ? addDays(start, days) : "";
+  const ps = activePayments(o).filter((p) => p.date);
+  const fact = ps.filter((p) => p.fact).map((p) => String(p.date).slice(0, 10)).sort();
+  const any = ps.map((p) => String(p.date).slice(0, 10)).sort();
+  const start = fact[0] || any[0] || String(o?.date || "").slice(0, 10);
+  if (!start) return "";
+  const d = addDays(start, days);
+  return new Date(`${d}T12:00:00`).getDay() === 0 ? addDays(d, 1) : d; // yakshanba — dushanba (server bilan bir xil)
 }
 
 export function DesktopOverview({ orders, today, cashNow, canCash, plans, debtNow, debtors, debtOld, expTotal, expParts, isAdmin, noMoney, attn, onAttn, stageOf, dueDays, onIncome, onDebt, onExpense, onCash, onOpenOrder, onBind }) {

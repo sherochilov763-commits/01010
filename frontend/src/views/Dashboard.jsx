@@ -660,8 +660,11 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
   }
 
   // 26.12 «Yangi» kompyuter ko'rinishi: tepada pul / qarz / chiqim va to'rtta raqam; kam ishlatiladigan guruhlar «Batafsil» ichida.
-  // «Dashboardni sozlash» (tahrirlash) rejimida hamma bloklar avvalgidek ko'rinadi, saqlangan tartib o'zgarmaydi.
-  const deskNew = !editMode && THEME.mode !== "glass";
+  // «Tahrirlash» (26.12, «Ha, shunday»): tepa qism (pul, qarz, chiqim, 4 raqam) qotib turadi va sozlanmaydi;
+  // «Dashboardni sozlash» faqat pastdagi bloklarni suradi. Saqlangan tartib o'zgarmaydi — tepani takrorlaydigan
+  // «Asosiy raqamlar» va «Diqqat» bloklari faqat ko'rsatilmaydi.
+  const deskTop = THEME.mode !== "glass";
+  const deskNew = deskTop && !editMode;
   const PERIOD_BTNS = (
         <div role="group" aria-label="Davr" style={{ display: "flex", gap: 2, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 9, padding: 3 }}>
             {[{ v: "today", l: "Bugun" }, { v: "week", l: "Hafta" }, { v: "mtd", l: "Oy boshidan" }, { v: "range", l: "Oraliq" }].map((opt) => (
@@ -718,13 +721,13 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
         </span>
         <div style={{ flex: 1 }} />
         {!editMode && (
-          <Button variant="ghost" onClick={() => setEditMode(true)}>
-            <Settings size={14} /> Dashboardni sozlash
+          <Button variant="ghost" onClick={() => setEditMode(true)} data-testid="dash-edit">
+            <Settings size={14} /> {deskTop ? "Pastki bloklarni sozlash" : "Dashboardni sozlash"}
           </Button>
         )}
       </div>
 
-      {deskNew && <DesktopOverview orders={orders} today={todayKey} cashNow={cashNow} canCash={canCash} plans={plans} debtNow={K.debtNow} debtors={K.debtors} debtOld={AG.buckets[2]}
+      {deskTop && <DesktopOverview orders={orders} today={todayKey} cashNow={cashNow} canCash={canCash} plans={plans} debtNow={K.debtNow} debtors={K.debtors} debtOld={AG.buckets[2]}
         expTotal={canCash || canProfit ? EXP.total : null} expParts={EXP.parts} isAdmin={isAdmin} noMoney={noMoneyList} attn={attn} onAttn={onAttn} stageOf={stageOf} dueDays={settings?.orderDueDays}
         onIncome={() => go("operations", { typeFilter: "kirim" })} onDebt={() => go("orders", { onlyDebt: true })} onExpense={() => go("operations", { typeFilter: "chiqim" })} onCash={() => go("kassa", {})}
         onOpenOrder={onOpenOrder} onBind={() => { try { localStorage.setItem("uvix:pulTab", "in"); localStorage.setItem("uvix:pulInSub", "sv"); } catch { /* */ } go("kassa", {}); }} />}
@@ -734,7 +737,7 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
       {editMode && (
         <EditToolbar isAdmin={isAdmin} cfg={cfg} onDone={() => setEditMode(false)} onAdd={() => setGalleryOpen(true)} hiddenCount={cfg.editing.layout.filter((w) => !w.visible).length} />
       )}
-      {galleryOpen && <AddWidgetGallery cfg={cfg} onClose={() => setGalleryOpen(false)} />}
+      {galleryOpen && <AddWidgetGallery cfg={cfg} skip={deskTop ? ["kpis", "attention"] : null} onClose={() => setGalleryOpen(false)} />}
 
       {deskNew && (() => {
         const hidden = DASHBOARD_GROUPS.filter((g) => g.id !== "main" && layout.some((w) => w.visible && DASHBOARD_WIDGET_CATALOG.some((c) => c.id === w.id && c.group === g.id)));
@@ -753,7 +756,7 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
         const groupIds = new Set(DASHBOARD_WIDGET_CATALOG.filter((c) => c.group === g.id).map((c) => c.id));
         // «Yangi» ko'rinishda: tepa qism takrorlaydigan bloklar (asosiy raqamlar, diqqat) chiqmaydi; boshqa guruhlar «Batafsil»dan ochiladi
         if (deskNew && g.id !== "main" && !moreGroups.has(g.id)) return null;
-        const items = layout.filter((w) => w.visible && groupIds.has(w.id) && !(deskNew && (w.id === "kpis" || w.id === "attention")));
+        const items = layout.filter((w) => w.visible && groupIds.has(w.id) && !(deskTop && (w.id === "kpis" || w.id === "attention")));
         if (items.length === 0) return null;
         const groupIcons = { hero: null, main: null, money: Wallet, ops: Users, extra: FileBarChart2, today: TrendingUp, kpis: Package, customers: Users, charts: FileBarChart2 };
         const Icon = groupIcons[g.id];

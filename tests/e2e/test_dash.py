@@ -53,6 +53,11 @@ async def main():
         ok("yangi tepa: tushum, qarz, chiqim, kassa", all([await d.locator(f"[data-testid={x}]").count() == 1 for x in ("desk-today", "desk-month", "desk-debt", "desk-exp", "desk-cash")]))
         ok("4 ta raqam (bog'lanmagan, to'lovsiz, kechikayotgan, kutayotgan)", await d.locator("[data-desk-tile]").count() == 4)
         ok("eski asosiy raqamlar va «Diqqat» kartasi ko'rinmaydi", await d.locator("[data-testid=dash-kpis], [data-testid=dash-attention]").count() == 0)
+        # «Tahrirlash»: tepa qism qotib turadi, faqat pastki bloklar sozlanadi
+        await d.locator("[data-testid=dash-edit]").click(); await d.wait_for_timeout(600)
+        ok("sozlash rejimida tepa qism joyida, eski «Asosiy raqamlar» chiqmaydi", await d.locator("[data-testid=desk-overview]").count() == 1 and await d.locator("[data-testid=dash-kpis], [data-testid=dash-attention]").count() == 0)
+        ok("sozlash rejimida pastki bloklar ko'rinadi", await d.locator("[data-testid=dash-expense]").count() == 1)
+        await d.locator("[data-testid=dash-edit-done]").click(); await d.wait_for_timeout(600)
         ok("«Batafsil» guruhlari yopiq", await d.locator("[data-testid=dash-more]").count() == 1 and await d.locator("[data-testid=dash-expense], [data-testid=dash-aging]").count() == 0)
         for g in ("money", "ops"):
             await d.locator(f"[data-more-group={g}]").click(); await d.wait_for_timeout(400)
