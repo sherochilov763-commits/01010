@@ -83,7 +83,10 @@ export function PaintView({ currentUser, isAdmin: isAdminProp, orders, categorie
 
 // ---------------- Qoldiq va prognoz ----------------
 function StockTab({ state, onCount, onReload }) {
-  const items = state.items.filter((i) => i.active);
+  const isMobile = useIsMobile();
+  const active = state.items.filter((i) => i.active);
+  // Telefon: Oq doim birinchi, keyin eng kam qolgani tepada
+  const items = isMobile ? [...active].sort((a, b) => (isWhite(b) - isWhite(a)) || ((Number(a.stock) || 0) - (Number(b.stock) || 0))) : active;
   const low = items.filter((i) => i.status === "low" || i.status === "empty");
   const lead = state.settings.leadDays;
   const noCount = !state.lastCount;
@@ -264,6 +267,9 @@ function CountsTab({ isAdmin, onChanged }) {
   );
 }
 
+// Oq bo'yoq (standart id «w» yoki nomi «Oq…») — telefon ro'yxatlarida doim birinchi
+const isWhite = (it) => (it?.id === "w" || /^oq\b/i.test(String(it?.name || "").trim()) ? 1 : 0);
+
 // ---------------- Oylik hisobot ----------------
 function MonthTab({ state }) {
   const isMobile = useIsMobile();
@@ -303,7 +309,33 @@ function MonthTab({ state }) {
       {!data ? <Card><div style={{ color: THEME.muted, fontSize: 13 }}>Yuklanmoqda…</div></Card> : !data.days.length ? <Card><div style={{ color: THEME.muted, fontSize: 13 }}>Bu oy uchun ma'lumot yo'q.</div></Card> : (
         <>
           {/* Oy bo'yicha jamlanma */}
-          <Card style={{ padding: 0, overflow: "hidden" }}>
+          {isMobile ? (
+            // Telefon: har bo'yoq — bitta qator: «oy boshida → oy oxirida», ostida kirim / sarf / tuzatish. Oq doim birinchi, keyin eng kam qolgani.
+            <Card data-testid="paint-month-mlist" style={{ padding: 0, overflow: "hidden" }}>
+              {data.summary.filter((s) => items.some((i) => i.id === s.id)).map((s) => ({ s, it: items.find((i) => i.id === s.id) }))
+                .sort((a, b) => (isWhite(b.it) - isWhite(a.it)) || (Math.max(0, a.s.end) - Math.max(0, b.s.end)))
+                .map(({ s, it }, k) => {
+                  const corr = Math.abs(s.correction) >= 0.05;
+                  return (
+                    <div key={s.id} data-paint-row={s.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderTop: k ? `1px solid ${THEME.border}` : "none" }}>
+                      <Swatch color={it.color} size={12} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</div>
+                        <div style={{ fontSize: 12, color: THEME.muted, fontVariantNumeric: "tabular-nums" }}>
+                          <span style={{ color: s.intake ? THEME.green : THEME.muted }}>kirim {s.intake ? `+${L(s.intake, 2)}` : "—"}</span>
+                          {" · "}<span style={{ color: s.used >= 0.005 ? THEME.rose : THEME.muted }}>sarf {s.used >= 0.005 ? `−${L(s.used, 2)}` : "—"}</span>
+                          {corr ? <>{" · "}<span style={{ color: s.correction < 0 ? THEME.rose : THEME.green }}>tuzatish {s.correction > 0 ? "+" : ""}{L(s.correction, 2)}</span></> : null}
+                        </div>
+                      </div>
+                      <div style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+                        <div style={{ fontSize: 11.5, color: THEME.muted }}>{L(s.start, 2)} →</div>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>{L(Math.max(0, s.end), 2)}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </Card>
+          ) : <Card style={{ padding: 0, overflow: "hidden" }}>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 560 }}>
                 <thead><tr style={{ background: THEME.surface, color: THEME.muted, fontSize: 11.5, textTransform: "uppercase", letterSpacing: 0.3 }}>
@@ -326,7 +358,7 @@ function MonthTab({ state }) {
                 </tbody>
               </table>
             </div>
-          </Card>
+          </Card>}
 
           {/* Kunma-kun sarf grafigi */}
           <Card style={{ padding: 16 }}>
