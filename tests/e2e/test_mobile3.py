@@ -11,7 +11,17 @@ async def login(pg, name, pin, sel):
     await pg.locator(".ul-primary", has_text="Kirish").click()
     await pg.wait_for_selector(sel, timeout=15000); await pg.wait_for_timeout(1500)
 
+async def close_all(pg):
+    # ochiq oyna yoki pastki varaq qolsa — yopiladi (keyingi bo'limga o'tishga xalaqit bermasin)
+    for _ in range(4):
+        if not await pg.locator(".uvix-modal-backdrop, .uvix-sheet-backdrop").count(): return
+        btn = pg.locator(".uvix-modal-panel [aria-label=Yopish], .uvix-modal-panel button:has-text('Bekor qilish'), [aria-label=Yopish]").last
+        if await btn.count() and await btn.is_visible(): await btn.click()
+        else: await pg.keyboard.press("Escape")
+        await pg.wait_for_timeout(500)
+
 async def tile(pg, key):
+    await close_all(pg)
     await pg.locator(".uvix-bottomnav [data-tab=__more]").click(); await pg.wait_for_timeout(500)
     await pg.locator(f"[data-tile={key}]").click(); await pg.wait_for_timeout(1300)
 

@@ -79,7 +79,10 @@ async def main():
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(1200)
         ok("buyurtmalar ro'yxatida «Pulsiz» belgisi (Soxta Mijoz)", await d.locator("tr", has_text="Soxta Mijoz").locator("[data-no-money]").count() == 1 and await d.locator("tr", has_text="Mebel Pro").locator("[data-no-money]").count() == 0)
         await nav(d, "Dashboard"); await d.wait_for_timeout(1500)
-        ok("Dashboard: «fakt to'lovsiz qabul qilingan»", await d.locator("text=fakt to'lovsiz qabul qilingan").count() >= 1)
+        # yangi ko'rinish: «To'lovsiz ishlar» raqami, bosilsa ro'yxat
+        await d.locator("[data-desk-tile=nopay]").click(); await d.wait_for_timeout(500)
+        ok("Dashboard: «To'lovsiz ishlar» ro'yxatida Soxta Mijoz", await d.locator("[data-testid=desk-list-nopay]", has_text="Soxta Mijoz").count() == 1)
+        await close_modal(d)
         await b.close()
     # Operator API orqali «fakt» qo'ya olmaydi
     op = api("/api/auth/login", {"employeeId": "aziza", "pin": "1234"})["token"]

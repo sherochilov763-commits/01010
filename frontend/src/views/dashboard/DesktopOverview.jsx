@@ -59,6 +59,8 @@ export function DesktopOverview({ orders, today, cashNow, canCash, plans, debtNo
       {sub && <span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>{sub}</span>}
     </button>
   );
+  // Ro'yxat oynasi yopilgach (u «orqaga» yozuvini olib tashlaydi) keyingi oyna ochiladi — aks holda u ham darrov yopilib qoladi
+  const after = (fn) => { setList(null); setTimeout(fn, 300); };
   const row = (key, title, sub, act, onClick, attn) => (
     <button key={key} type="button" data-attn={attn} data-desk-row={key} onClick={onClick} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "11px 2px", border: 0, borderTop: `1px solid ${THEME.border}`, background: "none", color: THEME.text, fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
       <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13.5 }}>{title}</b><small style={{ fontSize: 12, color: THEME.muted }}>{sub}</small></span>
@@ -66,10 +68,10 @@ export function DesktopOverview({ orders, today, cashNow, canCash, plans, debtNo
     </button>
   );
   const lists = {
-    unlinked: ["Bog'lanmagan to'lovlar", (cardOpen || []).slice(0, 30).map((t) => row(t.id, `${t.card ? `Karta •• ${t.card}` : "Karta"} · +${fmt(t.amount || 0)}`, `${t.at ? new Date(t.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}${t.text ? ` · ${String(t.text).slice(0, 40)}` : ""}`, "Bog'lash", () => { setList(null); onBind?.(); }))],
-    nopay: ["To'lovsiz ishlar", (noMoney || []).slice(0, 30).map((o) => row(o.id, `${o.orderNumber || ""} · ${o.customer || ""}`, `${o.date || ""} · ${fmt(o.agreementUzs || 0)} so'm`, "Ochish", () => { setList(null); onOpenOrder?.(o); }))],
-    late: ["Kechikayotgan ishlar", late.slice(0, 30).map(({ o, due }) => row(o.id, `${o.orderNumber || ""} · ${o.customer || ""}`, `Muddat ${due.split("-").reverse().join(".")} edi${o.manager ? ` · ${o.manager}` : ""}`, "Ochish", () => { setList(null); onOpenOrder?.(o); }))],
-    wait: ["Sizni kutayotgan ishlar", (attn || []).filter((it) => it.key !== "nomoney").map((it) => row(it.key, it.title, it.sub, it.action || "Ko'rish", () => { setList(null); onAttn?.(it); }, it.key))],
+    unlinked: ["Bog'lanmagan to'lovlar", (cardOpen || []).slice(0, 30).map((t) => row(t.id, `${t.card ? `Karta •• ${t.card}` : "Karta"} · +${fmt(t.amount || 0)}`, `${t.at ? new Date(t.at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}${t.text ? ` · ${String(t.text).slice(0, 40)}` : ""}`, "Bog'lash", () => after(() => onBind?.())))],
+    nopay: ["To'lovsiz ishlar", (noMoney || []).slice(0, 30).map((o) => row(o.id, `${o.orderNumber || ""} · ${o.customer || ""}`, `${o.date || ""} · ${fmt(o.agreementUzs || 0)} so'm`, "Ochish", () => after(() => onOpenOrder?.(o))))],
+    late: ["Kechikayotgan ishlar", late.slice(0, 30).map(({ o, due }) => row(o.id, `${o.orderNumber || ""} · ${o.customer || ""}`, `Muddat ${due.split("-").reverse().join(".")} edi${o.manager ? ` · ${o.manager}` : ""}`, "Ochish", () => after(() => onOpenOrder?.(o))))],
+    wait: ["Sizni kutayotgan ishlar", (attn || []).filter((it) => it.key !== "nomoney").map((it) => row(it.key, it.title, it.sub, it.action || "Ko'rish", () => after(() => onAttn?.(it)), it.key))],
   };
   return (
     <div data-testid="desk-overview" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
