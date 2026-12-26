@@ -96,10 +96,10 @@ async def main():
         ok("Sozlamalar: profil kartasi", await m.locator("[data-testid=settings-profile]").count() == 1)
         await no_over(m, "Sozlamalar"); await m.screenshot(path=S + "m3_set.png", full_page=True)
 
-        # Kompyuter: o'zgarmagan
+        # Kompyuter: telefon ko'rinishi chiqmaydi
         d = await (await b.new_context(viewport={"width": 1280, "height": 900}, timezone_id="Asia/Tashkent")).new_page(); d.on("pageerror", lambda e: errs.append("D:" + str(e)))
-        await login(d, "Administrator", "0000", "body")
-        ok("Kompyuter: telefon tepa qismi yo'q", await d.locator("[data-testid=ph-hero]").count() == 0)
+        await dlogin(d, "Administrator", "0000")  # kompyuterda boshqa kirish oynasi
+        ok("Kompyuter: telefon tepa qismi yo'q, kompyuterning yangi tepasi bor", await d.locator("[data-testid=ph-hero]").count() == 0 and await d.locator("[data-testid=desk-overview]").count() == 1)
         await d.screenshot(path=S + "m3_desk.png")
         ok("sahifa xatolarsiz", not errs, errs[:3])
         await b.close()
