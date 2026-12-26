@@ -28,6 +28,8 @@ const sgn = (v) => (v < 0 ? "−" : "") + fmt(Math.abs(Math.round(v)));
 const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(Math.round(v)));
 const firstOfMonth = () => todayStr().slice(0, 7);
 const monthEnd = (m) => { const [y, mo] = m.split("-").map(Number); return `${m}-${String(new Date(y, mo, 0).getDate()).padStart(2, "0")}`; };
+// Telefon: kichik qatordagi summalar millionda (asosiy qoldiq to'liq summada qoladi)
+const mln = (v) => { const a = Math.abs(Math.round(v)); if (a < 100000) return fmt(a); const x = Math.round(a / 10000) / 100; return String(x).replace(".", ",") + " mln"; };
 const ROWS = [["open", "Boshida"], ["in", "Kirim"], ["out", "Chiqim"], ["tr", "O'tkazma"], ["close", "Oxirida"]];
 
 // Davr tanlovi (Barchasi / Oy / Oraliq) — Kassalar va eksport uchun
@@ -106,6 +108,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const tDay = todayStr();
   const todayData = useMemo(() => ({ rep: kassaReport(orders, transactions, active, { from: tDay, to: tDay }), moves: kassaMoves(orders, transactions, active, { from: tDay, to: tDay }) }), [orders, transactions, active, tDay]);
   const narrowK = useIsMobile(1099);
+  const phone = useIsMobile();
   const pnlMonths = useMemo(() => {
     if (per.mode === "month") return [per.month];
     const all = [...orders.flatMap((o) => (o.payments || []).map((p) => p.date)), ...transactions.map((t) => t.date)].filter(Boolean).sort();
@@ -139,7 +142,39 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     catch (e) { showToast?.(e.message || "Eksportda xato"); }
     finally { setBusy(""); }
   }
-  const table = (ls, key) => (
+  // Telefon: jadval o'rniga har kassa — qator: to'liq qoldiq o'ngda, ostida boshida · kirim · chiqim · o'tkazma (mln)
+  const phoneTable = (ls, key) => (
+    <div key={key} style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="kassa-mlist">
+      {ls.map((l) => (
+        <Card key={l} style={{ padding: 0, overflow: "hidden" }} data-kassa={l}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 14px", borderBottom: `1px solid ${THEME.border}`, fontWeight: 800, fontSize: 13.5, color: lineColor(l, THEME.isDark) }}>
+            ● {LINE_META[l].name}<span data-kassa-total={l} style={{ marginLeft: "auto", fontVariantNumeric: "tabular-nums", color: rep.lines[l].close < 0 ? THEME.rose : THEME.text }}>{money(rep.lines[l].close)}</span>
+          </div>
+          {PAY_TYPES.map((t) => { const r = rep.rows[l][t]; const tr = r.tin - r.tout; return (
+            <button key={t} type="button" data-kassa-row={`${l}:${t}`} onClick={() => { setMoveKassa(`${l}:${t}`); setTab("moves"); }}
+              style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 58, padding: "9px 14px", border: 0, borderTop: `1px solid ${THEME.border}`, background: "transparent", color: THEME.text, fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "block", fontWeight: 600, fontSize: 14.5 }}>{PAY_LABEL[t]}</span>
+                <span style={{ display: "block", fontSize: 12, color: THEME.muted, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>
+                  {mln(r.open)}{r.in ? <span style={{ color: THEME.greenText }}> +{mln(r.in)}</span> : null}{r.out ? <span style={{ color: THEME.rose }}> −{mln(r.out)}</span> : null}{tr ? <span> {tr > 0 ? "+" : "−"}{mln(tr)} o'tk.</span> : null}
+                </span>
+              </span>
+              <b data-bal="" style={{ fontVariantNumeric: "tabular-nums", fontSize: 15, color: r.close < 0 ? THEME.rose : THEME.text, whiteSpace: "nowrap" }}>{sgn(r.close)}</b>
+              <ChevronRight size={16} color={THEME.muted} style={{ flexShrink: 0 }} />
+            </button>
+          ); })}
+        </Card>
+      ))}
+      {ls.length > 1 && (() => { const x = sumLines(ls); return (
+        <Card data-testid="kassa-sum" style={{ padding: "11px 14px", display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ flex: 1 }}><b>Jami</b><span style={{ display: "block", fontSize: 12, color: THEME.muted, fontVariantNumeric: "tabular-nums" }}>{mln(x.open)} <span style={{ color: THEME.greenText }}>+{mln(x.in)}</span> <span style={{ color: THEME.rose }}>−{mln(x.out)}</span></span></span>
+          <b style={{ fontVariantNumeric: "tabular-nums", fontSize: 16, color: x.close < 0 ? THEME.rose : THEME.text }}>{sgn(x.close)}</b>
+        </Card>
+      ); })()}
+      <div style={{ fontSize: 12, color: THEME.muted }}>Kichik qator: boshida · kirim · chiqim · o'tkazma (mln so'm)</div>
+    </div>
+  );
+  const table = (ls, key) => phone ? phoneTable(ls, key) : (
     <Card key={key} style={{ padding: 0, overflow: "hidden" }}>
       <div style={{ overflowX: "auto" }} className="uvix-scroll">
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 620 }}>
@@ -430,7 +465,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
 
       {cur === "pnl" && canPnl && (
         split && line === "all"
-          ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 14 }}>{LINES.map((l) => <ProfitLoss key={l} orders={orders} transactions={transactions} months={pnlMonths} only={l} />)}</div>
+          ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 14 }}>{LINES.map((l) => <ProfitLoss key={l} orders={orders} transactions={transactions} months={pnlMonths} only={l} />)}</div>
           : <ProfitLoss orders={orders} transactions={transactions} months={pnlMonths} only={line === "all" ? null : line} />
       )}
 
@@ -443,7 +478,30 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
               {lines.flatMap((l) => PAY_TYPES.map((t) => <option key={`${l}:${t}`} value={`${l}:${t}`}>{LINE_META[l].name} · {PAY_LABEL[t]}</option>))}
             </select>
           </div>
-          {movesWithBal.length === 0 ? <EmptyState text="Bu davrda harakat yo'q" /> : (
+          {movesWithBal.length === 0 ? <EmptyState text="Bu davrda harakat yo'q" /> : phone ? (
+            <div data-testid="kassa-moves-mlist">
+              {movesWithBal.slice(0, 500).map((m, i, arr) => {
+                const v = m.delta != null ? m.delta : m.kind === "in" ? m.amount : m.kind === "out" ? -m.amount : 0;
+                const txt = m.delta != null ? signed(m.delta) : m.kind === "in" ? "+" + fmt(m.amount) : m.kind === "out" ? "−" + fmt(m.amount) : fmt(m.amount);
+                const newDay = i === 0 || arr[i - 1].date !== m.date;
+                return (
+                  <div key={i}>
+                    {newDay && <div style={{ padding: "10px 14px 4px", fontSize: 12, fontWeight: 700, color: THEME.muted, background: THEME.isDark ? THEME.hover : "#FAFAFB" }}>{shortDateUz(m.date)}</div>}
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: newDay ? 0 : `1px solid ${THEME.border}` }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.title}</div>
+                        <div style={{ fontSize: 12, color: THEME.muted, marginTop: 2, display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                          <LineTag line={m.line} /> {PAY_LABEL[m.type]}{m.kind === "transfer" && <> <ArrowRight size={11} /> <LineTag line={m.toLine} /> {PAY_LABEL[m.toType]}</>}{m.who ? <span> · {m.who}</span> : null}{mk ? <span style={{ fontVariantNumeric: "tabular-nums" }}> · qoldiq {mln(m.bal)}</span> : null}
+                        </div>
+                      </div>
+                      <b style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: v > 0 ? THEME.greenText : v < 0 ? THEME.rose : THEME.text }}>{txt}</b>
+                      {m.ref && <RowActions row={m.ref} api={rowApi} compact />}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
             <div style={{ overflowX: "auto" }} className="uvix-scroll">
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 620 }}>
                 <thead><tr style={{ borderBottom: `1px solid ${THEME.border}` }}><th style={{ ...th, textAlign: "left" }}>Sana</th><th style={{ ...th, textAlign: "left" }}>Kassa</th><th style={{ ...th, textAlign: "left" }}>Tavsif</th><th style={th}>Summa</th>{mk && <th style={th}>Qoldiq</th>}<th style={th} aria-label="Amallar" /></tr></thead>
