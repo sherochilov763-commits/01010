@@ -3,7 +3,7 @@
 // Mavjud buyurtma: faqat summa (qarz bilan to'ldirilgan) → fakt to'lov.
 // Kassaga doim haqiqiy olingan pul yoziladi; kichik farq «Kurs farqi» bo'lib yopiladi (buyurtma summasi tuzatiladi, kassa emas).
 import { useEffect, useMemo, useState } from "react";
-import { Button, Modal, getInputStyle } from "../../components/ui.jsx";
+import { Button, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
 import { fmt, uid } from "../../lib/format.js";
 import { orderDebt } from "../../lib/finance.js";
@@ -22,6 +22,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
   const [w, setW] = useState(wallet);
   const [customer, setCustomer] = useState("");
   const [rows, setRows] = useState([{ id: uid(), m: "", w: "", h: "", n: "1" }]);
+  const phone = useIsMobile();
   const [cur, setCur] = useState("usd");
   const [price, setPrice] = useState("");
   const [rate, setRate] = useState("");
@@ -121,6 +122,31 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
           <div style={lbl}>PECHAT RAZMERLARI <span style={{ letterSpacing: 0, fontWeight: 500 }}>{rows.length} o'lcham · {m2s(area)} m²</span></div>
           {rows.map((r, i) => {
             const a = (num(r.w) * num(r.h) * (num(r.n) || 1)) / 1e6;
+            const act = (actRow || rows[rows.length - 1].id) === r.id;
+            const del = () => rows.length > 1 && setRows((rs) => rs.filter((x) => x.id !== r.id));
+            if (phone) {
+              // Telefon (yangi ko'rinish): o'lcham ikki qatorda — tepada material, pastda eni × bo'yi × soni
+              const lab = (t) => <span style={{ display: "block", fontSize: 10.5, color: THEME.muted, margin: "0 0 3px 2px", whiteSpace: "nowrap" }}>{t}</span>;
+              const pin = { ...inp, height: 42, fontSize: 15, padding: "0 9px" };
+              return (
+                <div key={r.id} data-io-row={i} style={{ border: `1px solid ${act ? THEME.blue || THEME.violet : THEME.border}`, borderRadius: 16, padding: "10px 11px", marginBottom: 8, background: THEME.card }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button type="button" onClick={() => setActRow(r.id)} data-testid="io-mat" title="Material — pastdagi chipdan tanlang"
+                      style={{ flex: 1, minWidth: 0, height: 40, borderRadius: 11, border: 0, background: THEME.chip, color: r.m ? THEME.text : THEME.muted, fontSize: 14, fontWeight: 700, fontFamily: "inherit", padding: "0 11px", cursor: "pointer", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.m || "Material tanlang"}</button>
+                    {i > 0 && r.m && r.m === rows[i - 1].m && <span style={{ fontSize: 10.5, fontWeight: 700, color: THEME.blue || THEME.violet, background: THEME.blueBg || THEME.chip, borderRadius: 6, padding: "2px 6px", whiteSpace: "nowrap" }}>oldingisidan</span>}
+                    <button type="button" aria-label="O'chirish" onClick={del} disabled={rows.length < 2} style={{ width: 40, height: 40, borderRadius: 11, border: `1px solid ${THEME.border}`, background: "none", color: THEME.muted, cursor: rows.length > 1 ? "pointer" : "default", opacity: rows.length > 1 ? 1 : 0.4, flexShrink: 0 }}>✕</button>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 5, marginTop: 8 }}>
+                    <label style={{ flex: 1, minWidth: 0 }}>{lab("Eni, mm")}<input value={r.w} onChange={(e) => setRow(r.id, "w", e.target.value.replace(/\D/g, ""))} placeholder="0" inputMode="numeric" data-testid="io-w" style={pin} /></label>
+                    <span style={{ color: THEME.dim, paddingBottom: 12 }}>×</span>
+                    <label style={{ flex: 1, minWidth: 0 }}>{lab("Bo'yi, mm")}<input value={r.h} onChange={(e) => setRow(r.id, "h", e.target.value.replace(/\D/g, ""))} placeholder="0" inputMode="numeric" data-testid="io-h" style={pin} /></label>
+                    <span style={{ color: THEME.dim, paddingBottom: 12 }}>×</span>
+                    <label style={{ flex: 0.6, minWidth: 0 }}>{lab("Soni")}<input value={r.n} onChange={(e) => setRow(r.id, "n", e.target.value.replace(/\D/g, ""))} inputMode="numeric" data-testid="io-n" style={pin} /></label>
+                    <span style={{ flex: 0.75, minWidth: 0, textAlign: "right" }}>{lab("m²")}<b style={{ display: "block", height: 42, lineHeight: "42px", fontSize: 15, color: THEME.blue || THEME.violet, fontVariantNumeric: "tabular-nums" }}>{a > 0 ? m2s(a) : "—"}</b></span>
+                  </div>
+                </div>
+              );
+            }
             return (
               <div key={r.id} data-io-row={i} style={{ display: "grid", gridTemplateColumns: "104px 1fr 10px 1fr 10px 54px 62px 20px", gap: 6, alignItems: "center", marginBottom: 6, fontSize: 13 }}>
                 <button type="button" onClick={() => setActRow(r.id)} data-testid="io-mat" title="Material — pastdagi chipdan tanlang"
@@ -146,7 +172,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
                 onBlur={() => setNewMat(null)} style={{ ...getInputStyle(), height: 30, minHeight: 30, width: 170, padding: "0 8px", fontSize: 12.5 }} />
             ) : <button type="button" onClick={() => setNewMat({ name: "" })} data-testid="io-newmat-btn" style={{ ...chipS(false), borderStyle: "dashed" }}>＋ Yangi</button>)}
           </div>
-          <button type="button" onClick={addRow} data-testid="io-add" style={{ alignSelf: "flex-start", border: 0, background: "none", color: THEME.blue || THEME.violet, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "2px 0" }}>＋ O'lcham</button>
+          <button type="button" onClick={addRow} data-testid="io-add" style={phone ? { alignSelf: "stretch", height: 46, borderRadius: 14, border: `1.5px dashed ${THEME.border2 || THEME.border}`, background: "none", color: THEME.blue || THEME.violet, fontWeight: 700, fontSize: 14, cursor: "pointer", fontFamily: "inherit" } : { alignSelf: "flex-start", border: 0, background: "none", color: THEME.blue || THEME.violet, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: "2px 0" }}>＋ O'lcham{phone ? " qo'shish" : ""}</button>
 
           <div style={{ marginTop: 10, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
