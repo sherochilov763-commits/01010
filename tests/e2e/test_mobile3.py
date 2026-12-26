@@ -25,6 +25,10 @@ async def tile(pg, key):
     for _ in range(3):  # oyna yopilgach «orqaga» yozuvi olinadi — «Yana» varag'i shunda yopilib qolsa, qayta ochiladi
         await pg.locator(".uvix-bottomnav [data-tab=__more]").click(); await pg.wait_for_timeout(700)
         if await pg.locator(f"[data-tile={key}]").count(): break
+        print("  (tile topilmadi:", key, "| varaq:", await pg.locator("[data-testid=more-sheet]").count(), "| bor:", await pg.evaluate("[...document.querySelectorAll('[data-tile]')].map(e=>e.dataset.tile).join(',')"), "| oyna:", await pg.locator(".uvix-modal-backdrop").count(), ")")
+    if not await pg.locator(f"[data-tile={key}]").count() and await pg.locator(f".uvix-bottomnav [data-tab={key}]").count():
+        if await pg.locator("[data-testid=more-sheet]").count(): await pg.keyboard.press("Escape"); await pg.wait_for_timeout(500)
+        await pg.locator(f".uvix-bottomnav [data-tab={key}]").click(); await pg.wait_for_timeout(1300); return
     await pg.locator(f"[data-tile={key}]").click(); await pg.wait_for_timeout(1300)
 
 async def no_over(pg, name):
