@@ -92,14 +92,24 @@ function SettingsLayout(props) {
   if (narrow && !current) {
     return (
       <div data-testid="settings-list" style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 640, margin: "0 auto" }}>
+        {/* Telefon (yangi ko'rinish): tepada profil kartasi — bosilsa «Profil» bo'limi */}
+        <button type="button" data-testid="settings-profile" onClick={() => go("profil")}
+          style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 13px", borderRadius: 18, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
+          <span style={{ width: 48, height: 48, borderRadius: 14, background: "#111216", color: "#fff", fontWeight: 800, fontSize: 17, display: "grid", placeItems: "center", flexShrink: 0 }}>UV</span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <b style={{ display: "block", fontSize: 16, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{props.currentUser?.name || "UVIX"}</b>
+            <span style={{ fontSize: 12.5, color: THEME.muted }}>{[props.currentUser?.role ? roleLabel(props.currentUser.role) : "", Array.isArray(props.employees) && props.employees.length ? `${props.employees.length} xodim` : ""].filter(Boolean).join(" · ") || "Profil va PIN"}</span>
+          </span>
+          <ChevronRight size={17} color={THEME.dim} />
+        </button>
         {isAdmin && status && (status.warnings || []).length > 0 && <SystemStatus status={status} compact onGo={go} onOpenView={props.onOpenView} />}
         {[false, true].map((adm) => {
           const list = sections.filter((s) => !!s.admin === adm);
           if (!list.length) return null;
           return (
             <div key={String(adm)}>
-              {adm && <div style={{ fontSize: 12, color: THEME.dim, textTransform: "uppercase", letterSpacing: 0.4, margin: "4px 14px 6px" }}>Admin</div>}
-              <div style={{ background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 14, overflow: "hidden" }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: THEME.muted, textTransform: "uppercase", letterSpacing: 0.4, margin: "4px 6px 6px" }}>{adm ? "Admin" : "Asosiy"}</div>
+              <div style={{ background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 18, overflow: "hidden" }}>
                 {list.map((s, i) => {
                   const Ic = ICONS[s.id];
                   const w = warnFor(s.id);
