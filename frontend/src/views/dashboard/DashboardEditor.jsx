@@ -86,7 +86,7 @@ export function EditToolbar({ isAdmin, cfg, onDone, onAdd, hiddenCount }) {
             </div>
           )}
         </div>
-        <button type="button" onClick={onDone} style={{ height: 36, padding: "0 14px", borderRadius: 10, border: 0, background: THEME.violet, color: THEME.onPrimary, fontWeight: 700, fontSize: 13, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <button type="button" onClick={onDone} data-testid="dash-edit-done" style={{ height: 36, padding: "0 14px", borderRadius: 10, border: 0, background: THEME.violet, color: THEME.onPrimary, fontWeight: 700, fontSize: 13, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}>
           <Check size={15} /> Tayyor
         </button>
       </div>
@@ -238,8 +238,9 @@ function WidgetMenu({ id, cfg, open, onToggle }) {
 }
 
 /* ---------------- yashirilgan kartalar galereyasi ---------------- */
-export function AddWidgetGallery({ cfg, onClose }) {
-  const hidden = cfg.editing.layout.filter((w) => !w.visible);
+export function AddWidgetGallery({ cfg, onClose, skip = null }) {
+  // skip — tepada qotib turgan qism takrorlaydigan bloklar (yangi ko'rinishda galereyada taklif qilinmaydi)
+  const hidden = cfg.editing.layout.filter((w) => !w.visible && !(skip && skip.includes(w.id)));
   const show = (id) => cfg.update((n) => {
     const it = n.layout.find((x) => x.id === id);
     if (!it) return;

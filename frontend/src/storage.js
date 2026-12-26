@@ -502,6 +502,13 @@ async function paintReq(path, opts = {}) {
   if (!res.ok) throw Object.assign(new Error(data.message || data.error || `Xato: ${res.status}`), { status: res.status, data });
   return data;
 }
+// «Buyurtma yo'li» eslatmalari holati (rahbar uchun): kimga boradi, Telegram ulanganmi, muammoli buyurtmalar
+export async function fetchOrderRemindStatus() {
+  const res = await fetch(`${API_BASE}/order-remind/status`, { headers: { "Content-Type": "application/json", ...authHeaders() } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || data.error || `Xato: ${res.status}`);
+  return data;
+}
 export const fetchPaint = () => paintReq("");
 export const fetchPaintMonth = (ym) => paintReq(`/month?ym=${ym}`);
 export const fetchPaintCounts = () => paintReq("/counts").then((d) => d.counts || []);

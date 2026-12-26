@@ -653,6 +653,15 @@ require("./task-notify").createTaskNotifier({
   interval: process.env.UVIX_TASK_NOTIFY_MS ? Number(process.env.UVIX_TASK_NOTIFY_MS) : 20000,
 });
 
+// «Buyurtma yo'li»: to'lovga bog'langan buyurtma — mas'ul menejer va rahbarga 3 xabar (boshlandi, ertaga muddat, kechikyapti)
+require("./order-remind").createOrderReminder({
+  app, requireAuth, getStmt, upsertStmt, readEmployees, nowTashkent: () => tashkentNow(),
+  isLinked: (id) => { try { return !!JSON.parse(getStmt.get("uvix:staffTg")?.value || "{}")[id]?.chatId && tgAllowed(id, "tasks"); } catch { return false; } },
+  sendToEmployee: (id, text, extra) => (tgAllowed(id, "tasks") ? staffBot.sendToEmployee(id, text, extra) : Promise.resolve(false)),
+  appUrl: () => { try { return JSON.parse(getStmt.get("uvix:attConfig")?.value || "{}").appUrl || ""; } catch { return ""; } },
+  interval: process.env.UVIX_ORDER_REMIND_MS ? Number(process.env.UVIX_ORDER_REMIND_MS) : 60000,
+});
+
 // ==================== Dizayner / Pechatchi vazifalari ====================
 const onOrderReady = (order) => customerMsg.sendReady(order).catch((e) => console.error("Mijozga «tayyor» xabari:", e.message));
 // Jamoa «Muhokama» chati (128-eskiz): lid/buyurtma bo'yicha ichki chat, mijoz ko'rmaydi

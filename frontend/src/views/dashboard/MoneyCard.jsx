@@ -1,7 +1,7 @@
 // MoneyCard.jsx — Dashboard'dagi ixcham «Pul va foyda» kartasi (batafsil — Kassalar) va «Yonma-yon» taqqoslash jadvali.
 import { useMemo } from "react";
 import { ArrowRight } from "lucide-react";
-import { Card } from "../../components/ui.jsx";
+import { Card, useIsMobile } from "../../components/ui.jsx";
 import { LINES, LINE_META, lineColor, lineOfOrder } from "../../lib/lines.js";
 import { computePnlMonths, monthsBetween } from "../../lib/pnl.js";
 import { orderDebt, activePayments } from "../../lib/finance.js";
@@ -62,6 +62,7 @@ export function lineCompare(orders, transactions, kassa, canProfit, work, range)
 
 export function SplitCompare({ orders, transactions, kassa, canProfit, work, range }) {
   const r = useMemo(() => lineCompare(orders, transactions, kassa, canProfit, work, range), [orders, transactions, kassa, canProfit, work, range]);
+  const phone = useIsMobile();
   const A = r.UVIXPRINT, B = r.UVONYX;
   const lead = (a, b, kind = "sum", better = "more") => {
     if (a == null || b == null || (a === 0 && b === 0)) return <span style={{ color: THEME.dim }}>—</span>;
@@ -81,6 +82,38 @@ export function SplitCompare({ orders, transactions, kassa, canProfit, work, ran
     ["O'rtacha chek", fmt(Math.round(A.avg)), fmt(Math.round(B.avg)), lead(A.avg, B.avg, "ratio")],
   ];
   const th = { padding: "9px 12px", fontSize: 12, fontWeight: 700, textAlign: "right", whiteSpace: "nowrap" };
+  if (phone) {
+    // Telefon: 3 ustun (ko'rsatkich · UVIX · ONYX), summalar mln'da, kim oldinda — ko'rsatkich ostida
+    const mm = (v) => (v == null ? "—" : Math.abs(v) < 1e5 ? sg(v) : (v < 0 ? "−" : "") + mln(Math.abs(v)));
+    const pr = [
+      ["Buyurtmalar", A.orders, B.orders, lead(A.orders, B.orders), `${A.count} ta`, `${B.count} ta`],
+      ["Tushum", A.income, B.income, lead(A.income, B.income, "ratio")],
+      ["Qarzdorlik", A.debt, B.debt, lead(A.debt, B.debt, "sum", "less")],
+      ...(kassa ? [["Kassa (hozir)", A.cash, B.cash, lead(A.cash, B.cash)]] : []),
+      ...(canProfit ? [["Sof foyda", A.profit, B.profit, lead(A.profit, B.profit)]] : []),
+      ["O'rtacha chek", Math.round(A.avg), Math.round(B.avg), lead(A.avg, B.avg, "ratio")],
+    ];
+    const grid = { display: "grid", gridTemplateColumns: "minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr)", gap: 8, alignItems: "center" };
+    return (
+      <Card data-testid="split-compare" style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ padding: "12px 14px", fontWeight: 700, fontSize: 15, borderBottom: `1px solid ${THEME.border}` }}>Yonma-yon</div>
+        <div data-testid="split-compare-m" style={{ padding: "4px 14px 8px", fontVariantNumeric: "tabular-nums" }}>
+          <div style={{ ...grid, padding: "8px 0", fontSize: 12, fontWeight: 700 }}><span />{LINES.map((l) => <span key={l} style={{ textAlign: "right", color: lineColor(l, THEME.isDark), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>● {l === "UVIXPRINT" ? "UVIX" : "ONYX"}</span>)}</div>
+          {pr.map(([l, a, b, w, ax, bx]) => (
+            <div key={l} data-cmp-row={l} style={{ ...grid, padding: "9px 0", borderTop: `1px solid ${THEME.border}` }}>
+              <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 600 }}>{l}</div><div style={{ marginTop: 3 }}>{w}</div></div>
+              {[[a, ax], [b, bx]].map(([v, x], i) => (
+                <div key={i} style={{ textAlign: "right", minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: v < 0 ? THEME.rose : THEME.text, whiteSpace: "nowrap" }}>{mm(v)}</div>
+                  {x ? <div style={{ fontSize: 11, color: THEME.muted }}>{x}</div> : null}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </Card>
+    );
+  }
   return (
     <Card data-testid="split-compare" style={{ padding: 0, overflow: "hidden" }}>
       <div style={{ padding: "12px 16px", fontWeight: 700, fontSize: 15, borderBottom: `1px solid ${THEME.border}` }}>Yonma-yon · ikki yo'nalish alohida</div>
