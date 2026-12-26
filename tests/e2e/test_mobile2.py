@@ -151,7 +151,7 @@ async def main():
         d = await (await b.new_context(viewport={"width": 1280, "height": 860}, timezone_id="Asia/Tashkent")).new_page(); d.on("pageerror", lambda e: errs.append("D:" + str(e)))
         await d.add_init_script("window.__uvixPrintHook = (h) => { window.__printed = h; };")
         await dlogin(d, "Administrator", "0000")
-        ok("kompyuterda — odatiy Dashboard («Bugun» yo'q)", await d.locator("[data-testid=today]").count() == 0 and await d.locator("[data-testid=dash-kpis]").count() >= 1)
+        ok("kompyuterda — odatiy Dashboard («Bugun» yo'q)", await d.locator("[data-testid=today]").count() == 0 and await d.locator("[data-testid=desk-overview]").count() >= 1)
         await nav(d, "Buyurtmalar")
         await d.locator("tr.uvix-row", has_text="UV-261013-003").click(); await d.wait_for_timeout(700)
         await d.locator("[data-testid=order-label]").click(); await d.wait_for_selector("[data-testid=label-preview] svg", timeout=8000)
