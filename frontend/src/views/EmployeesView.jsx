@@ -133,30 +133,43 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
       </div>
 
       {tab === "list" && isMobile ? (
-        <Card style={{ padding: 0, overflow: "hidden" }} data-testid="emp-mlist">
-          {employees.map((e) => {
-            const ls = lineShort(e);
-            const n = e.role === "admin" ? 0 : Object.keys(overOf(e)).filter((k) => BY_KEY.has(k)).length;
+        <div data-testid="emp-mlist" style={{ display: "flex", flexDirection: "column" }}>
+          {/* Telefon (yangi ko'rinish): xodimlar yo'nalish bo'yicha guruhlangan */}
+          {[["UVIXPRINT", "UVIXPRINT"], ["UVONYX", "UVONYX"], ["common", "Umumiy"]].map(([g, title]) => {
+            const list = employees.filter((e) => (g === "common" ? e.line !== "UVIXPRINT" && e.line !== "UVONYX" : e.line === g));
+            if (!list.length) return null;
             return (
-              <button key={e.id} type="button" onClick={() => setSelId(e.id)} data-emp-row={e.id} className="uvix-row"
-                style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 64, padding: "10px 14px", border: 0, borderBottom: `1px solid ${THEME.border}`, background: "transparent", color: THEME.text, fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
-                <Avatar name={e.name} size={38} />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ display: "block", fontWeight: 600, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.name}</span>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, flexWrap: "wrap", fontSize: 12.5, color: THEME.muted }}>
-                    <span style={{ color: ROLE_BADGE(e.role).color, fontWeight: 600 }}>{roleLabel(e.role)}</span>
-                    {ls && <span style={{ fontSize: 11, fontWeight: 700, color: ls.c, background: ls.bg, borderRadius: 999, padding: "1px 7px" }}>{ls.t}</span>}
-                    {n > 0 && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.amberText, background: THEME.amberBg, borderRadius: 999, padding: "1px 7px" }}>+{n} istisno</span>}
-                    {help[e.id] && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.rose }}>PIN'ni unutdi</span>}
-                  </span>
-                </span>
-                {tg && <span title={tg[e.id] ? "Telegram ulangan" : "Telegram ulanmagan"} aria-label={tg[e.id] ? "Telegram ulangan" : "Telegram ulanmagan"} style={{ width: 9, height: 9, borderRadius: "50%", flexShrink: 0, background: tg[e.id] ? (THEME.green || "#15803D") : (THEME.amber || "#B45309") }} />}
-                <ChevronRight size={18} color={THEME.muted} style={{ flexShrink: 0 }} />
-              </button>
+              <div key={g} data-emp-group={g}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: THEME.muted, textTransform: "uppercase", letterSpacing: 0.4, margin: "14px 6px 6px", display: "flex", alignItems: "center", gap: 6 }}>
+                  {g !== "common" && <i style={{ width: 8, height: 8, borderRadius: "50%", background: lineColor(g, THEME.isDark) }} />}{title}<span style={{ fontWeight: 600, color: THEME.dim }}>· {list.length}</span></div>
+                <Card style={{ padding: 0, overflow: "hidden", borderRadius: 18 }}>
+              {list.map((e, i) => {
+                const ls = lineShort(e);
+                const n = e.role === "admin" ? 0 : Object.keys(overOf(e)).filter((k) => BY_KEY.has(k)).length;
+                return (
+                  <button key={e.id} type="button" onClick={() => setSelId(e.id)} data-emp-row={e.id} className="uvix-row"
+                    style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 64, padding: "10px 14px", border: 0, borderTop: i ? `1px solid ${THEME.border}` : 0, background: "transparent", color: THEME.text, fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
+                    <Avatar name={e.name} size={38} />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "block", fontWeight: 600, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.name}</span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, flexWrap: "wrap", fontSize: 12.5, color: THEME.muted }}>
+                        <span style={{ color: ROLE_BADGE(e.role).color, fontWeight: 600 }}>{roleLabel(e.role)}</span>
+                        {ls && <span style={{ fontSize: 11, fontWeight: 700, color: ls.c, background: ls.bg, borderRadius: 999, padding: "1px 7px" }}>{ls.t}</span>}
+                        {n > 0 && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.amberText, background: THEME.amberBg, borderRadius: 999, padding: "1px 7px" }}>+{n} istisno</span>}
+                        {help[e.id] && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.rose }}>PIN'ni unutdi</span>}
+                      </span>
+                    </span>
+                    {tg && <span title={tg[e.id] ? "Telegram ulangan" : "Telegram ulanmagan"} aria-label={tg[e.id] ? "Telegram ulangan" : "Telegram ulanmagan"} style={{ width: 9, height: 9, borderRadius: "50%", flexShrink: 0, background: tg[e.id] ? (THEME.green || "#15803D") : (THEME.amber || "#B45309") }} />}
+                    <ChevronRight size={18} color={THEME.muted} style={{ flexShrink: 0 }} />
+                  </button>
+                );
+              })}
+                </Card>
+              </div>
             );
           })}
-          {tg && <div style={{ padding: "10px 14px", fontSize: 12, color: THEME.muted }}>Yashil nuqta — Telegram ulangan, sariq — ulanmagan</div>}
-        </Card>
+          {tg && <div style={{ padding: "10px 6px", fontSize: 12, color: THEME.muted }}>Yashil nuqta — Telegram ulangan, sariq — ulanmagan</div>}
+        </div>
       ) : tab === "list" ? (
         <Card style={{ padding: 0 }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
