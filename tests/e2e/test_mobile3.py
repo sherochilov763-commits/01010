@@ -21,8 +21,10 @@ async def close_all(pg):
         await pg.wait_for_timeout(500)
 
 async def tile(pg, key):
-    await close_all(pg)
-    await pg.locator(".uvix-bottomnav [data-tab=__more]").click(); await pg.wait_for_timeout(500)
+    await close_all(pg); await pg.wait_for_timeout(600)
+    for _ in range(3):  # oyna yopilgach «orqaga» yozuvi olinadi — «Yana» varag'i shunda yopilib qolsa, qayta ochiladi
+        await pg.locator(".uvix-bottomnav [data-tab=__more]").click(); await pg.wait_for_timeout(700)
+        if await pg.locator(f"[data-tile={key}]").count(): break
     await pg.locator(f"[data-tile={key}]").click(); await pg.wait_for_timeout(1300)
 
 async def no_over(pg, name):
