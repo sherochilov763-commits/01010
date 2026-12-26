@@ -79,7 +79,8 @@ async def main():
         await no_over(m, "Xodimlar"); await m.screenshot(path=S + "m3_emp.png")
         await m.keyboard.press("Escape"); await m.wait_for_timeout(400)
         # 4. Davomat
-        await tile(m, "attendance")
+        await tile(m, "employees")  # Davomat — Xodimlar ichidagi yorliq
+        await m.locator("[data-testid=section-tabs] [data-tab=attendance]").click(); await m.wait_for_timeout(1300)
         if await m.locator("[data-atttab=month]").count():
             await m.locator("[data-atttab=month]").click(); await m.wait_for_timeout(1200)
             ok("Davomat: Oy — xodim kartalari", await m.locator("[data-testid=att-mlist]").count() == 1)
