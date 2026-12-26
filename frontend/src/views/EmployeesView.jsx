@@ -1,9 +1,9 @@
 import { useContext, useEffect, useState } from "react";
-import { ClipboardList, Eye, KeyRound, Lock, Pencil, Plus, Send, Trash2, Users } from "lucide-react";
+import { ChevronRight, ClipboardList, Eye, KeyRound, Lock, Pencil, Plus, Send, Trash2, Users } from "lucide-react";
 import { fetchPinHelp, fetchRoles, fetchStaffTelegram, giveTempPin, startViewAs } from "../storage.js";
 import { BY_KEY, PERMS, legacyOver } from "../lib/permissions.js";
 import { EmpOverrides, permsFor } from "./settings/RolesSection.jsx";
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle } from "../components/ui.jsx";
+import { Avatar, Badge, Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { fmt, todayStr, uid } from "../lib/format.js";
 import { roleLabel } from "../constants.js";
 import { EMP_LINE_OPTIONS, WorkStatsContext, empLineLabel, lineColor } from "../lib/lines.js";
@@ -41,6 +41,10 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
   const [confirmDel, setConfirmDel] = useState(null);
   const [editEmp, setEditEmp] = useState(null);
   const [tab, setTab] = useState("list");
+  // Telefon: jadval o'rniga ro'yxat; qator bosilsa — xodim kartasi (kirish, yo'nalish, huquqlar, amallar)
+  const isMobile = useIsMobile();
+  const [selId, setSelId] = useState(null);
+  const sel = selId ? employees.find((x) => x.id === selId) : null;
   // Kirish holati: Telegram ulanganmi (PIN tiklash kodi shu yerga keladi) va kim PIN so'radi
   const isAdmin = currentUser?.role === "admin";
   const { can } = usePerms();
@@ -77,18 +81,83 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
   function removeEmployee(emp) {
     onSave(employees.filter((e) => e.id !== emp.id));
     setConfirmDel(null);
+    setSelId(null);
   }
+
+  // Jadval va telefon kartasi uchun umumiy bo'laklar
+  const accessCell = (e) => (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      {tg && (tg[e.id]
+        ? <span title={`PIN tiklash kodi va eslatmalar shu Telegram'ga keladi`} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: THEME.muted }}><Send size={12} color="#229ED9" />{tg[e.id].username ? `@${tg[e.id].username}` : "Telegram ulangan"}</span>
+        : <span data-testid="tg-missing" title="Xodim UVIX'ga kirib, Sozlamalar → «Telegram'ni ulash»ni bosishi kerak (faqat o'zi ulay oladi)" style={{ display: "inline-flex", alignItems: "center", gap: 4, color: THEME.amber || "#B45309", background: THEME.amberBg || "#FDF3E3", borderRadius: 999, padding: "2px 8px", fontWeight: 600, fontSize: 11.5 }}><Send size={11} /> Telegram ulanmagan</span>)}
+      {help[e.id] && <span data-testid="pin-help" style={{ color: THEME.rose, background: THEME.roseBg || "#FDECEC", borderRadius: 999, padding: "2px 8px", fontWeight: 600, fontSize: 11.5 }}>PIN'ni unutdi</span>}
+      {e.mustChangePin && <span style={{ color: THEME.muted, fontSize: 11.5 }}>· vaqtinchalik PIN berilgan</span>}
+      {isAdmin && e.id !== currentUser.id && (
+        <button type="button" onClick={() => setTemp({ emp: e, stage: "confirm" })} className="uvix-iconbtn" data-testid="temp-pin-btn"
+          style={{ ...getIconBtn(), padding: isMobile ? "8px 12px" : "3px 8px", display: "inline-flex", alignItems: "center", gap: 4, fontSize: isMobile ? 13 : 11.5, fontWeight: 600, color: help[e.id] ? THEME.violet : THEME.muted }} title="Vaqtinchalik PIN berish">
+          <KeyRound size={12} /> Vaqtinchalik PIN
+        </button>
+      )}
+    </div>
+  );
+  const lineCell = (e) => (
+    <>
+      {isAdmin && e.role !== "admin" ? (
+        <select value={e.line === "UVONYX" || e.line === "common" ? e.line : "UVIXPRINT"} onChange={(ev) => setEmpLine(e, ev.target.value)} aria-label={`${e.name}: yo'nalish`}
+          style={{ ...getInputStyle(), width: isMobile ? "100%" : "auto", minWidth: 128, padding: isMobile ? "9px 10px" : "5px 8px", fontSize: isMobile ? 16 : 12.5, fontWeight: 700, color: e.line === "common" ? THEME.text : lineColor(e.line === "UVONYX" ? "UVONYX" : "UVIXPRINT", THEME.isDark) }}>
+          {EMP_LINE_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}
+        </select>
+      ) : <span style={{ fontSize: 12.5, fontWeight: 600, color: THEME.muted }}>{empLineLabel(e)}</span>}
+      {e.line === "common" && (() => {
+        const r = work?.[curMonth]?.[e.id];
+        const tot = r ? r.UVIXPRINT + r.UVONYX : 0;
+        return (
+          <div data-emp-work={e.id} style={{ fontSize: 11.5, color: THEME.muted, marginTop: 4, whiteSpace: isMobile ? "normal" : "nowrap" }} title="Oylik shu nisbatda bo'linadi (bajarilgan vazifalar)">
+            {tot ? <>Shu oy: <b style={{ color: lineColor("UVIXPRINT", THEME.isDark) }}>{r.UVIXPRINT} UV</b> · <b style={{ color: lineColor("UVONYX", THEME.isDark) }}>{r.UVONYX} ON</b> → {Math.round((r.UVIXPRINT / tot) * 100)}% / {100 - Math.round((r.UVIXPRINT / tot) * 100)}%</> : "Shu oy bajarilgan ish yo'q"}
+          </div>
+        );
+      })()}
+    </>
+  );
+  const canEditRights = (e) => isAdmin && e.role !== "admin";
+  const canDelete = (e) => e.id !== currentUser.id && canManage && (isAdmin || e.role !== "admin");
+  const lineShort = (e) => (e.role === "admin" ? null : e.line === "common" ? { t: "Umumiy", c: THEME.muted, bg: THEME.chip } : e.line === "UVONYX" ? { t: "ON", c: lineColor("UVONYX", THEME.isDark), bg: THEME.chip } : { t: "UV", c: lineColor("UVIXPRINT", THEME.isDark), bg: THEME.chip });
 
   return (
     <div>
-      <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
         <Button variant={tab === "list" ? "primary" : "ghost"} onClick={() => setTab("list")}><Users size={14} /> Xodimlar</Button>
-        <Button variant={tab === "log" ? "primary" : "ghost"} onClick={() => setTab("log")}><ClipboardList size={14} /> O'zgarishlar tarixi</Button>
+        <Button variant={tab === "log" ? "primary" : "ghost"} onClick={() => setTab("log")}><ClipboardList size={14} /> {isMobile ? "Tarix" : "O'zgarishlar tarixi"}</Button>
         {tab === "list" && <div style={{ flex: 1 }} />}
-        {tab === "list" && canManage && <Button onClick={() => setModal(true)}><Plus size={14} /> Xodim qo'shish</Button>}
+        {tab === "list" && canManage && <Button onClick={() => setModal(true)} aria-label="Xodim qo'shish"><Plus size={14} />{isMobile ? " Qo'shish" : " Xodim qo'shish"}</Button>}
       </div>
 
-      {tab === "list" ? (
+      {tab === "list" && isMobile ? (
+        <Card style={{ padding: 0, overflow: "hidden" }} data-testid="emp-mlist">
+          {employees.map((e) => {
+            const ls = lineShort(e);
+            const n = e.role === "admin" ? 0 : Object.keys(overOf(e)).filter((k) => BY_KEY.has(k)).length;
+            return (
+              <button key={e.id} type="button" onClick={() => setSelId(e.id)} data-emp-row={e.id} className="uvix-row"
+                style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 64, padding: "10px 14px", border: 0, borderBottom: `1px solid ${THEME.border}`, background: "transparent", color: THEME.text, fontFamily: "inherit", textAlign: "left", cursor: "pointer" }}>
+                <Avatar name={e.name} size={38} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontWeight: 600, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.name}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, flexWrap: "wrap", fontSize: 12.5, color: THEME.muted }}>
+                    <span style={{ color: ROLE_BADGE(e.role).color, fontWeight: 600 }}>{roleLabel(e.role)}</span>
+                    {ls && <span style={{ fontSize: 11, fontWeight: 700, color: ls.c, background: ls.bg, borderRadius: 999, padding: "1px 7px" }}>{ls.t}</span>}
+                    {n > 0 && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.amberText, background: THEME.amberBg, borderRadius: 999, padding: "1px 7px" }}>+{n} istisno</span>}
+                    {help[e.id] && <span style={{ fontSize: 11, fontWeight: 600, color: THEME.rose }}>PIN'ni unutdi</span>}
+                  </span>
+                </span>
+                {tg && <span title={tg[e.id] ? "Telegram ulangan" : "Telegram ulanmagan"} aria-label={tg[e.id] ? "Telegram ulangan" : "Telegram ulanmagan"} style={{ width: 9, height: 9, borderRadius: "50%", flexShrink: 0, background: tg[e.id] ? (THEME.green || "#15803D") : (THEME.amber || "#B45309") }} />}
+                <ChevronRight size={18} color={THEME.muted} style={{ flexShrink: 0 }} />
+              </button>
+            );
+          })}
+          {tg && <div style={{ padding: "10px 14px", fontSize: 12, color: THEME.muted }}>Yashil nuqta — Telegram ulangan, sariq — ulanmagan</div>}
+        </Card>
+      ) : tab === "list" ? (
         <Card style={{ padding: 0 }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
@@ -106,19 +175,7 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
                 <tr key={e.id} className="uvix-row" style={{ borderBottom: `1px solid ${THEME.border}` }}>
                   <td style={{ padding: "13px 16px", fontWeight: 600 }}>{e.name}</td>
                   <td style={{ padding: "13px 16px", fontSize: 12.5 }} data-access={e.id}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                      {tg && (tg[e.id]
-                        ? <span title={`PIN tiklash kodi va eslatmalar shu Telegram'ga keladi`} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: THEME.muted }}><Send size={12} color="#229ED9" />{tg[e.id].username ? `@${tg[e.id].username}` : "Telegram ulangan"}</span>
-                        : <span data-testid="tg-missing" title="Xodim UVIX'ga kirib, Sozlamalar → «Telegram'ni ulash»ni bosishi kerak (faqat o'zi ulay oladi)" style={{ display: "inline-flex", alignItems: "center", gap: 4, color: THEME.amber || "#B45309", background: THEME.amberBg || "#FDF3E3", borderRadius: 999, padding: "2px 8px", fontWeight: 600, fontSize: 11.5 }}><Send size={11} /> Telegram ulanmagan</span>)}
-                      {help[e.id] && <span data-testid="pin-help" style={{ color: THEME.rose, background: THEME.roseBg || "#FDECEC", borderRadius: 999, padding: "2px 8px", fontWeight: 600, fontSize: 11.5 }}>PIN'ni unutdi</span>}
-                      {e.mustChangePin && <span style={{ color: THEME.muted, fontSize: 11.5 }}>· vaqtinchalik PIN berilgan</span>}
-                      {isAdmin && e.id !== currentUser.id && (
-                        <button type="button" onClick={() => setTemp({ emp: e, stage: "confirm" })} className="uvix-iconbtn" data-testid="temp-pin-btn"
-                          style={{ ...getIconBtn(), padding: "3px 8px", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, fontWeight: 600, color: help[e.id] ? THEME.violet : THEME.muted }} title="Vaqtinchalik PIN berish">
-                          <KeyRound size={12} /> Vaqtinchalik PIN
-                        </button>
-                      )}
-                    </div>
+                    {accessCell(e)}
                   </td>
                   <td style={{ padding: "13px 16px" }}>
                     <Badge color={ROLE_BADGE(e.role).color} bg={ROLE_BADGE(e.role).bg}>
@@ -126,21 +183,7 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
                     </Badge>
                   </td>
                   <td style={{ padding: "13px 16px" }} data-emp-line={e.id}>
-                    {isAdmin && e.role !== "admin" ? (
-                      <select value={e.line === "UVONYX" || e.line === "common" ? e.line : "UVIXPRINT"} onChange={(ev) => setEmpLine(e, ev.target.value)} aria-label={`${e.name}: yo'nalish`}
-                        style={{ ...getInputStyle(), width: "auto", minWidth: 128, padding: "5px 8px", fontSize: 12.5, fontWeight: 700, color: e.line === "common" ? THEME.text : lineColor(e.line === "UVONYX" ? "UVONYX" : "UVIXPRINT", THEME.isDark) }}>
-                        {EMP_LINE_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.name}</option>)}
-                      </select>
-                    ) : <span style={{ fontSize: 12.5, fontWeight: 600, color: THEME.muted }}>{empLineLabel(e)}</span>}
-                    {e.line === "common" && (() => {
-                      const r = work?.[curMonth]?.[e.id];
-                      const tot = r ? r.UVIXPRINT + r.UVONYX : 0;
-                      return (
-                        <div data-emp-work={e.id} style={{ fontSize: 11.5, color: THEME.muted, marginTop: 4, whiteSpace: "nowrap" }} title="Oylik shu nisbatda bo'linadi (bajarilgan vazifalar)">
-                          {tot ? <>Shu oy: <b style={{ color: lineColor("UVIXPRINT", THEME.isDark) }}>{r.UVIXPRINT} UV</b> · <b style={{ color: lineColor("UVONYX", THEME.isDark) }}>{r.UVONYX} ON</b> → {Math.round((r.UVIXPRINT / tot) * 100)}% / {100 - Math.round((r.UVIXPRINT / tot) * 100)}%</> : "Shu oy bajarilgan ish yo'q"}
-                        </div>
-                      );
-                    })()}
+                    {lineCell(e)}
                   </td>
                   <td style={{ padding: "13px 16px", color: THEME.muted, fontSize: 12 }}>
                     {ROLE_DESCRIPTIONS[e.role] || ROLE_DESCRIPTIONS.operator}
@@ -148,10 +191,10 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
                   </td>
                   <td style={{ padding: "13px 16px" }}>
                     <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                    {isAdmin && e.role !== "admin" && (
+                    {canEditRights(e) && (
                       <button onClick={() => setEditEmp(e)} className="uvix-iconbtn" style={getIconBtn()} title="Rol va huquqlar" aria-label={`${e.name}: rol va huquqlar`} data-emp-edit={e.id}><Pencil size={14} /></button>
                     )}
-                    {e.id !== currentUser.id && canManage && (isAdmin || e.role !== "admin") && (
+                    {canDelete(e) && (
                       <button onClick={() => setConfirmDel(e)} className="uvix-iconbtn" style={getIconBtn()}><Trash2 size={14} color={THEME.rose} /></button>
                     )}
                     </div>
@@ -166,7 +209,20 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
           <div data-testid="audit-note" style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 16px", fontSize: 12, color: THEME.greenText, background: THEME.greenBg, borderBottom: `1px solid ${THEME.border}` }}>
             <Lock size={13} /> Jurnalni server yozadi — yozuvlarni o'zgartirib yoki o'chirib bo'lmaydi
           </div>
-          {auditLog.length === 0 ? <EmptyState text="Hozircha tarix yo'q" /> : (
+          {auditLog.length === 0 ? <EmptyState text="Hozircha tarix yo'q" /> : isMobile ? (
+            <div data-testid="audit-mlist">
+              {auditLog.map((l) => (
+                <div key={l.id} style={{ padding: "11px 14px", borderBottom: `1px solid ${THEME.border}` }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5 }}>
+                    <b style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.who}</b>
+                    <span style={{ color: THEME.muted, whiteSpace: "nowrap", flexShrink: 0 }}>{new Date(l.when).toLocaleString("uz-UZ", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                  </div>
+                  <div style={{ fontSize: 13.5, marginTop: 3, lineHeight: 1.4, color: /^Rad etildi/.test(l.what) ? THEME.rose : undefined, overflowWrap: "anywhere" }}>{l.src === "server" && <Lock size={11} style={{ verticalAlign: -1, marginRight: 5, color: THEME.dim }} aria-label="server yozuvi" />}{l.what}</div>
+                  {l.dev && <div style={{ fontSize: 11, color: THEME.dim, marginTop: 2 }}>{l.dev}</div>}
+                </div>
+              ))}
+            </div>
+          ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead>
                 <tr style={{ textAlign: "left", background: "transparent", borderBottom: `1.5px solid ${THEME.border}` }}>
@@ -189,6 +245,25 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
         </Card>
       )}
 
+      {sel && isMobile && !editEmp && !confirmDel && !temp && (
+        <Modal title={sel.name} onClose={() => setSelId(null)} width={440}>
+          <div data-testid="emp-sheet" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div>
+              <Badge color={ROLE_BADGE(sel.role).color} bg={ROLE_BADGE(sel.role).bg}>{roleLabel(sel.role)}</Badge>
+              <div style={{ fontSize: 12.5, color: THEME.muted, marginTop: 6, lineHeight: 1.45 }}>{ROLE_DESCRIPTIONS[sel.role] || ROLE_DESCRIPTIONS.operator}</div>
+              <PermChips e={sel} />
+            </div>
+            <Field label="Kirish">{accessCell(sel)}</Field>
+            <Field label="Yo'nalish"><div data-emp-line={sel.id}>{lineCell(sel)}</div></Field>
+            {(canEditRights(sel) || canDelete(sel)) && (
+              <div style={{ display: "grid", gridTemplateColumns: canEditRights(sel) && canDelete(sel) ? "1fr auto" : "1fr", gap: 8 }}>
+                {canEditRights(sel) && <Button onClick={() => setEditEmp(sel)} data-testid="emp-sheet-rights" style={{ height: 44 }}><Pencil size={14} /> Rol va huquqlar</Button>}
+                {canDelete(sel) && <Button variant="ghost" onClick={() => setConfirmDel(sel)} aria-label={`${sel.name}ni o'chirish`} style={{ height: 44, color: THEME.rose }}><Trash2 size={15} /></Button>}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
       {editEmp && <EmpRights emp={editEmp} onClose={() => setEditEmp(null)} onSave={(next) => { onSave(employees.map((x) => (x.id === next.id ? next : x))); setEditEmp(null); }} />}
       {modal && (
         <Modal title="Yangi xodim qo'shish" onClose={() => setModal(false)} width={440}>
