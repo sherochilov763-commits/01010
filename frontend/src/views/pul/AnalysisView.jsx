@@ -301,10 +301,10 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
             const can = isIn ? r.kind === "card" : r.kind === "tx";
             const warn = isIn ? r.cat === UNLINKED : isUncat(r);
             return (
-              <Fragment key={r.id}><label data-an-row={r.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
+              <Fragment key={r.id}><label data-an-row={r.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, ...(isMobile ? { flexWrap: "wrap", justifyContent: "flex-end", rowGap: 6 } : {}), padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
                 <input type="checkbox" checked={sel.has(r.id)} disabled={!can} onChange={() => toggle(r.id)} style={{ width: 16, height: 16, flexShrink: 0, opacity: can ? 1 : 0.3 }} aria-label="Tanlash" />
                 <span style={{ width: 46, fontSize: 12, color: THEME.muted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Number(String(r.date).slice(8))}-{MONTHS[Number(String(r.date).slice(5, 7)) - 1]?.slice(0, 3).toLowerCase()}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ flex: isMobile ? "1 1 200px" : 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title}</span>
                   <span style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, color: THEME.muted, minWidth: 0, flexWrap: "wrap" }}>
                     <span style={{ fontWeight: 600, padding: "0 6px", borderRadius: 5, background: r.kind === "removed" ? THEME.roseBg : warn ? THEME.amberBg : THEME.chip, color: r.kind === "removed" ? THEME.rose : warn ? THEME.amber : THEME.text }}>{warn && !isIn ? "⚠ " : ""}{r.cat || UNCAT}{r.sub && r.sub !== "Umumiy" ? ` / ${r.sub}` : ""}</span>
