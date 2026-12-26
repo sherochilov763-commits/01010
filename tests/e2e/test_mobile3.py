@@ -47,7 +47,12 @@ async def main():
             await m.locator("[data-testid=io-add]").click(); await m.wait_for_timeout(300)
             ok("Karta kirimi: yangi qator qo'shildi", await m.locator("[data-io-row]").count() >= 2)
             await no_over(m, "Karta kirimi"); await m.screenshot(path=S + "m3_kirim.png")
-            await m.keyboard.press("Escape"); await m.wait_for_timeout(500)
+            for _ in range(3):  # Kirim oynasi (va uning ostidagi ro'yxat) yopiladi
+                if not await m.locator(".uvix-modal-backdrop").count(): break
+                btn = m.locator(".uvix-modal-panel [aria-label=Yopish], .uvix-modal-panel button:has-text('Bekor qilish')").last
+                if await btn.count(): await btn.click()
+                else: await m.keyboard.press("Escape")
+                await m.wait_for_timeout(500)
         else:
             ok("Karta kirimi: Kirim tugmasi topildi", False)
         # 3. Xodimlar

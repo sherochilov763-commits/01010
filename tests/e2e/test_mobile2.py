@@ -43,7 +43,7 @@ async def main():
         m = await (await b.new_context(user_agent=IPH, device_scale_factor=2, **PHONE)).new_page(); m.on("pageerror", lambda e: errs.append("M:" + str(e)))
         await phone_login(m, "Aziza", "1234")
         await m.wait_for_selector("[data-testid=phone-report]", timeout=10000)
-        ok("bosh ekran = hisobot (salomlashish va takror kartalar yo'q)", await m.locator("[data-testid=today]").count() == 0 and await m.locator("[data-testid=today-cards]").count() == 0 and await m.locator("[data-testid=phone-report] [data-testid=dash-kpis]").count() == 1)
+        ok("bosh ekran = hisobot, tepada yangi pul kartasi (salomlashish va takror kartalar yo'q)", await m.locator("[data-testid=today]").count() == 0 and await m.locator("[data-testid=today-cards]").count() == 0 and await m.locator("[data-testid=phone-report] [data-testid=ph-hero]").count() == 1)
         ok("pastki menyuda «Dashboard»", (await m.locator(".uvix-bottomnav [data-tab=dashboard]").inner_text()).strip() == "Dashboard")
         ok("davr: 3 ta tugma, qatorlar ≥6", await m.locator("[data-testid=phone-report] [data-period]").count() == 3 and await m.locator("[data-prow]").count() >= 6)
         ok("Dashboard'ning «Diqqat» kartasi takrorlanmaydi", await m.locator("[data-testid=dash-attention]").count() == 0)
