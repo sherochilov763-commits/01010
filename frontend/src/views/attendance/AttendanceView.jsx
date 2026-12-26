@@ -1,4 +1,5 @@
 import { usePerms } from "../../lib/perms.jsx";
+import { heroStyle } from "../dashboard/PhoneOverview.jsx";
 import { ExportMenu } from "../../components/ExportMenu.jsx";
 import { Avatar as UiAvatar } from "../../components/ui.jsx";
 // AttendanceView.jsx — Davomat: admin uchun Bugun / Hafta / Oy / Sozlamalar, xodim uchun o'z tarixi.
@@ -256,14 +257,37 @@ function PeriodTab({ kind }) {
     );
   };
   const chip = (t, c, bold) => <span style={{ fontSize: 11.5, fontWeight: bold ? 700 : 600, color: c ? tintText(c) : THEME.muted, background: c ? `${c}1A` : THEME.surface, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>{t}</span>;
-  const phoneList = () => (
+  const phoneList = () => {
+    // Telefon (yangi ko'rinish): tepada bugungi holat — necha kishi keldi (davr bugunni o'z ichiga olsa)
+    const t0 = todayStr();
+    const tdays = from <= t0 && t0 <= to ? data.rows.map((r) => r.days.find((d) => d.date === t0)).filter(Boolean) : [];
+    const work = tdays.filter((d) => d.status !== "dayoff");
+    const came = work.filter((d) => d.in).length, late = work.filter((d) => d.status === "late").length, miss = work.filter((d) => ["absent", "notyet"].includes(d.status)).length;
+    const C = 2 * Math.PI * 27, frac = work.length ? came / work.length : 0;
+    return (
     <div data-testid="att-mlist" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {work.length > 0 && (
+        <div data-testid="att-today-hero" style={{ ...heroStyle(), padding: "14px 16px", display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ position: "relative", width: 64, height: 64, flexShrink: 0 }}>
+            <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.22)" strokeWidth="7" /><circle cx="32" cy="32" r="27" fill="none" stroke="#B8F5CB" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(C * frac).toFixed(1)} ${C.toFixed(1)}`} transform="rotate(-90 32 32)" /></svg>
+            <b style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 15, fontVariantNumeric: "tabular-nums" }}>{came}/{work.length}</b>
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12.5, opacity: 0.82 }}>Bugun ishda</div>
+            <div style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>{came} kishi keldi</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+              {late > 0 && <span style={{ fontSize: 11.5, background: "rgba(255,255,255,.16)", borderRadius: 8, padding: "2px 8px" }}>{late} kechikdi</span>}
+              {miss > 0 && <span style={{ fontSize: 11.5, background: "rgba(255,255,255,.16)", borderRadius: 8, padding: "2px 8px" }}>{miss} kelmadi</span>}
+            </div>
+          </div>
+        </div>
+      )}
       {data.rows.length === 0 && <Card><div style={{ color: THEME.muted, fontSize: 13 }}>Kuzatiladigan xodim yo'q.</div></Card>}
       {data.rows.map((r) => {
         const s = r.sum;
         const isOpen = open === r.employee.id;
         return (
-          <Card key={r.employee.id} style={{ padding: 0, overflow: "hidden" }}>
+          <Card key={r.employee.id} style={{ padding: 0, overflow: "hidden", borderRadius: 18 }}>
             <div role="button" tabIndex={0} data-testid="att-period-row" onClick={() => setOpen(isOpen ? null : r.employee.id)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(isOpen ? null : r.employee.id); }}
               style={{ padding: "11px 12px", display: "flex", flexDirection: "column", gap: 10, cursor: "pointer" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -292,7 +316,8 @@ function PeriodTab({ kind }) {
         );
       })}
     </div>
-  );
+    );
+  };
   const th = { fontSize: 11, fontWeight: 700, color: THEME.muted, textTransform: "uppercase", letterSpacing: 0.3, padding: "10px 10px", textAlign: "right", whiteSpace: "nowrap" };
   const td = { padding: "10px 10px", textAlign: "right", fontSize: 13, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
 

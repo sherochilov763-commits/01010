@@ -111,9 +111,13 @@ function StockTab({ state, onCount, onReload }) {
         <span>oxirgi {state.windowDays} kun buyurtmalari bo'yicha · ogohlantirish {lead} kun oldin</span>
         <button type="button" onClick={onReload} title="Yangilash" style={{ marginLeft: "auto", border: 0, background: "none", color: THEME.muted, cursor: "pointer" }}><RefreshCw size={16} /></button>
       </div>
+      {isMobile ? (
+        <div data-testid="paint-mlist" style={{ display: "flex", flexDirection: "column", gap: 10 }}>{items.map((it, i) => <PaintRow key={it.id} it={it} lead={lead} first={i === 0 && isWhite(it)} />)}</div>
+      ) : (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
         {items.map((it) => <PaintCard key={it.id} it={it} lead={lead} />)}
       </div>
+      )}
       <div style={{ fontSize: 12, color: THEME.muted, lineHeight: 1.55, display: "flex", gap: 8 }}>
         <Info size={14} style={{ flexShrink: 0, marginTop: 2 }} />
         <span>Qoldiq = oxirgi sanash + kirim − sarf. Sarf = buyurtmadagi m² × norma (ml/m²). Norma avval taxminiy; har ikki sanash orasidagi haqiqiy sarfdan o'zi aniqlashadi (<b>o'rganilgan</b> belgisi).</span>
@@ -130,6 +134,28 @@ function Banner({ tone, icon: Icon, children, action }) {
       <div style={{ flex: "1 1 240px" }}>{children}</div>
       {action}
     </div>
+  );
+}
+
+// Telefon (yangi ko'rinish): bitta qator — rang doirasi, nomi, necha kunga yetadi, litr, daraja chizig'i
+function PaintRow({ it, lead, first }) {
+  const s = STATUS[it.status];
+  const scale = Math.max(lead * 3, 60);
+  const pct = it.daysLeft == null ? (it.stock > 0 ? 100 : 0) : Math.min(100, (it.daysLeft / scale) * 100);
+  const warn = it.status === "low" || it.status === "empty";
+  const note = it.status === "unknown" ? "qoldiq noma'lum" : it.status === "empty" ? "tugagan" : it.daysLeft == null ? "sarf yo'q" : `${it.daysLeft} kunga yetadi`;
+  return (
+    <Card data-paint={it.id} style={{ padding: "12px 13px", borderRadius: 18, border: first ? `1.5px solid ${THEME.border2 || THEME.border}` : undefined }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <span style={{ width: 30, height: 30, borderRadius: "50%", background: it.color, flexShrink: 0, border: `1px solid ${THEME.border}` }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</div>
+          <div style={{ fontSize: 12, color: warn ? tintText(s.color) : THEME.muted, fontWeight: warn ? 700 : 500 }}>{note}{it.recommend > 0 && warn ? ` · ${L(it.recommend)} buyurtma qiling` : ""}</div>
+        </div>
+        <div style={{ fontWeight: 700, fontSize: 16, fontFamily: THEME.fontNum, whiteSpace: "nowrap", color: it.stock <= 0 ? THEME.rose : THEME.text }}>{L(Math.max(0, it.stock))}</div>
+      </div>
+      <div style={{ height: 8, borderRadius: 5, background: THEME.chip, overflow: "hidden", marginTop: 10 }}><div style={{ height: "100%", width: `${pct}%`, background: warn ? s.color : isWhite(it) ? THEME.blue : it.color, borderRadius: 5 }} /></div>
+    </Card>
   );
 }
 
