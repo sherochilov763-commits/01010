@@ -2,8 +2,8 @@
 // rasxod (dumaloq), to'lov turlari, oylik xarajatlar, qarz yoshi, ishlab chiqarish, mijozlar va chek; ixtiyoriylar.
 import { CountUp } from "../../components/Ambient.jsx";
 import { useMemo, useState } from "react";
-import { AlertTriangle, Banknote, CheckCircle2, ChevronRight, CircleDashed, Clock, CreditCard, Landmark, Maximize2, Package, Palette, Plus, Send, ShieldCheck, Trash2, Trophy, Wallet } from "lucide-react";
-import { Button, Card, Modal, getInputStyle } from "../../components/ui.jsx";
+import { AlertTriangle, Banknote, CheckCircle2, ChevronDown, ChevronRight, CircleDashed, Clock, CreditCard, Landmark, Maximize2, Package, Palette, Plus, Send, ShieldCheck, Trash2, Trophy, Wallet } from "lucide-react";
+import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { fmt, localDateStr, money } from "../../lib/format.js";
 import { LINE_META, lineColor } from "../../lib/lines.js";
 import { PROD_LABEL, prodColors } from "../../lib/production.js";
@@ -139,10 +139,57 @@ export function ManagersModal({ ms, hl, plans, canEdit, onSavePlans, onClose, on
   const th = (t, al = "right", on = false) => <th style={{ padding: "8px 10px", fontSize: 11.5, color: on ? THEME.blue || THEME.violet : THEME.muted, fontWeight: on ? 800 : 600, textAlign: al, whiteSpace: "nowrap" }}>{t}</th>;
   const td = (v, on, cnt) => <td style={{ padding: "10px", textAlign: "right", fontVariantNumeric: "tabular-nums", background: on ? (THEME.isDark ? "#1E3A5F55" : "#F2F7FF") : undefined, whiteSpace: "nowrap" }}><b style={{ color: v ? THEME.text : THEME.dim }}>{v ? fmt(v) : "—"}</b>{cnt ? <small style={{ display: "block", fontSize: 10.5, color: THEME.muted }}>{cnt} ta to'lov</small> : null}</td>;
   const save = () => { const next = {}; for (const [k, v] of Object.entries(draft)) { const n = parseInt(String(v).replace(/\D/g, ""), 10); if (n > 0) next[k] = n; } onSavePlans(next); setEditing(false); };
+  const phone = useIsMobile();
+  const [openM, setOpenM] = useState(null);
+  const planInput = (r) => <input value={draft[r.name] || ""} onChange={(e) => setDraft((d) => ({ ...d, [r.name]: fmt(parseInt(e.target.value.replace(/\D/g, ""), 10) || 0) }))} inputMode="numeric" placeholder="reja, so'm" data-plan={r.name} style={{ ...getInputStyle(), height: 32, padding: "0 8px", fontSize: 12.5 }} />;
+  // Telefon: har menejer — karta (tanlangan davr tushumi + reja %); bosilsa davrlar va 8 haftalik grafik
+  const hlKey = rangeLabel && hl === "x" ? "x" : ["d", "w", "m"].includes(hl) ? hl : "m";
+  const hlName = { d: "Bugun", w: "Hafta", m: "Oy boshidan", x: rangeLabel }[hlKey];
+  const phoneList = () => (
+    <div data-testid="managers-mlist" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {ms.rows.map((r, i) => {
+        const plan = plans?.[r.name];
+        const on = openM === r.name;
+        const pct = plan > 0 ? Math.round((r.m / plan) * 100) : null;
+        return (
+          <div key={r.name} data-manager-card={r.name} style={{ border: `1px solid ${THEME.border}`, borderRadius: 12, overflow: "hidden", background: THEME.card }}>
+            <button type="button" onClick={() => setOpenM(on ? null : r.name)} aria-expanded={on}
+              style={{ display: "flex", flexDirection: "column", gap: 7, width: "100%", padding: "10px 12px", border: 0, background: "none", textAlign: "left", fontFamily: "inherit", color: THEME.text, cursor: "pointer" }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 9, width: "100%" }}>
+                <span style={{ width: 14, color: THEME.dim, fontWeight: 800, fontSize: 12 }}>{i + 1}</span><Av name={r.name} size={28} />
+                <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 14 }}>{r.name}{i === 0 && r.m > 0 && <Trophy size={13} color="#D97706" style={{ marginLeft: 5, verticalAlign: -2 }} />}</b>
+                <span style={{ textAlign: "right" }}><b style={{ fontSize: 15, fontVariantNumeric: "tabular-nums", color: r[hlKey] ? THEME.text : THEME.dim }}>{r[hlKey] ? mln(r[hlKey]) : "—"}</b><small style={{ display: "block", fontSize: 10.5, color: THEME.muted }}>{hlName}</small></span>
+                {on ? <ChevronDown size={15} color={THEME.muted} /> : <ChevronRight size={15} color={THEME.muted} />}
+              </span>
+              {pct != null && !editing && <span style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
+                <span style={{ flex: 1, height: 6, borderRadius: 3, background: THEME.chip }}><i style={{ display: "block", height: "100%", width: `${Math.min(100, pct)}%`, background: avColor(r.name), borderRadius: 3 }} /></span>
+                <small style={{ fontSize: 11, color: THEME.muted, whiteSpace: "nowrap" }}>{pct}% · reja {mln(plan)}</small>
+              </span>}
+            </button>
+            {editing && <div style={{ padding: "0 12px 10px" }}>{planInput(r)}</div>}
+            {on && (
+              <div data-testid="manager-detail" style={{ padding: "8px 12px 12px", borderTop: `1px solid ${THEME.border}`, background: THEME.surface }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px 12px", fontSize: 12.5 }}>
+                  {[["Bugun", r.d, r.dc], ["Hafta", r.w], ["Oy boshidan", r.m, r.mc], ...(rangeLabel ? [[rangeLabel, r.x]] : []), ["O'tgan oy (shu kunlar)", r.prevM]].map(([l, v, c]) => (
+                    <div key={l}><div style={{ fontSize: 11, color: THEME.muted }}>{l}</div><b style={{ fontVariantNumeric: "tabular-nums", color: v ? THEME.text : THEME.dim }}>{v ? fmt(v) : "—"}</b>{c ? <small style={{ fontSize: 10.5, color: THEME.muted }}> · {c} ta</small> : null}</div>
+                  ))}
+                </div>
+                <div style={{ fontSize: 11, color: THEME.muted, margin: "10px 0 4px" }}>8 hafta</div>
+                <Spark values={r.weeks} color={avColor(r.name)} w={300} h={40} fluid />
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{ display: "flex", alignItems: "center", padding: "10px 12px", borderRadius: 12, border: `1.5px solid ${THEME.text}` }}>
+        <b style={{ flex: 1 }}>Jami</b><span style={{ textAlign: "right" }}><b style={{ fontSize: 15, fontVariantNumeric: "tabular-nums" }}>{ms.total[hlKey] ? mln(ms.total[hlKey]) : "—"}</b><small style={{ display: "block", fontSize: 10.5, color: THEME.muted }}>{hlName}</small></span>
+      </div>
+    </div>
+  );
   return (
     <Modal title="Menejerlar — tushum" onClose={onClose} width={980}>
-      <div style={{ fontSize: 12.5, color: THEME.muted, marginBottom: 10 }}>Buyurtma mas'uli bo'yicha · to'lov kelgan sana bo'yicha · ko'k ustun — tepada tanlangan davr</div>
-      <div style={{ overflowX: "auto" }} className="uvix-scroll">
+      <div style={{ fontSize: 12.5, color: THEME.muted, marginBottom: 10 }}>{phone ? "Buyurtma mas'uli bo'yicha, to'lov kelgan sana bo'yicha. Kartani bosing: davrlar va 8 haftalik grafik." : "Buyurtma mas'uli bo'yicha · to'lov kelgan sana bo'yicha · ko'k ustun — tepada tanlangan davr"}</div>
+      {phone ? phoneList() : <div style={{ overflowX: "auto" }} className="uvix-scroll">
         <table data-testid="managers-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 760 }}>
           <thead><tr style={{ borderBottom: `1px solid ${THEME.border}` }}>{th("Menejer", "left")}{th("Bugun", "right", hl === "d")}{th("Hafta (du–bugun)", "right", hl === "w")}{th("Oy boshidan", "right", hl === "m")}{rangeLabel ? th(rangeLabel, "right", hl === "x") : null}{th("O'tgan oy (shu kunlar)")}{th("Oylik reja", "left")}{th("8 hafta", "left")}</tr></thead>
           <tbody>
@@ -153,7 +200,7 @@ export function ManagersModal({ ms, hl, plans, canEdit, onSavePlans, onClose, on
                   <td style={{ padding: "10px" }}><span style={{ display: "flex", alignItems: "center", gap: 9 }}><span style={{ width: 14, color: THEME.dim, fontWeight: 800, fontSize: 12 }}>{i + 1}</span><Av name={r.name} size={28} /><b>{r.name}</b>{i === 0 && r.m > 0 && <Trophy size={14} color="#D97706" />}</span></td>
                   {td(r.d, hl === "d", r.dc)}{td(r.w, hl === "w")}{td(r.m, hl === "m", r.mc)}{rangeLabel ? td(r.x, hl === "x") : null}{td(r.prevM, false)}
                   <td style={{ padding: "10px", width: 170 }}>
-                    {editing ? <input value={draft[r.name] || ""} onChange={(e) => setDraft((d) => ({ ...d, [r.name]: fmt(parseInt(e.target.value.replace(/\D/g, ""), 10) || 0) }))} inputMode="numeric" placeholder="reja, so'm" data-plan={r.name} style={{ ...getInputStyle(), height: 32, padding: "0 8px", fontSize: 12.5 }} />
+                    {editing ? planInput(r)
                       : plan > 0 ? <><span style={{ display: "block", height: 7, borderRadius: 4, background: THEME.chip }}><i style={{ display: "block", height: "100%", width: `${Math.min(100, (r.m / plan) * 100)}%`, background: avColor(r.name), borderRadius: 4 }} /></span><small style={{ fontSize: 11, color: THEME.muted }}>{Math.round((r.m / plan) * 100)}% · reja {mln(plan)}</small></> : <small style={{ color: THEME.dim }}>reja yo'q</small>}
                   </td>
                   <td style={{ padding: "10px" }}><Spark values={r.weeks} color={avColor(r.name)} w={80} h={24} /></td>
@@ -165,7 +212,7 @@ export function ManagersModal({ ms, hl, plans, canEdit, onSavePlans, onClose, on
             </tr>
           </tbody>
         </table>
-      </div>
+      </div>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14, flexWrap: "wrap" }}>
         {onExport && <Button variant="ghost" onClick={onExport}>Excel ↓</Button>}
         {canEdit && (editing ? <><Button variant="ghost" onClick={() => setEditing(false)}>Bekor</Button><Button onClick={save} data-testid="plans-save">Rejani saqlash</Button></> : <Button variant="ghost" onClick={() => setEditing(true)} data-testid="plans-edit">Oylik reja qo'yish</Button>)}
@@ -351,10 +398,28 @@ export function FixedCostsModal({ items, categories, onSave, onClose }) {
   const total = rows.reduce((s, x) => s + (parseInt(String(x.amountStr).replace(/\D/g, ""), 10) || 0), 0);
   const save = () => onSave(rows.map((x) => ({ id: x.id || `f${Math.random().toString(36).slice(2, 8)}`, name: String(x.name || "").trim().slice(0, 60), amount: parseInt(String(x.amountStr).replace(/\D/g, ""), 10) || 0, category: x.category || "", subcategory: x.subcategory || "", day: Math.min(31, Math.max(1, parseInt(x.day, 10) || 1)) })).filter((x) => x.name && x.amount > 0));
   const inp = { ...getInputStyle(), height: 34, padding: "0 9px", fontSize: 13 };
+  const phone = useIsMobile();
+  const del = (i) => setRows((r) => r.filter((_, j) => j !== i));
   return (
     <Modal title="Doimiy xarajatlar" onClose={onClose} width={720}>
       <div style={{ fontSize: 12.5, color: THEME.muted, lineHeight: 1.5, marginBottom: 10 }}>Har oy takrorlanadigan xarajatlar (ijara, ish haqi, kommunal…). Rasxod bo'limida <b style={{ color: THEME.text }}>shu kategoriyadan</b> chiqim kiritilsa — avtomatik «to'landi» bo'ladi. Haqiqatda ko'proq to'lansa — haqiqiysi hisoblanadi. Ish haqini bitta qatorda (hammaniki) yozish mumkin.</div>
-      <div style={{ overflowX: "auto" }} className="uvix-scroll">
+      {phone ? (
+        <div data-testid="fixed-mlist" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {rows.map((x, i) => (
+            <div key={x.id || i} data-fixed-row={i} style={{ border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 10, display: "flex", flexDirection: "column", gap: 7, background: THEME.card }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <input value={x.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="Nomi (masalan, Ijara)" aria-label="Nomi" style={{ ...inp, fontWeight: 600 }} />
+                <button type="button" aria-label="O'chirish" onClick={() => del(i)} style={{ border: 0, background: "none", color: THEME.muted, cursor: "pointer", padding: 6, flexShrink: 0 }}><Trash2 size={16} /></button>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <label style={{ flex: 1, minWidth: 0, fontSize: 11, color: THEME.muted }}>Oylik summa<input value={x.amountStr} onChange={(e) => set(i, "amountStr", fmt(parseInt(e.target.value.replace(/\D/g, ""), 10) || 0))} inputMode="numeric" placeholder="0" style={{ ...inp, textAlign: "right", marginTop: 3 }} /></label>
+                <label style={{ width: 84, flexShrink: 0, fontSize: 11, color: THEME.muted }}>To'lov kuni<input value={x.day || ""} onChange={(e) => set(i, "day", e.target.value.replace(/\D/g, "").slice(0, 2))} inputMode="numeric" placeholder="5" style={{ ...inp, textAlign: "center", marginTop: 3 }} /></label>
+              </div>
+              <select value={x.category || ""} onChange={(e) => set(i, "category", e.target.value)} aria-label="Rasxod kategoriyasi" style={inp}><option value="">— rasxod kategoriyasi —</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            </div>
+          ))}
+        </div>
+      ) : <div style={{ overflowX: "auto" }} className="uvix-scroll">
         <table data-testid="fixed-table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 600 }}>
           <thead><tr>{[["Nomi", "left"], ["Oylik summa", "right"], ["Rasxod kategoriyasi", "left"], ["To'lov kuni", "left"], ["", "left"]].map(([t, a]) => <th key={t} style={{ padding: "6px", fontSize: 11.5, color: THEME.muted, fontWeight: 600, textAlign: a }}>{t}</th>)}</tr></thead>
           <tbody>
@@ -364,12 +429,12 @@ export function FixedCostsModal({ items, categories, onSave, onClose }) {
                 <td style={{ padding: 4, width: 150 }}><input value={x.amountStr} onChange={(e) => set(i, "amountStr", fmt(parseInt(e.target.value.replace(/\D/g, ""), 10) || 0))} inputMode="numeric" placeholder="0" style={{ ...inp, textAlign: "right" }} /></td>
                 <td style={{ padding: 4, width: 200 }}><select value={x.category || ""} onChange={(e) => set(i, "category", e.target.value)} style={inp}><option value="">— kategoriya —</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}</select></td>
                 <td style={{ padding: 4, width: 100 }}><input value={x.day || ""} onChange={(e) => set(i, "day", e.target.value.replace(/\D/g, "").slice(0, 2))} inputMode="numeric" placeholder="5" style={{ ...inp, textAlign: "center" }} title="Har oyning nechanchi sanasi" /></td>
-                <td style={{ padding: 4, width: 36 }}><button type="button" aria-label="O'chirish" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} style={{ border: 0, background: "none", color: THEME.muted, cursor: "pointer" }}><Trash2 size={15} /></button></td>
+                <td style={{ padding: 4, width: 36 }}><button type="button" aria-label="O'chirish" onClick={() => del(i)} style={{ border: 0, background: "none", color: THEME.muted, cursor: "pointer" }}><Trash2 size={15} /></button></td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
       <div style={{ display: "flex", alignItems: "center", marginTop: 10 }}>
         <button type="button" data-testid="fixed-add" onClick={() => setRows((r) => [...r, { id: `f${Date.now().toString(36)}`, name: "", amountStr: "", category: "", day: "" }])} style={{ border: 0, background: "none", color: THEME.blue || THEME.violet, fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>+ Xarajat qo'shish</button>
         <span style={{ marginLeft: "auto", fontSize: 13 }}>Jami oyiga <b>{fmt(total)}</b></span>
