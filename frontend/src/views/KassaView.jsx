@@ -23,6 +23,7 @@ import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport
 import { fmt, localDateStr, money, shortDateUz, todayStr, uid } from "../lib/format.js";
 import { THEME } from "../theme.js";
 import { usePerms } from "../lib/perms.jsx";
+import { heroStyle } from "./dashboard/PhoneOverview.jsx";
 
 const sgn = (v) => (v < 0 ? "−" : "") + fmt(Math.abs(Math.round(v)));
 const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(Math.round(v)));
@@ -174,6 +175,33 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       <div style={{ fontSize: 12, color: THEME.muted }}>Kichik qator: boshida · kirim · chiqim · o'tkazma (mln so'm)</div>
     </div>
   );
+  // Telefon: haftalik kirim-chiqim (oy tanlanganda)
+  const weeksCard = () => {
+    const wk = [0, 0, 0, 0].map(() => ({ in: 0, out: 0 }));
+    for (const m of moves) { if (m.kind !== "in" && m.kind !== "out") continue; const d = Number(String(m.date).slice(8, 10)) || 1; wk[Math.min(3, Math.floor((d - 1) / 7))][m.kind] += m.amount; }
+    const wmax = Math.max(1, ...wk.map((w) => Math.max(w.in, w.out)));
+    const per0 = per.range?.from ? Number(per.range.from.slice(8, 10)) : 1;
+    const showWk = per.mode === "month" && per0 === 1 && moves.length > 0;
+    const endD = per.range?.to ? Number(per.range.to.slice(8, 10)) : 31;
+    if (!showWk) return null;
+    return (
+      <Card data-testid="kassa-weeks" style={{ padding: 14, borderRadius: 20 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}><b style={{ fontSize: 15, flex: 1 }}>Kirim va chiqim · haftalar</b>
+              <span style={{ fontSize: 11.5, color: THEME.muted, display: "inline-flex", gap: 10 }}><span><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: THEME.green }} /> Kirim</span><span><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: THEME.rose, opacity: 0.75 }} /> Chiqim</span></span></div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, alignItems: "end", height: 120 }}>
+              {wk.map((w, i) => (
+                <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, height: "100%", justifyContent: "flex-end" }}>
+                  <div style={{ display: "flex", gap: 4, alignItems: "flex-end", height: 92 }}>
+                    <i title={`Kirim ${fmt(w.in)}`} style={{ width: 16, height: `${(w.in / wmax) * 100}%`, minHeight: w.in ? 3 : 0, background: THEME.green, borderRadius: 5 }} />
+                    <i title={`Chiqim ${fmt(w.out)}`} style={{ width: 16, height: `${(w.out / wmax) * 100}%`, minHeight: w.out ? 3 : 0, background: THEME.rose, opacity: 0.75, borderRadius: 5 }} />
+                  </div>
+                  <span style={{ fontSize: 10.5, color: THEME.muted, whiteSpace: "nowrap" }}>{[`1–7`, `8–14`, `15–21`, `22–${endD}`][i]}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+    );
+  };
   const table = (ls, key) => phone ? phoneTable(ls, key) : (
     <Card key={key} style={{ padding: 0, overflow: "hidden" }}>
       <div style={{ overflowX: "auto" }} className="uvix-scroll">
@@ -372,9 +400,40 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           <Button onClick={() => setOpening(true)} data-testid="opening-open">Boshlang'ich qoldiq</Button>
         </div>
       )}
+      {cur === "bal" && phone && (() => {
+        // Telefon (yangi ko'rinish): tepada kassadagi jami pul to'liq, kirim/chiqim kichik (mln); ostida haftalik kirim-chiqim
+        return <>
+          <div data-testid="kassa-hero" style={heroStyle()}>
+            <div style={{ fontSize: 12.5, opacity: 0.82 }}>Kassadagi pul · hozir</div>
+            <div data-testid="kassa-hero-total" style={{ fontSize: "clamp(30px, 9.4vw, 36px)", fontWeight: 800, letterSpacing: -1, lineHeight: 1.1, margin: "4px 0 2px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: tot.close < 0 ? "#FFC2BD" : "#fff" }}>{sgn(tot.close)}<small style={{ fontSize: 15, fontWeight: 600, opacity: 0.75, letterSpacing: 0, marginLeft: 5 }}>so'm</small></div>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              {[["↓ Kirim", "+" + mln(tot.in)], ["↑ Chiqim", tot.out ? "−" + mln(tot.out) : "0"]].map(([l, v]) => (
+                <div key={l} style={{ flex: 1, background: "rgba(255,255,255,.13)", borderRadius: 14, padding: "8px 10px" }}><div style={{ fontSize: 11, opacity: 0.78 }}>{l} · {periodLabel.toLowerCase()}</div><b style={{ fontSize: 14.5, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{v}</b></div>
+              ))}
+            </div>
+          </div>
+        </>;
+      })()}
       {cur === "bal" && (
         <div role="tablist" aria-label="Hamyonlar" data-testid="pul-wallets" className="uvix-noscrollbar" style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 2 }}>
-          {strip.map((x) => { const on = curW?.key === x.key; const I = x.icon; return (
+          {strip.map((x) => { const on = curW?.key === x.key; const I = x.icon;
+            // Telefon (yangi ko'rinish): har hamyon o'z rangidagi karta — UVIXPRINT ko'k, UVONYX zangori
+            if (phone) {
+              const wl = x.kind === "card" ? cardsCfg[x.card]?.line : x.line;
+              const g = wl === "UVONYX" ? (x.type === "bank" ? ["#1F7A86", "#0F4D57"] : ["#13917D", "#0A5E50"]) : wl === "common" ? ["#5B5FC7", "#33357E"] : x.kind === "card" ? ["#3D5FC2", "#22357E"] : x.type === "bank" ? ["#2F55B8", "#1A3274"] : ["#2B6BE0", "#1747A8"];
+              return (
+                <button key={x.key} type="button" role="tab" aria-selected={on} data-w={x.key} onClick={() => { setWsel(x.key); if (section === "card" && x.kind === "cash") onSection?.("kassa"); }}
+                  style={{ flex: "0 0 72%", maxWidth: 270, minHeight: 112, textAlign: "left", fontFamily: "inherit", color: "#fff", cursor: "pointer", border: 0, borderRadius: 20, padding: "13px 15px", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden", scrollSnapAlign: "start",
+                    background: `linear-gradient(150deg, ${g[0]}, ${g[1]})`, boxShadow: on ? `0 0 0 2.5px ${THEME.card}, 0 0 0 4.5px ${g[0]}` : "none", opacity: on ? 1 : 0.9 }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600, opacity: 0.92, minWidth: 0 }}><I size={13} style={{ flexShrink: 0 }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.label}</span>{x.sub ? <span style={{ opacity: 0.75, flexShrink: 0 }}>· {x.sub}</span> : null}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "auto" }}>
+                    <span data-w-bal style={{ fontSize: 22, fontWeight: 800, letterSpacing: -0.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: x.bal < 0 ? "#FFC2BD" : "#fff" }}>{x.bal == null ? "—" : sgn(x.bal)}</span>
+                    {x.open ? <span data-w-open={x.open} title="Belgilash kerak" style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, background: "rgba(255,255,255,.22)", color: "#fff", borderRadius: 6, padding: "1px 7px" }}>{x.open}</span> : null}
+                  </span>
+                </button>
+              );
+            }
+            return (
             <button key={x.key} type="button" role="tab" aria-selected={on} data-w={x.key} onClick={() => { setWsel(x.key); if (section === "card" && x.kind === "cash") onSection?.("kassa"); }}
               style={{ flex: "0 0 auto", minWidth: 150, textAlign: "left", fontFamily: "inherit", color: THEME.text, cursor: "pointer", background: THEME.card, border: `1px solid ${on ? THEME.blue : THEME.border}`, boxShadow: on ? `0 0 0 1px ${THEME.blue}` : THEME.shadowSm, borderRadius: 14, padding: "10px 13px", maxWidth: 220 }}>
               <div style={{ fontSize: 12, color: THEME.muted, display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", minWidth: 0 }}><I size={13} style={{ flexShrink: 0 }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{x.label}</span>{x.sub ? <span style={{ opacity: 0.7, flexShrink: 0 }}>· {x.sub}</span> : null}</div>
@@ -390,6 +449,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
             style={{ flex: "0 0 auto", fontFamily: "inherit", color: THEME.muted, cursor: "pointer", background: "transparent", border: 0, padding: "10px 6px", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>Hisob boshi: {start.slice(8)}.{start.slice(5, 7)}.{start.slice(0, 4)}</button>}
         </div>
       )}
+      {cur === "bal" && phone && weeksCard()}
       {cur === "bal" && curW?.kind === "card" && (cardView ? cardView(curW.card, setCardData, { onBindChat: isAdmin ? (t) => openBind(t.dir === "out" ? "out" : "in", { id: t.id }, null) : null, rowApi }) : null)}
       {cur === "in" && isAdmin && (
         <div role="group" aria-label="Kirimlar" data-testid="in-sub" style={{ display: "inline-flex", alignSelf: "flex-start", gap: 2, background: THEME.chip, borderRadius: 10, padding: 3 }}>
