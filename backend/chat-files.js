@@ -77,7 +77,7 @@ function createChatFiles({ db, getStmt, upsertStmt, store, uploadsDir, dbPath, n
   function otherText() {
     const parts = [];
     for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()) {
-      if (name === MSG_TABLE || name === "photo_archive") continue; // chat xabarlari — alohida; arxiv ro'yxati — «biriktirilgan» degani emas
+      if (name === MSG_TABLE || name === "photo_archive" || name === "photo_uploads") continue; // chat xabarlari — alohida; arxiv ro'yxati — «biriktirilgan» degani emas
       try {
         for (const row of db.prepare(`SELECT * FROM "${name.replace(/"/g, "")}"`).iterate()) {
           if (name === "kv_store" && (row.key === KEY_MSGS || row.key === KEY_MSGS_BAK)) continue;

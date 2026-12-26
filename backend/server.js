@@ -391,7 +391,8 @@ const attPhotoStore = {
     return removed;
   },
 };
-const staffBot = require("./telegram-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin });
+const staffBot = require("./telegram-bot")(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin,
+  onStuck: (n) => notifications.emit("system", { title: "Telegram bilan aloqa yo'q", body: `${n} ta xabar navbatda — aloqa tiklansa o'zi yuboriladi.`, view: "settings" }) });
 // 188: Telegram mini-ilova (naqd kalendar) — Telegram imzosi bilan kirish (parolsiz). Faqat Telegram'i ulangan rahbar / katta menejer.
 app.post("/api/tg-webapp/auth", (req, res) => {
   const ip = req.ip || "x";
@@ -666,15 +667,23 @@ require("./order-remind").createOrderReminder({
 const onOrderReady = (order) => customerMsg.sendReady(order).catch((e) => console.error("Mijozga «tayyor» xabari:", e.message));
 // Jamoa «Muhokama» chati (128-eskiz): lid/buyurtma bo'yicha ichki chat, mijoz ko'rmaydi
 const teamChat = require("./team-chat").registerTeamChat(app, { db, getStmt, upsertStmt, readEmployees, requireAuth, isWorker, uploadsDir: UPLOADS_DIR, multer, notifyEmployee: (id, text) => staffBot.sendToEmployee(id, text) });
-registerTaskRoutes(app, { getStmt, upsertStmt, readEmployees, requireAuth, isWorker, onOrderReady, onTaskEvent: (thread, text) => { teamChat.system(thread, text); if (tgGroup.takes("tasks")) tgGroup.post("tasks", escHtml(text)).catch(() => {}); } });
+const taskButtonsApi = registerTaskRoutes(app, { getStmt, upsertStmt, readEmployees, requireAuth, isWorker, onOrderReady, onTaskEvent: (thread, text) => { teamChat.system(thread, text); if (tgGroup.takes("tasks")) tgGroup.post("tasks", escHtml(text)).catch(() => {}); } });
 
 // ==================== Vazifalar (o'lchov, montaj, yetkazish) ====================
 jobsApi = require("./jobs")(app, {
   getStmt, upsertStmt, readEmployees, requireAuth, isWorker, upload,
-  sendToEmployee: (id, text) => (tgAllowed(id, "tasks") ? staffBot.sendToEmployee(id, text) : Promise.resolve(false)),
+  sendToEmployee: (id, text, extra) => (tgAllowed(id, "tasks") ? staffBot.sendToEmployee(id, text, extra) : Promise.resolve(false)),
   appUrl: () => { try { return JSON.parse(getStmt.get("uvix:attConfig")?.value || "{}").appUrl || ""; } catch { return ""; } },
   interval: process.env.UVIX_JOBS_MS ? Number(process.env.UVIX_JOBS_MS) : 20000,
 });
+
+// Vazifani Telegram tugmasi bilan belgilash — «Boshladim» / «Tugatdim» (task-buttons.js). Foydalanuvchi requireAuth'dagidek: joriy rol va huquqlar bilan
+const botUser = (e) => { const u = { sub: e.id, id: e.id, name: e.name, role: e.role, line: e.line }; u.perms = permsApi.resolve(e, readRolesCfg()); const base = linesApi.scopeOf(u, e); u.lineScope = base && u.perms["orders.view"] === "all" ? null : base; return u; };
+const asUser = (src) => ({ get: src.get, set: (id, emp, state) => src.set(id, botUser(emp), state) });
+staffBot.onMessage(require("./task-buttons").createTaskButtons({
+  bot: staffBot, readEmployees, sources: { t: asUser(taskButtonsApi), j: asUser(jobsApi.buttons) }, hm: () => tashkentNow().hm,
+  appUrl: () => { try { return JSON.parse(getStmt.get("uvix:attConfig")?.value || "{}").appUrl || ""; } catch { return ""; } },
+}).handle, true); // ovozli ish jurnalidan oldin
 
 // ==================== Kuzatuv (faqat ish vaqtida) va vazifa joylari ====================
 geoApi = require("./geo")(app, {
@@ -748,7 +757,7 @@ const SETTINGS_FIELDS_BY_PERM = { "sys.sales": ["lineProfiles", "usdRate", "usdR
 const USER_WRITABLE_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:audit", "uvix:customers", "uvix:categories", "uvix:settings", "uvix:employees"]);
 // Hech kim KV orqali o'qiy/yoza olmaydigan ichki kalitlar
 function isInternalKey(key) {
-  return key.startsWith("uvix:bizBot") || key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashTemplates" || key === "uvix:catKeywords" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:backupState" || key === "uvix:photoArchive" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
+  return key.startsWith("uvix:bizBot") || key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashTemplates" || key === "uvix:catKeywords" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:backupState" || key === "uvix:photoArchive" || key === "uvix:tgOutbox" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
 }
 function sanitizeEmployeesForClient(list, user) {
   // PIN (hatto hash ham) hech qachon brauzerga yuborilmaydi; boshqalarning email'ini faqat admin ko'radi
@@ -770,11 +779,18 @@ function sanitizeSettingsForClient(settings, isAdmin, user) {
 }
 
 // ==================== Foto hisobot (buyurtma rasmlari) ====================
+// Kim yuklagani — o'chirish huquqi uchun (photo_uploads); eski rasmlarda buyurtmadagi uploadedBy qaraladi
+db.exec("CREATE TABLE IF NOT EXISTS photo_uploads (name TEXT PRIMARY KEY, by_id TEXT NOT NULL, at TEXT NOT NULL)");
+const photoOwner = {
+  set: (name, user) => db.prepare("INSERT OR REPLACE INTO photo_uploads (name, by_id, at) VALUES (?, ?, ?)").run(name, String(user.id), new Date().toISOString()),
+  get: (name) => db.prepare("SELECT by_id FROM photo_uploads WHERE name = ?").get(name)?.by_id || null,
+};
 app.post("/api/photos/upload", requireAuth, requireStaff, (req, res) => {
   upload.array("photos", 10)(req, res, (err) => {
     if (err) return res.status(400).json({ error: "upload_failed", message: err.message });
     const files = req.files || [];
     if (files.length === 0) return res.status(400).json({ error: "no_files" });
+    for (const f of files) photoOwner.set(f.filename, req.user);
     const results = files.map((f) => ({
       id: path.parse(f.filename).name,
       filename: f.filename,
@@ -811,8 +827,22 @@ app.get("/api/photos/:filename", (req, res) => {
 app.delete("/api/photos/:filename", requireAuth, requireStaff, (req, res) => {
   const filename = req.params.filename.replace(/[^a-zA-Z0-9.]/g, "");
   const filePath = path.join(UPLOADS_DIR, filename);
-  if (filePath.startsWith(UPLOADS_DIR) && fs.existsSync(filePath)) {
-    fs.unlinkSync(filePath);
+  if (!filename || !filePath.startsWith(UPLOADS_DIR) || !fs.existsSync(filePath)) return res.json({ ok: true });
+  // RIP Arxiv rasmlari hech qachon o'chirilmaydi (rahbar ham)
+  if (db.prepare("SELECT 1 FROM rip_jobs WHERE thumb = ?").get(filename)) return res.status(403).json({ error: "rip_photo", message: "RIP Arxiv rasmini o'chirib bo'lmaydi" });
+  let order = null, photo = null;
+  try { for (const o of JSON.parse(getStmt.get("uvix:orders")?.value || "[]")) { const p = (o?.photos || []).find((x) => x && (x.filename === filename || x.thumbFilename === filename)); if (p) { order = o; photo = p; break; } } } catch { /* buyurtmasiz */ }
+  const owner = photoOwner.get(filename);
+  const mine = owner ? owner === String(req.user.id) : !!photo?.uploadedBy && photo.uploadedBy === req.user.name;
+  if (req.user.role !== "admin" && !mine) return res.status(403).json({ error: "forbidden", message: "Bu rasmni faqat yuklagan xodim yoki rahbar o'chira oladi" });
+  fs.unlinkSync(filePath);
+  // Jurnal: buyurtma rasmi (kichik nusxasi alohida yozilmaydi) yoki boshqa odamniki; o'zining hali saqlanmagan rasmi — yozilmaydi
+  if (photo ? photo.thumbFilename !== filename : !mine) {
+    try {
+      const a = JSON.parse(getStmt.get("uvix:audit")?.value || "[]");
+      a.unshift({ id: crypto.randomBytes(6).toString("hex"), who: req.user.name, what: `Rasm o'chirildi: ${order ? `${order.orderNumber} · ${order.customer || ""}` : `fayl ${filename}`}`, when: new Date().toISOString() });
+      upsertStmt.run("uvix:audit", JSON.stringify(a.slice(0, 500)));
+    } catch (e) { console.error("Jurnal:", e.message); }
   }
   res.json({ ok: true });
 });
@@ -836,6 +866,7 @@ app.get("/api/kv/:key", (req, res) => {
     } catch { /* buzilgan JSON — pastda xom holda qaytaramiz */ }
   }
   if (hiddenByPerm(req, key)) return res.json({ key, rev, value: "[]" });
+  if (RESTRICTED_KEYS.has(key)) return res.json({ key, rev, value: scopedValue(req, key, row.value) });
   const gsc = req.scopeFor(key);
   if (gsc && linesApi.SCOPED_KEYS.has(key)) {
     try {
@@ -876,10 +907,28 @@ function guardTx(req, next, old) {
   return out;
 }
 // Ko'rish huquqi umuman yo'q bo'lgan ro'yxatlar — bo'sh qaytadi
+// Rasxod va jurnal: moliyani ko'rish huquqi yo'q xodimning brauzeriga boshqalarning yozuvi YUBORILMAYDI (faqat ekranda yashirish emas).
+//   rasxod  — o'zi kiritgani; buyurtmaga bog'langan brak (qarz hisobi uchun) va material (summasiz belgi — ikkinchi marta yozilmasin)
+//   jurnal  — o'zi qilgan amallar (hammasi — xodimlar bo'limini ko'radiganlarga)
+const seesFinance = (req) => !req.can || req.user?.role === "admin" || ["report.view", "kassa.view", "orders.profit"].some((k) => req.can(k)) || req.can("expense.edit", "line");
+function ownRowsOnly(req, key, list) {
+  if (!Array.isArray(list)) return list;
+  if (key === "uvix:audit") return !req.can || req.user?.role === "admin" || req.can("staff.view") ? list : list.filter((x) => x && x.who === req.user.name);
+  if (key !== "uvix:transactions" || seesFinance(req)) return list;
+  return list.flatMap((t) => {
+    if (!t) return [];
+    if (t.createdBy === req.user.name) return [t];
+    if (!t.relatedOrderId || (t.category !== "Brak" && t.category !== "Material")) return [];
+    const { id, type, date, category, relatedOrderId, line, deletedAt } = t;
+    return [{ id, type, date, category, relatedOrderId, ...(line ? { line } : {}), ...(deletedAt ? { deletedAt } : {}), amount: category === "Brak" ? t.amount || 0 : 0, limited: true }];
+  });
+}
+const RESTRICTED_KEYS = new Set(["uvix:transactions", "uvix:audit"]);
 const VIEW_PERM_OF = { "uvix:orders": "orders.view", "uvix:leads": "crm.view", "uvix:customers": "customers.view", "uvix:transfers": "kassa.view" };
 function hiddenByPerm(req, key) { const k = VIEW_PERM_OF[key]; return !!(k && req.can && !req.can(k)); }
 function scopedValue(req, key, value) {
   if (hiddenByPerm(req, key)) return "[]";
+  if (RESTRICTED_KEYS.has(key)) { try { value = JSON.stringify(ownRowsOnly(req, key, JSON.parse(value))); } catch { return "[]"; } }
   const sc = req.scopeFor ? req.scopeFor(key) : req.lineScope;
   if (!sc || !linesApi.SCOPED_KEYS.has(key)) return value;
   try {

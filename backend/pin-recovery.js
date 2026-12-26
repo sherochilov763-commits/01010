@@ -64,7 +64,7 @@ function registerPinRecovery(app, { getStmt, upsertStmt, deleteStmt, readEmploye
     if (!l?.chatId) return res.status(400).json({ error: "not_linked", message: "Telegram ulanmagan — «Admindan so'rash»dan foydalaning" });
     const code = String(crypto.randomInt(100000, 1000000));
     upsertStmt.run(`uvix:pinReset:${emp.id}`, JSON.stringify({ code, expiresAt: now() + CODE_TTL, attempts: 0 }));
-    const ok = await staffBot.sendToEmployee(emp.id, `🔑 <b>UVIX — PIN tiklash kodi</b>\n\n<code>${code}</code>\n\nKod 10 daqiqa amal qiladi. Uni hech kimga aytmang.\nAgar so'rovni siz yubormagan bo'lsangiz — e'tibor bermang va administratorga xabar bering.`);
+    const ok = await staffBot.sendToEmployee(emp.id, `🔑 <b>UVIX — PIN tiklash kodi</b>\n\n<code>${code}</code>\n\nKod 10 daqiqa amal qiladi. Uni hech kimga aytmang.\nAgar so'rovni siz yubormagan bo'lsangiz — e'tibor bermang va administratorga xabar bering.`, undefined, { now: true });
     if (!ok) { deleteStmt.run(`uvix:pinReset:${emp.id}`); return res.status(502).json({ error: "send_failed", message: "Telegram'ga yuborib bo'lmadi — «Admindan so'rash»dan foydalaning" }); }
     res.json({ ok: true, sentTo: maskTg(l) });
   });

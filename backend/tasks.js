@@ -11,6 +11,7 @@
 // Ishchilar (dizayner/pechatchi) faqat shu yerdagi endpointlar orqali ishlaydi va
 // ularga hech qachon summa, to'lov yoki telefon raqami yuborilmaydi.
 const { applyOrderTaskStatus, syncLeadStage } = require("./production");
+const { callRoute } = require("./task-buttons");
 const rid = () => Math.random().toString(16).slice(2, 14).padEnd(12, "0");
 
 const KINDS = ["design", "print"];
@@ -166,7 +167,7 @@ function registerTaskRoutes(app, { getStmt, upsertStmt, readEmployees, requireAu
     res.json({ tasks });
   });
 
-  app.post("/api/tasks/:leadId/:kind/status", requireAuth, (req, res) => {
+  const statusRoute = (req, res) => {
     const { leadId, kind } = req.params;
     const { status } = req.body || {};
     if (!KINDS.includes(kind) || !STATUS.has(status)) return res.status(400).json({ error: "bad_request" });
@@ -232,7 +233,8 @@ function registerTaskRoutes(app, { getStmt, upsertStmt, readEmployees, requireAu
 
     const empById = new Map(readEmployees().map((e) => [e.id, e]));
     res.json({ ok: true, task: publicTask(lead, kind, readJson("uvix:orders", []), empById) });
-  });
+  };
+  app.post("/api/tasks/:leadId/:kind/status", requireAuth, statusRoute);
 
   function orderTaskStatus(req, res, orderId, kind, status) {
     const orders = readJson("uvix:orders", []);
@@ -264,6 +266,20 @@ function registerTaskRoutes(app, { getStmt, upsertStmt, readEmployees, requireAu
     const empById = new Map(readEmployees().map((e) => [e.id, e]));
     res.json({ ok: true, task: publicOrderTask(order, kind, empById) });
   }
+  // Telegram tugmalari (task-buttons.js): id — «o:<buyurtma>:d|p» yoki «l:<lid>:d|p»; faqat vazifa egasi
+  const parse = (id) => { const m = /^([ol]):(.+):([dp])$/.exec(id); return m && { src: m[1], id: m[2], kind: m[3] === "d" ? "design" : "print" }; };
+  const find = (p) => { const l = readJson(p.src === "o" ? "uvix:orders" : "uvix:leads", []); return Array.isArray(l) ? l.find((x) => x && x.id === p.id && !x.deletedAt) : null; };
+  return {
+    get(id, emp) {
+      const p = parse(id), t = p && find(p)?.[p.kind];
+      if (!t || t.assigneeId !== emp.id) return null;
+      return { new: "new", in_progress: "doing", done: "done" }[t.status] || null;
+    },
+    set(id, emp, state) {
+      const p = parse(id);
+      return callRoute(statusRoute, { params: { leadId: p.src === "o" ? `o:${p.id}` : p.id, kind: p.kind }, body: { status: state === "doing" ? "in_progress" : "done" }, user: emp });
+    },
+  };
 }
 
 module.exports = { registerTaskRoutes, mergeLeadTaskState, KINDS };

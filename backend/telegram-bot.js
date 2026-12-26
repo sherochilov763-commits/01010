@@ -10,7 +10,7 @@ const crypto = require("crypto");
 
 const TG_API = process.env.TELEGRAM_API_BASE || "https://api.telegram.org";
 
-module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin }) {
+module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, onStuck = () => {} }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const token = () => readJson("uvix:settings", {})?.telegramBotToken || "";
   const links = () => readJson("uvix:staffTg", {});
@@ -20,7 +20,7 @@ module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmplo
     if (!tk) throw new Error("no_token");
     const r = await fetch(`${TG_API}/bot${tk}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal });
     const j = await r.json().catch(() => ({}));
-    if (!j.ok) throw Object.assign(new Error(j.description || `Telegram ${r.status}`), { code: j.error_code || r.status });
+    if (!j.ok) throw Object.assign(new Error(j.description || `Telegram ${r.status}`), { code: j.error_code || r.status, retryAfter: j.parameters?.retry_after });
     return j.result;
   }
 
@@ -33,12 +33,27 @@ module.exports = function registerStaffBot(app, { getStmt, upsertStmt, readEmplo
   }
 
   // Xodimga shaxsan yozish. Xodim botni bloklagan bo'lsa — bog'lanish olib tashlanadi.
-  async function sendToEmployee(empId, text, extra) {
+  // Navbat: tarmoq uzilganda xabar yo'qolmaydi (tg-outbox.js)
+  const { createOutbox, isTransient } = require("./tg-outbox");
+  const outbox = createOutbox({
+    read: readJson, write: (k, v) => upsertStmt.run(k, JSON.stringify(v)), send: (body) => sendNow(body), onStuck,
+    onForbidden: (chatId) => { const all = links(); for (const k of Object.keys(all)) if (all[k].chatId === String(chatId)) delete all[k]; saveLinks(all); },
+  });
+  const sendNow = (body) => api("sendMessage", body, token(), AbortSignal.timeout(20000));
+  // Yuboradi; vaqtinchalik xatoda navbatga qo'yadi (true — ketdi yoki navbatda), qolgan xatolar — tashqariga
+  async function sendOrQueue(body) {
+    try { await sendNow(body); } catch (e) { if (!isTransient(e)) throw e; outbox.add(body, e); }
+    return true;
+  }
+  if (process.env.UVIX_NO_BOT_POLL !== "1") setInterval(() => { if (token()) outbox.flush().catch((e) => console.error("Telegram navbati:", e.message)); }, 10000).unref?.();
+  // now: true — navbatsiz (masalan 10 daqiqalik PIN kodi: kech borishidan foyda yo'q)
+  async function sendToEmployee(empId, text, extra, { now = false } = {}) {
     const l = links()[empId];
     if (!l?.chatId) return false;
     try {
-      await api("sendMessage", { chat_id: l.chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...(extra && typeof extra === "object" ? extra : {}) });
-      return true;
+      const body = { chat_id: l.chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...(extra && typeof extra === "object" ? extra : {}) };
+      if (now) { await sendNow(body); return true; }
+      return await sendOrQueue(body);
     } catch (e) {
       if (e.code === 403) { const all = links(); delete all[empId]; saveLinks(all); }
       return false;
@@ -286,7 +301,7 @@ Bu siz bo'lmasangiz — darhol administratorga xabar bering.` }).catch(() => {})
   }
 
   return { verifyWebApp, onLocation: (fn) => { locHandler = fn; }, onGroup: (fn) => { groupHandler = fn; }, sendDocumentToChat, empOfChat, onMessage: (fn, first = false) => { if (first) msgHandlers.unshift(fn); else msgHandlers.push(fn); },
-    onGroupMessage: (fn) => { groupMsgHandlers.push(fn); }, onGroupCash: (fn) => { groupCash = fn; }, api: (method, body) => api(method, body), downloadFile, sendToEmployee, sendDocumentToEmployee, isLinked: (empId) => !!links()[empId], health: () => (token() ? health : { ok: null, problem: "", at: 0 }), stop: () => { stopped = true; } };
+    onGroupMessage: (fn) => { groupMsgHandlers.push(fn); }, onGroupCash: (fn) => { groupCash = fn; }, api: (method, body) => api(method, body), downloadFile, sendOrQueue, outboxSize: outbox.size, sendToEmployee, sendDocumentToEmployee, isLinked: (empId) => !!links()[empId], health: () => (token() ? health : { ok: null, problem: "", at: 0 }), stop: () => { stopped = true; } };
 };
 
 // Birinchi kirishda «Telegram'ni ulang» oynasi ko'rsatilsinmi.

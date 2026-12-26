@@ -116,7 +116,11 @@ async def main():
     r = api("/api/work-stats", token=az)
     ok("ish statistikasi faqat rahbarga", r.get("_code") == 403, r)
     # UVIXPRINT xodimiga Jasur oyligi ish ulushi bilan keladi
-    t = [x for x in json.loads(api("/api/kv/uvix:transactions", token=az)["value"]) if x.get("employeeId") == "jasur"]
+    tx_of = lambda: [x for x in json.loads(api("/api/kv/uvix:transactions", token=az)["value"]) if x.get("employeeId") == "jasur"]
+    ok("oddiy operatorga boshqa xodimning oyligi kelmaydi (27-dekabr)", tx_of() == [], tx_of())
+    emps = json.loads(dbget("uvix:employees"))
+    dbset("uvix:employees", [{**e, "permOver": {"expense.edit": "line"}} if e["id"] == "aziza" else e for e in emps])
+    t = tx_of()
     ok("xodimga: umumiy oylik ish ulushi bilan (_lineShare)", len(t) == 1 and abs(t[0]["_lineShare"] - (ws.get("UVIXPRINT", 0) / tot)) < 1e-9, t)
     ok("JS xatolar yo'q", not errs, errs)
     finish()

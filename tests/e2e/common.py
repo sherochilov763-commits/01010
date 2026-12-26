@@ -61,6 +61,10 @@ def api(path, body=None, token=None, method=None, raw=False):
 def dbset(key, val):
     c = sqlite3.connect(DB); c.execute("insert or replace into kv_store(key,value) values(?,?)", (key, json.dumps(val))); c.commit(); c.close()
 
+def dbget(key):
+    c = sqlite3.connect(DB); r = c.execute("select value from kv_store where key=?", (key,)).fetchone(); c.close()
+    return r[0] if r else "null"
+
 # Chat xabarlari — alohida jadvalda (backend/chat-store.js). dbset("uvix:telegramMessages", {...}) baribir ishlaydi:
 # server keyingi so'rovda uni jadvalga to'liq ko'chiradi. O'qish — shu yerdan: {chatId: [xabar, ...]} (eskisi birinchi)
 def dbmsgs():

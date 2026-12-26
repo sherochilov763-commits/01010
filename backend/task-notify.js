@@ -2,6 +2,7 @@
 // Vazifa qayerdan berilgani muhim emas (smeta, buyurtma paneli, CRM, dizayn tugab pechatga o'tishi) —
 // har 20 soniyada «faol vazifalar» ro'yxati olinadi va yangi paydo bo'lganlari yuboriladi.
 // Faol: mas'ul tayinlangan va holati «new» yoki «in_progress». Yuborilganlar: uvix:taskNotified.
+const { keyboard } = require("./task-buttons");
 const KEY = "uvix:taskNotified";
 const KINDS = { design: "🎨 Dizayn", print: "🖨 Pechat" };
 
@@ -12,7 +13,7 @@ function activeTasks(orders, leads) {
       const t = src?.[kind];
       if (!t?.assigneeId) continue;
       if (t.status !== "new" && t.status !== "in_progress") continue;
-      out.push({ key: `${id}:${kind}:${t.assigneeId}`, assigneeId: t.assigneeId, kind, title, number, format: t.format || "", deadline: t.deadline || "" });
+      out.push({ btn: `${id}:${kind === "design" ? "d" : "p"}`, status: t.status, key: `${id}:${kind}:${t.assigneeId}`, assigneeId: t.assigneeId, kind, title, number, format: t.format || "", deadline: t.deadline || "" });
     }
   };
   for (const o of Array.isArray(orders) ? orders : []) {
@@ -46,7 +47,7 @@ function createTaskNotifier({ getStmt, upsertStmt, sendToEmployee, readEmployees
         const emp = emps.get(t.assigneeId);
         if (!emp) continue;
         const link = appUrl();
-        const extra = /^https:\/\//.test(link) ? { reply_markup: { inline_keyboard: [[{ text: "Vazifani ochish", url: link }]] } } : undefined;
+        const extra = { reply_markup: keyboard("t", t.btn, t.status === "in_progress" ? "doing" : "new", link) };
         const lines = [`${KINDS[t.kind]} — <b>yangi vazifa</b>`, "", `<b>${esc(t.title)}</b>${t.number ? ` · ${esc(t.number)}` : ""}`, t.format ? `O'lcham: ${esc(t.format)}` : "", t.deadline ? `Muddat: ${esc(t.deadline)}` : ""].filter(Boolean);
         if (await sendToEmployee(emp.id, lines.join("\n"), extra)) sent++;
       }

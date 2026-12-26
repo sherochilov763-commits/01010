@@ -31,6 +31,7 @@ const CHECKLIST = {
 const DURATION = { measure: 60, install: 120, deliver: 40, other: 60 };
 const lineOfOrder = (o) => (o?.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
 const { lineOfLead } = require("./lines");
+const { callRoute, keyboard } = require("./task-buttons");
 const rid = () => crypto.randomBytes(8).toString("hex");
 const str = (v, n) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 const dateOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : null);
@@ -115,12 +116,14 @@ module.exports = function registerJobs(app, { getStmt, upsertStmt, readEmployees
     };
   }
 
+  // Telegram tugmalari (task-buttons.js): «Boshladim» / «Tugatdim»
+  const jobKeys = (j) => ({ reply_markup: keyboard("j", j.id, j.status) });
   async function notifyAssigned(j, ids, emps) {
     const when = j.date ? ` · ${j.date}${j.time ? " " + j.time : ""}` : "";
     const url = appUrl();
     for (const id of ids) {
       const text = `${KINDS[j.kind] || "📌 Vazifa"}${when}\n<b>${esc(j.title)}</b>${j.address ? `\n📍 ${esc(j.address)}` : ""}${j.phone ? `\n📞 ${esc(j.phone)}` : ""}${url ? `\n\n${url}` : ""}`;
-      try { await sendToEmployee(id, text); } catch { /* xabar ixtiyoriy */ }
+      try { await sendToEmployee(id, text, jobKeys(j)); } catch { /* xabar ixtiyoriy */ }
     }
     void emps;
   }
@@ -255,7 +258,7 @@ module.exports = function registerJobs(app, { getStmt, upsertStmt, readEmployees
     } catch (e) { res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
   });
 
-  app.patch("/api/jobs/:id", requireAuth, (req, res) => {
+  const patchRoute = (req, res) => {
     const all = jobs();
     const j = all.find((x) => x.id === req.params.id);
     if (!j || !canSee(req.user, req.lineScope, j)) return res.status(404).json({ error: "not_found", message: "Vazifa topilmadi" });
@@ -316,7 +319,8 @@ module.exports = function registerJobs(app, { getStmt, upsertStmt, readEmployees
       if (added.length) notifyAssigned(j, added, empMap());
       res.json({ job: publicJob(j, empMap(), read("uvix:orders", [])), order });
     } catch (e) { res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
-  });
+  };
+  app.patch("/api/jobs/:id", requireAuth, patchRoute);
 
   // Vazifa rasmi — mas'ul xodim ham yuklay oladi (umumiy /api/photos/upload faqat ofis xodimlariga)
   app.post("/api/jobs/:id/photos", requireAuth, (req, res) => {
@@ -409,7 +413,7 @@ module.exports = function registerJobs(app, { getStmt, upsertStmt, readEmployees
       if (done.has(k) || ts - t > 60 * 60 * 1000 || ts < t) continue;
       done.add(k); changed = true;
       for (const id of j.assigneeIds) {
-        try { await sendToEmployee(id, `⏰ 1 soatdan keyin: ${KINDS[j.kind]} · ${j.time}\n<b>${esc(j.title)}</b>${j.address ? `\n📍 ${esc(j.address)}` : ""}`); } catch { /* */ }
+        try { await sendToEmployee(id, `⏰ 1 soatdan keyin: ${KINDS[j.kind]} · ${j.time}\n<b>${esc(j.title)}</b>${j.address ? `\n📍 ${esc(j.address)}` : ""}`, jobKeys(j)); } catch { /* */ }
       }
     }
     // Kechikdi (30 daqiqa o'tdi, hali boshlanmagan) — rahbar va shu yo'nalish katta menejeriga, bir marta
@@ -444,7 +448,12 @@ module.exports = function registerJobs(app, { getStmt, upsertStmt, readEmployees
     try { reconcile(); await remind(); } catch (e) { console.error("Vazifalar foni:", e.message); }
   }
   if (interval > 0) { setTimeout(tick, 3000); setInterval(tick, interval).unref?.(); }
-  return { reconcile, remind, tashkent, workStats };
+  // emp — requireAuth beradigan foydalanuvchi bilan bir xil (perms bilan); faqat biriktirilgan xodim
+  const buttons = {
+    get(id, emp) { const j = jobs().find((x) => x.id === id && !x.deletedAt); return j && (j.assigneeIds || []).includes(emp.id) && j.status !== "cancelled" ? j.status : null; },
+    set: (id, emp, state) => callRoute(patchRoute, { params: { id }, body: { status: state }, user: emp, lineScope: emp.lineScope ?? null }),
+  };
+  return { reconcile, remind, tashkent, workStats, buttons };
 };
 module.exports.KINDS = KINDS;
 module.exports.CHECKLIST = CHECKLIST;

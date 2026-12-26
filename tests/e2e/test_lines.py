@@ -21,6 +21,13 @@ def extra(adm):
         {"id": "e3", "type": "chiqim", "date": D(1), "amount": 70000, "paymentType": "naqd", "category": "Kraska", "subcategory": "UV kraska", "line": "UVIXPRINT", "createdBy": "Administrator", "createdAt": "2026-10-01T10:00:00Z"},
     ])
 
+def set_over(emps, over):
+    for e in emps:
+        if e["id"] == "aziza":
+            e.pop("permOver", None)
+            if over: e["permOver"] = over
+    dbset("uvix:employees", emps)
+
 def kv(key, tok): return json.loads(api("/api/kv/" + key, token=tok)["value"])
 async def rows(pg):
     return await pg.evaluate("[...document.querySelectorAll('tr.uvix-row[data-order]')].map(r => r.dataset.order).join(' | ')")
@@ -39,10 +46,14 @@ async def main():
     az = api("/api/auth/login", {"employeeId": "aziza", "pin": "1234"})["token"]
     ao = kv("uvix:orders", az)
     ok("server: UVIXPRINT xodimiga ON buyurtma berilmaydi", ao and all(o.get("subcategory") != "UVONYX" for o in ao), [o["orderNumber"] for o in ao])
+    ok("server: operatorga boshqalarning rasxodi umuman kelmaydi (27-dekabr)", kv("uvix:transactions", az) == [], kv("uvix:transactions", az))
+    # «Rasxod: yo'nalishi» huquqi berilgan xodim — o'z yo'nalishi + umumiy
+    emps = json.loads(dbget("uvix:employees")); set_over(emps, {"expense.edit": "line"})
     at = kv("uvix:transactions", az)
     ok("server: rasxod — o'zi + umumiy (UVONYX'niki yo'q)", sorted(t["id"] for t in at) == ["e2", "e3"], [t["id"] for t in at])
     e2 = [t for t in at if t["id"] == "e2"][0]
     ok("server: umumiy rasxodda shu oy ulushi", abs(e2.get("_lineShare", -1) - (1 - on_share)) < 1e-9, e2)
+    set_over(emps, None)
     ok("rahbar: hammasini oladi", len(kv("uvix:transactions", adm)) == 3 and any(o.get("subcategory") == "UVONYX" for o in orders(adm)))
 
     async with async_playwright() as p:

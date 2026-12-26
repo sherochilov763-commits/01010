@@ -433,7 +433,7 @@ export function OrderForm({ initial, currentUser, categories, employees, setting
 
 
         <div style={{ borderTop: `1px dashed ${THEME.border}`, paddingTop: 12, marginTop: 2 }}>
-          {linkedExpense ? (
+          {linkedExpense?.limited ? null /* xarajatni boshqa xodim kiritgan — summasi bu xodimga kelmaydi */ : linkedExpense ? (
             <>
               <div style={{ fontSize: 12, fontWeight: 700, color: THEME.mutedDark, marginBottom: 8 }}>Material xarajati (MATERIALGA PUL XARAJATLARI)</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, background: THEME.surface, borderRadius: 11 }}>

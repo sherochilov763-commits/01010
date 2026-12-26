@@ -98,12 +98,14 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
   const saveQueue = (q) => upsertStmt.run("uvix:tgGroupQueue", JSON.stringify(q));
   const now = () => nowTashkent(); // { date: "YYYY-MM-DD", hm: "HH:MM" }
 
-  async function sendTo(topicKey, text) {
+  // queue: true — aloqa uzilsa navbatga (bir martalik xabarlar); yig'ma xulosaning o'z navbati bor
+  async function sendTo(topicKey, text, { queue: q = false } = {}) {
     const g = cfg();
     const thread = g.topics?.[topicKey];
     if (!g.chatId) return false;
     try {
-      await staffBot.api("sendMessage", { chat_id: g.chatId, ...(thread ? { message_thread_id: thread } : {}), text, parse_mode: "HTML", disable_web_page_preview: true });
+      const body = { chat_id: g.chatId, ...(thread ? { message_thread_id: thread } : {}), text, parse_mode: "HTML", disable_web_page_preview: true };
+      if (q && staffBot.sendOrQueue) await staffBot.sendOrQueue(body); else await staffBot.api("sendMessage", body);
       return true;
     } catch (e) {
       console.error("Guruhga yuborib bo'lmadi:", e.message);
@@ -127,10 +129,10 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     const mode = g.modes[t.key] || "instant";
     if (mode === "off") return true;
     const tagged = withTags(text, tagsFor(cat, text));
-    if (isUrgent(cat, text)) return sendTo(t.key, cat === "system" ? tagged : `🔴 <b>Katta summa · darhol</b>\n${tagged}`);
+    if (isUrgent(cat, text)) return sendTo(t.key, cat === "system" ? tagged : `🔴 <b>Katta summa · darhol</b>\n${tagged}`, { queue: true });
     const { hm } = now();
     const night = inQuiet(hm, g.quietFrom, g.quietTo);
-    if (mode === "instant" && !night) return sendTo(t.key, tagged);
+    if (mode === "instant" && !night) return sendTo(t.key, tagged, { queue: true });
     const q = queue();
     (q[t.key] = q[t.key] || []).push({ at: new Date().toISOString(), hm, cat, text, night });
     saveQueue(q);
