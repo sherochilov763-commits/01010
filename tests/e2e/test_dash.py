@@ -48,14 +48,22 @@ async def main():
         b = await p.chromium.launch()
         d = await (await b.new_context(viewport={"width": 1440, "height": 950}, timezone_id="Asia/Tashkent")).new_page(); d.on("pageerror", lambda e: errs.append(str(e)))
         await dlogin(d, "Administrator", "0000")
-        await d.wait_for_selector("[data-testid=dash-kpis]", timeout=15000); await d.wait_for_timeout(800)
+        await d.wait_for_selector("[data-testid=desk-overview]", timeout=15000); await d.wait_for_timeout(800)
+        # 26.12 «Yangi» ko'rinish: tepada pul, qarz, chiqim va 4 ta raqam; asosiy raqamlar va «Diqqat» takrorlanmaydi
+        ok("yangi tepa: tushum, qarz, chiqim, kassa", all([await d.locator(f"[data-testid={x}]").count() == 1 for x in ("desk-today", "desk-month", "desk-debt", "desk-exp", "desk-cash")]))
+        ok("4 ta raqam (bog'lanmagan, to'lovsiz, kechikayotgan, kutayotgan)", await d.locator("[data-desk-tile]").count() == 4)
+        ok("eski asosiy raqamlar va «Diqqat» kartasi ko'rinmaydi", await d.locator("[data-testid=dash-kpis], [data-testid=dash-attention]").count() == 0)
+        ok("«Batafsil» guruhlari yopiq", await d.locator("[data-testid=dash-more]").count() == 1 and await d.locator("[data-testid=dash-expense], [data-testid=dash-aging]").count() == 0)
+        for g in ("money", "ops"):
+            await d.locator(f"[data-more-group={g}]").click(); await d.wait_for_timeout(400)
         ids = await d.evaluate("[...document.querySelectorAll('[data-testid^=dash-]')].map(e=>e.dataset.testid)")
-        need = ["dash-kpis", "dash-revenue", "dash-managers", "dash-attention", "dash-recent-pay", "dash-expense", "dash-paytypes", "dash-fixed", "dash-aging", "dash-production", "dash-customers"]
-        ok("Dashboard: 11 ta asosiy blok", all(x in ids for x in need), ids)
+        need = ["dash-revenue", "dash-managers", "dash-recent-pay", "dash-expense", "dash-paytypes", "dash-fixed", "dash-aging", "dash-production", "dash-customers"]
+        ok("Dashboard: asosiy bloklar va «Batafsil»dan ochilganlari", all(x in ids for x in need), ids)
         ok("eski takror kartalar yo'q (Buyurtmalar summasi, Qo'shilgan qiymat)", await d.locator("text=Qo'shilgan qiymat").count() == 0 and await d.locator(".uvix-hero").count() == 0)
         await d.screenshot(path=OUT + "dash_full.png", full_page=True)
         # Diqqat: navbatdagi xabar
-        ok("Diqqat: mijozga xabar navbatda", await d.locator("[data-attn=custmsg]").count() == 1)
+        await d.locator("[data-desk-tile=wait]").click(); await d.wait_for_timeout(500)
+        ok("«Sizni kutayotgan ishlar» ro'yxati: mijozga xabar navbatda", await d.locator("[data-testid=desk-list-wait] [data-attn=custmsg]").count() == 1)
         await d.locator("[data-attn=custmsg]").click(); await d.wait_for_timeout(800)
         ok("navbat oynasi: shubhali belgi", await d.locator("[data-testid=queue-flags]").count() == 1)
         await d.screenshot(path=OUT + "dash_queue.png")

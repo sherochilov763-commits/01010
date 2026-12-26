@@ -110,6 +110,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const todayData = useMemo(() => ({ rep: kassaReport(orders, transactions, active, { from: tDay, to: tDay }), moves: kassaMoves(orders, transactions, active, { from: tDay, to: tDay }) }), [orders, transactions, active, tDay]);
   const narrowK = useIsMobile(1099);
   const phone = useIsMobile();
+  const kNew = phone || THEME.mode !== "glass"; // 26.12 «Yangi» ko'rinish (shisha uslubida eskisi qoladi)
   const pnlMonths = useMemo(() => {
     if (per.mode === "month") return [per.month];
     const all = [...orders.flatMap((o) => (o.payments || []).map((p) => p.date)), ...transactions.map((t) => t.date)].filter(Boolean).sort();
@@ -400,6 +401,19 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           <Button onClick={() => setOpening(true)} data-testid="opening-open">Boshlang'ich qoldiq</Button>
         </div>
       )}
+      {cur === "bal" && !phone && kNew && (
+        // Kompyuter (26.12 «Yangi»): tepada jami pul katta, yonida tanlangan davrdagi kirim va chiqim; davr — Barchasi / Oy / Oraliq
+        <div data-testid="kassa-hero" style={{ ...heroStyle(), display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) 1fr 1fr auto", gap: 22, alignItems: "end", padding: "18px 22px" }}>
+          <div>
+            <div style={{ fontSize: 13, opacity: 0.82 }}>Kassadagi pul · hozir</div>
+            <div data-testid="kassa-hero-total" style={{ fontSize: 38, fontWeight: 800, letterSpacing: -1.1, lineHeight: 1.1, marginTop: 4, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: tot.close < 0 ? "#FFC2BD" : "#fff" }}>{sgn(tot.close)}</div>
+          </div>
+          {[["↓ Kirim", "+" + mln(tot.in), "#B8F5CB"], ["↑ Chiqim", tot.out ? "−" + mln(tot.out) : "0", "#FFC2BD"]].map(([l, v, c]) => (
+            <div key={l} style={{ background: "rgba(255,255,255,.13)", borderRadius: 14, padding: "10px 14px" }}><div style={{ fontSize: 12, opacity: 0.8 }}>{l} · {periodLabel.toLowerCase()}</div><b style={{ fontSize: 19, whiteSpace: "nowrap", color: c, fontVariantNumeric: "tabular-nums" }}>{v}</b></div>
+          ))}
+          <div data-testid="kassa-hero-period" style={{ background: THEME.card, borderRadius: 12, padding: 4, alignSelf: "center" }}><PeriodBar p={per} testid="kassa-period-bal" /></div>
+        </div>
+      )}
       {cur === "bal" && phone && (() => {
         // Telefon (yangi ko'rinish): tepada kassadagi jami pul to'liq, kirim/chiqim kichik (mln); ostida haftalik kirim-chiqim
         return <>
@@ -417,13 +431,13 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       {cur === "bal" && (
         <div role="tablist" aria-label="Hamyonlar" data-testid="pul-wallets" className="uvix-noscrollbar" style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 2 }}>
           {strip.map((x) => { const on = curW?.key === x.key; const I = x.icon;
-            // Telefon (yangi ko'rinish): har hamyon o'z rangidagi karta — UVIXPRINT ko'k, UVONYX zangori
-            if (phone) {
+            // Yangi ko'rinish (telefon va kompyuter): har hamyon o'z rangidagi karta — UVIXPRINT ko'k, UVONYX zangori
+            if (kNew) {
               const wl = x.kind === "card" ? cardsCfg[x.card]?.line : x.line;
               const g = wl === "UVONYX" ? (x.type === "bank" ? ["#1F7A86", "#0F4D57"] : ["#13917D", "#0A5E50"]) : wl === "common" ? ["#5B5FC7", "#33357E"] : x.kind === "card" ? ["#3D5FC2", "#22357E"] : x.type === "bank" ? ["#2F55B8", "#1A3274"] : ["#2B6BE0", "#1747A8"];
               return (
                 <button key={x.key} type="button" role="tab" aria-selected={on} data-w={x.key} onClick={() => { setWsel(x.key); if (section === "card" && x.kind === "cash") onSection?.("kassa"); }}
-                  style={{ flex: "0 0 72%", maxWidth: 270, minHeight: 112, textAlign: "left", fontFamily: "inherit", color: "#fff", cursor: "pointer", border: 0, borderRadius: 20, padding: "13px 15px", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden", scrollSnapAlign: "start",
+                  style={{ flex: phone ? "0 0 72%" : "0 0 220px", maxWidth: 270, minHeight: phone ? 112 : 104, textAlign: "left", fontFamily: "inherit", color: "#fff", cursor: "pointer", border: 0, borderRadius: 20, padding: "13px 15px", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden", scrollSnapAlign: "start",
                     background: `linear-gradient(150deg, ${g[0]}, ${g[1]})`, boxShadow: on ? `0 0 0 2.5px ${THEME.card}, 0 0 0 4.5px ${g[0]}` : "none", opacity: on ? 1 : 0.9 }}>
                   <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600, opacity: 0.92, minWidth: 0 }}><I size={13} style={{ flexShrink: 0 }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.label}</span>{x.sub ? <span style={{ opacity: 0.75, flexShrink: 0 }}>· {x.sub}</span> : null}</span>
                   <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "auto" }}>
@@ -449,7 +463,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
             style={{ flex: "0 0 auto", fontFamily: "inherit", color: THEME.muted, cursor: "pointer", background: "transparent", border: 0, padding: "10px 6px", fontWeight: 600, fontSize: 12, whiteSpace: "nowrap" }}>Hisob boshi: {start.slice(8)}.{start.slice(5, 7)}.{start.slice(0, 4)}</button>}
         </div>
       )}
-      {cur === "bal" && phone && weeksCard()}
+      {cur === "bal" && kNew && weeksCard()}
       {cur === "bal" && curW?.kind === "card" && (cardView ? cardView(curW.card, setCardData, { onBindChat: isAdmin ? (t) => openBind(t.dir === "out" ? "out" : "in", { id: t.id }, null) : null, rowApi }) : null)}
       {cur === "in" && isAdmin && (
         <div role="group" aria-label="Kirimlar" data-testid="in-sub" style={{ display: "inline-flex", alignSelf: "flex-start", gap: 2, background: THEME.chip, borderRadius: 10, padding: 3 }}>

@@ -6,6 +6,7 @@ import { DASHBOARD_GROUPS, DASHBOARD_SIZE_SPANS, DASHBOARD_WIDGET_CATALOG, GLASS
 import { ActiveOrder, LineRings, MonthBars, PayGauge, TgChatsCard } from "./dashboard/GlassWidgets.jsx";
 import { PhoneHome } from "./dashboard/PhoneHome.jsx";
 import { PhoneOverview } from "./dashboard/PhoneOverview.jsx";
+import { DesktopOverview } from "./dashboard/DesktopOverview.jsx";
 import { SwipeTabs } from "../components/SwipeTabs.jsx";
 import { computeFinanceStats, orderDebt } from "../lib/finance.js";
 import { dateLabel, fmt, localDateStr, money, monthKey, monthLabel, todayStr, usd } from "../lib/format.js";
@@ -232,8 +233,10 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
   const msgQ = useCustMsgQueue(canSendMsg);
   const [queueOpen, setQueueOpen] = useState(false);
   const [pSheet, setPSheet] = useState(null);
+  const [moreGroups, setMoreGroups] = useState(() => new Set());
   const empById = useMemo(() => new Map((employees || []).map((e) => [e.id, e])), [employees]);
   const pulStartD = usePulStart();
+  const noMoneyList = useMemo(() => (isAdmin ? orders.filter((o) => !o.deletedAt && isNoMoney(o, pulStartD)) : []), [orders, isAdmin, pulStartD]);
   const attn = useMemo(() => {
     const items = attentionItems(orders, { empById, stageOf: stageOf || ((o) => o.prodStage) });
     // 174: fakt pul — pulsiz buyurtmalar, fakti kutilayotgan to'lovlar, eski (sverka)
@@ -656,6 +659,9 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
     return report;
   }
 
+  // 26.12 «Yangi» kompyuter ko'rinishi: tepada pul / qarz / chiqim va to'rtta raqam; kam ishlatiladigan guruhlar «Batafsil» ichida.
+  // «Dashboardni sozlash» (tahrirlash) rejimida hamma bloklar avvalgidek ko'rinadi, saqlangan tartib o'zgarmaydi.
+  const deskNew = !editMode && THEME.mode !== "glass";
   const PERIOD_BTNS = (
         <div role="group" aria-label="Davr" style={{ display: "flex", gap: 2, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 9, padding: 3 }}>
             {[{ v: "today", l: "Bugun" }, { v: "week", l: "Hafta" }, { v: "mtd", l: "Oy boshidan" }, { v: "range", l: "Oraliq" }].map((opt) => (
@@ -718,6 +724,10 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
         )}
       </div>
 
+      {deskNew && <DesktopOverview orders={orders} today={todayKey} cashNow={cashNow} canCash={canCash} plans={plans} debtNow={K.debtNow} debtors={K.debtors} debtOld={AG.buckets[2]}
+        expTotal={canCash || canProfit ? EXP.total : null} expParts={EXP.parts} isAdmin={isAdmin} noMoney={noMoneyList} attn={attn} onAttn={onAttn} stageOf={stageOf} dueDays={settings?.orderDueDays}
+        onIncome={() => go("operations", { typeFilter: "kirim" })} onDebt={() => go("orders", { onlyDebt: true })} onExpense={() => go("operations", { typeFilter: "chiqim" })} onCash={() => go("kassa", {})}
+        onOpenOrder={onOpenOrder} onBind={() => { try { localStorage.setItem("uvix:pulTab", "in"); localStorage.setItem("uvix:pulInSub", "sv"); } catch { /* */ } go("kassa", {}); }} />}
       {split && !editMode && <SplitCompare orders={kassaOrders || ordersIn} transactions={kassaTx || expensesIn} kassa={canCash ? kassaNow : null} canProfit={canProfit} work={work} range={effectivePeriod} onPick={(l) => onNavigate?.("orders", {})} />}
       {can("expense.big") && !editMode && <BigExpenses list={allExpenses || expensesIn} orders={ordersIn} onSeen={onMarkBigSeen} onOpenAll={() => onNavigate?.("expense")} />}
       <style>{EDITOR_CSS()}</style>
@@ -726,14 +736,29 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
       )}
       {galleryOpen && <AddWidgetGallery cfg={cfg} onClose={() => setGalleryOpen(false)} />}
 
+      {deskNew && (() => {
+        const hidden = DASHBOARD_GROUPS.filter((g) => g.id !== "main" && layout.some((w) => w.visible && DASHBOARD_WIDGET_CATALOG.some((c) => c.id === w.id && c.group === g.id)));
+        if (!hidden.length) return null;
+        return (
+          <div data-testid="dash-more" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "10px 14px", borderRadius: 16, border: `1px solid ${THEME.border}`, background: THEME.card, order: 99 }}>
+            <b style={{ fontSize: 14 }}>Batafsil</b>
+            {hidden.map((g) => { const on = moreGroups.has(g.id); return (
+              <button key={g.id} type="button" data-more-group={g.id} aria-pressed={on} onClick={() => setMoreGroups((m) => { const n = new Set(m); if (n.has(g.id)) n.delete(g.id); else n.add(g.id); return n; })}
+                style={{ height: 32, padding: "0 13px", borderRadius: 999, border: `1px solid ${on ? THEME.blue : THEME.border}`, background: on ? (THEME.blueBg || THEME.chip) : THEME.card, color: on ? THEME.blue : THEME.mutedDark || THEME.muted, fontFamily: "inherit", fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>{g.label || g.id}</button>
+            ); })}
+          </div>
+        );
+      })()}
       {DASHBOARD_GROUPS.map((g) => {
         const groupIds = new Set(DASHBOARD_WIDGET_CATALOG.filter((c) => c.group === g.id).map((c) => c.id));
-        const items = layout.filter((w) => w.visible && groupIds.has(w.id));
+        // «Yangi» ko'rinishda: tepa qism takrorlaydigan bloklar (asosiy raqamlar, diqqat) chiqmaydi; boshqa guruhlar «Batafsil»dan ochiladi
+        if (deskNew && g.id !== "main" && !moreGroups.has(g.id)) return null;
+        const items = layout.filter((w) => w.visible && groupIds.has(w.id) && !(deskNew && (w.id === "kpis" || w.id === "attention")));
         if (items.length === 0) return null;
         const groupIcons = { hero: null, main: null, money: Wallet, ops: Users, extra: FileBarChart2, today: TrendingUp, kpis: Package, customers: Users, charts: FileBarChart2 };
         const Icon = groupIcons[g.id];
         return (
-          <div key={g.id} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div key={g.id} data-dash-group={g.id} style={{ display: "flex", flexDirection: "column", gap: 12, order: deskNew && g.id !== "main" ? 100 : undefined }}>
             {Icon && g.label && <SectionTitle icon={Icon} text={g.label} />}
             <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: editMode ? "28px 14px" : 14, paddingTop: editMode ? 14 : 0 }} className="uvix-dash-grid">
               {items.map((w) => {
