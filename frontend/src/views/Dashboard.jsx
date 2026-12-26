@@ -5,6 +5,7 @@ import { Avatar, Button, Card, EmptyState, MetricCard, SectionTitle, getInputSty
 import { DASHBOARD_GROUPS, DASHBOARD_SIZE_SPANS, DASHBOARD_WIDGET_CATALOG, GLASS_DASHBOARD_MAIN } from "../constants.js";
 import { ActiveOrder, LineRings, MonthBars, PayGauge, TgChatsCard } from "./dashboard/GlassWidgets.jsx";
 import { PhoneHome } from "./dashboard/PhoneHome.jsx";
+import { PhoneOverview } from "./dashboard/PhoneOverview.jsx";
 import { SwipeTabs } from "../components/SwipeTabs.jsx";
 import { computeFinanceStats, orderDebt } from "../lib/finance.js";
 import { dateLabel, fmt, localDateStr, money, monthKey, monthLabel, todayStr, usd } from "../lib/format.js";
@@ -608,6 +609,10 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
     ].filter((r) => r.perm !== false && (visibleIds.has(r.id) || !DASHBOARD_WIDGET_CATALOG.some((c) => c.id === r.id)));
     const report = (
       <div className="uvix-preport" data-testid="phone-report" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {THEME.mode !== "glass" && <PhoneOverview orders={orders} today={todayKey} cashNow={cashNow} canCash={canCash} line={line} plans={plans} managers={MS}
+          onIncome={() => go("operations", { typeFilter: "kirim" })} onCash={() => go("kassa", {})} onManagers={() => setMgrOpen(true)} />}
+        {THEME.mode !== "glass" && attention}
+        {THEME.mode !== "glass" && <div style={{ fontSize: 12, fontWeight: 700, color: THEME.muted, textTransform: "uppercase", letterSpacing: 0.4, margin: "6px 4px -4px" }}>Batafsil hisobot</div>}
         <div role="group" aria-label="Davr" className="uvix-preport-chips">
           {[{ v: "today", l: "Bugun" }, { v: "week", l: "Hafta" }, { v: "mtd", l: "Oy boshidan" }].map((o) => (
             <button key={o.v} type="button" data-period={o.v} aria-pressed={periodMode === o.v} onClick={() => pickPeriod(o.v)}
@@ -615,8 +620,8 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
           ))}
         </div>
         <span data-testid="dash-range" style={{ fontSize: 12, color: THEME.dim, marginTop: -4 }}>{fmtR(P)} · solishtirma: {fmtR(P.prev)}</span>
-        {WIDGETS.kpis()}
-        {attention}
+        {THEME.mode === "glass" && WIDGETS.kpis()}
+        {THEME.mode === "glass" && attention}
         <div className="uvix-preport-list" style={{ background: THEME.card, border: `1px solid ${THEME.border}` }}>
           {rows.map((r, i) => {
             const I = r.icon;

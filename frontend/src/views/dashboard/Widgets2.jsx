@@ -100,9 +100,9 @@ export function RevenueChart({ cur, prev, title = "Tushum dinamikasi", prevLabel
 
 /* ---------- 3. Menejerlar (ixcham) + to'liq jadval ---------- */
 const AV = ["#2563EB", "#DB2777", "#0E7C6B", "#7C3AED", "#EA580C", "#0891B2", "#65A30D", "#B45309"];
-const avColor = (name) => { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV[h % AV.length]; };
+export const avColor = (name) => { let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV[h % AV.length]; };
 const ini = (name) => String(name || "?").trim().split(/\s+/).map((x) => x[0]).slice(0, 2).join("").toUpperCase();
-function Av({ name, size = 26 }) { return <span title={name} style={{ width: size, height: size, borderRadius: "50%", background: name === "Belgilanmagan" ? THEME.dim : avColor(name), color: "#fff", fontSize: size * 0.36, fontWeight: 800, display: "inline-grid", placeItems: "center", flexShrink: 0 }}>{ini(name)}</span>; }
+export function Av({ name, size = 26 }) { return <span title={name} style={{ width: size, height: size, borderRadius: "50%", background: name === "Belgilanmagan" ? THEME.dim : avColor(name), color: "#fff", fontSize: size * 0.36, fontWeight: 800, display: "inline-grid", placeItems: "center", flexShrink: 0 }}>{ini(name)}</span>; }
 export function ManagersPanel({ ms, hl, plans, onExpand }) {
   const cols = [["d", "Bugun"], ["w", "Hafta"], ["m", "Oy"]];
   const cell = (v, on) => <td style={{ padding: "8px 6px", textAlign: "right", fontVariantNumeric: "tabular-nums", background: on ? (THEME.isDark ? "#1E3A5F55" : "#F2F7FF") : undefined, whiteSpace: "nowrap" }}><b style={{ fontSize: on ? 13 : 12.5, fontWeight: on ? 700 : 600, color: v ? THEME.text : THEME.dim }}>{v ? mln(v) : "—"}</b></td>;
