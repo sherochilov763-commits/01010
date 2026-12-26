@@ -82,7 +82,7 @@ function spreadPayments(perOrder, orderIds, lines) {
   return rows;
 }
 
-module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, requireStaff, onOrdersWritten = () => {}, onOrderReady = () => {}, now = () => new Date(), getFx = null, onSalesChanged = () => {}, bot = null, emit = () => {} }) {
+module.exports = function registerQuotes(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, requireStaff, onOrdersWritten = () => {}, onOrderReady = () => {}, now = () => new Date(), getFx = null, onSalesChanged = () => {}, bot = null, emit = () => {} }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const raw = (k) => { const r = getStmt.get(k); return r ? r.value : null; };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
@@ -199,7 +199,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     res.json({ lead, created });
   }));
   // Lidsiz mijoz (ustaxonaga kelgan, telefon qilgan) — smeta yangi lid bo'lib saqlanadi
-  app.post("/api/quotes", requireAuth, requireStaff, (req, res) => send(res, () => {
+  app.post("/api/quotes", requireAuth, requireStaff, atomic.route((req, res) => send(res, () => {
     const b = req.body || {};
     const customer = str(b.customer, 120);
     if (!customer) throw new Bad("Mijoz nomini kiriting");
@@ -212,7 +212,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     write("uvix:leads", [lead, ...(Array.isArray(leads) ? leads : [])]);
     audit(req.user.name, `Smeta ${lead.quote.no} saqlandi: ${customer} (${money(calc.price)})`, at);
     res.json({ lead });
-  }));
+  })));
 
   // ---------- Buyurtma yaratish (smeta → BITTA buyurtma) ----------
   // user — kim yaratyapti (tasdiqlangan so'rovda — so'rov yuborgan xodim); scope — uning yo'nalishi
@@ -286,7 +286,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("Buyurtma xabarnomasi:", e.message); }
     return { order, lead };
   }
-  app.post("/api/quotes/convert", requireAuth, requireStaff, (req, res) => send(res, () => {
+  app.post("/api/quotes/convert", requireAuth, requireStaff, atomic.route((req, res) => send(res, () => {
     if (req.can && (!req.can("crm.edit") || !req.can("orders.create"))) throw new Bad("Buyurtma yaratish uchun ruxsat yo'q — rahbar «Rollar va huquqlar»da beradi", 403);
     const b = req.body || {};
     try {
@@ -299,7 +299,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
       if (e instanceof Bad && e.extra?.error === "advance_required") e.extra.canForce = isAdmin(req.user);
       throw e;
     }
-  }));
+  })));
 
   // ---------- Avans kam — rahbar tasdig'i (Telegram tugmalari) ----------
   const reqList = () => { const v = readJson(KEY_REQ, []); return Array.isArray(v) ? v : []; };
@@ -411,7 +411,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
   }, true); // ovozli ish jurnalidan oldin — u barcha tugmalarni o'ziga oladi
 
   // ---------- Umumiy to'lov (bir nechta buyurtmaga) ----------
-  app.post("/api/orders/pay-batch", requireAuth, requireStaff, (req, res) => send(res, () => {
+  app.post("/api/orders/pay-batch", requireAuth, requireStaff, atomic.route((req, res) => send(res, () => {
     const b = req.body || {};
     const ids = Array.isArray(b.orderIds) ? [...new Set(b.orderIds.map(String))].slice(0, 100) : [];
     if (!ids.length) throw new Bad("Buyurtmalarni tanlang");
@@ -454,7 +454,7 @@ module.exports = function registerQuotes(app, { getStmt, upsertStmt, readEmploye
     audit(req.user.name, `Umumiy to'lov ${money(amount)}: ${touched[0]?.customer || ""} — ${touched.map((o) => `${o.orderNumber} (${money(per[o.id])})`).join(", ")}`, at);
     try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("To'lov xabarnomasi:", e.message); }
     res.json({ orders: touched, allocation: per, batchId });
-  }));
+  })));
 
   // ---------- Buyurtma holati ----------
   app.post("/api/orders/:id/stage", requireAuth, requireStaff, (req, res) => send(res, () => {

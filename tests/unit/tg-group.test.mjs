@@ -105,6 +105,8 @@ test("Sozlama: rejim o'chiq — guruhga ham, shaxsiyga ham yo'q; zaxira fayli gu
   assert.equal(await g.post("orders", "🆕 Yangi"), true);
   assert.equal(sent.length, 0);
   assert.equal(await g.postDoc("backup", Buffer.alloc(2 * 1048576), "uvix.db", "Zaxira"), false, "fayl shaxsiy chatga ketadi");
+  assert.equal(sent.length, 0, "fayl yetib bormasdan «✓» yozilmaydi");
+  await g.backupSaved(2 * 1048576);
   assert.match(sent.at(-1).text, /Zaxira ✓/);
   assert.ok(!sent.some((m) => m.doc));
   assert.equal(await g.postDoc("dailyReport", Buffer.from("x"), "h.xlsx", "📊 Kunlik hisobot"), true);

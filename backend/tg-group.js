@@ -137,14 +137,20 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
     return true;
   }
 
+  // Baza fayli rahbarga HAQIQATAN yetib borgandan keyin — guruhga qisqa tasdiq
+  async function backupSaved(size) {
+    const t = topicOfCat("backup");
+    if (!active() || !t || cfg().modes[t.key] === "off") return false;
+    return sendTo(t.key, withTags(`⚙ <b>Zaxira ✓</b> Baza saqlandi · ${(size / 1048576).toFixed(1)} MB`, ["tizim"]));
+  }
   async function postDoc(cat, buffer, filename, caption) {
     if (!active()) return false;
     const t = topicOfCat(cat);
     if (!t) return false;
     const g = cfg();
+    // Baza fayli guruhga hech qachon chiqmaydi — rahbarning shaxsiy chatiga (false). Fayl yetgach guruhga backupSaved() «✓» yozadi
+    if (cat === "backup") return false;
     if (g.modes[t.key] === "off") return true;
-    // Baza fayli guruhga chiqmaydi — guruhga faqat «✓ saqlandi», fayl rahbarning shaxsiy chatiga (false → shaxsiy ham yuboriladi)
-    if (cat === "backup") { await sendTo(t.key, withTags(`⚙ <b>Zaxira ✓</b> Baza saqlandi · ${(buffer.length / 1048576).toFixed(1)} MB`, ["tizim"])); return false; }
     return staffBot.sendDocumentToChat(g.chatId, g.topics?.[t.key], buffer, filename, withTags(caption || "", tagsFor(cat, caption || "")));
   }
 
@@ -284,7 +290,7 @@ function createTgGroup({ getStmt, upsertStmt, staffBot, readEmployees, nowTashke
   }
 
   staffBot.onGroupCash?.(isCashThread);
-  return { takes, post, postDoc, tick, flush, register, state, onGroup, cfg, ensureCashTopic, isCashThread, ensureBriefTopic, briefCfg, sendBrief };
+  return { takes, post, postDoc, backupSaved, tick, flush, register, state, onGroup, cfg, ensureCashTopic, isCashThread, ensureBriefTopic, briefCfg, sendBrief };
 }
 
 module.exports = { createTgGroup, CASH_TOPIC, BRIEF_TOPIC, TOPICS, DEFAULT_MODES, maxAmount, tagsFor, tagify, digestText, inQuiet, topicOfCat };

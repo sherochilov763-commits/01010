@@ -56,7 +56,7 @@ function visible(key, item, scope, orderLineById, orders) {
   if (key === "uvix:customers") return customerVisible(item, scope, orders);
   if (key === "uvix:orders") return lineOfOrder(item) === scope;
   if (key === "uvix:transactions") { const l = txLine(item, orderLineById); return l === scope || l === "common"; }
-  if (key === "uvix:transfers") return item.from?.line === scope || item.to?.line === scope; // kassalar orasidagi o'tkazma
+  if (key === "uvix:transfers") return item.from?.line === scope || item.to?.line === scope || item.line === scope; // o'tkazma, kirim; sanash/almashtirish — line
   return true;
 }
 // Xodim o'zgartira oladigan yozuvmi (umumiy rasxod — faqat rahbar)
@@ -66,6 +66,7 @@ function editable(key, item, scope, orderLineById, orders) {
   if (key === "uvix:customers") return customerVisible(item, scope, orders);
   if (key === "uvix:orders") return lineOfOrder(item) === scope;
   if (key === "uvix:transactions") return txLine(item, orderLineById) === scope;
+  if (key === "uvix:transfers") return visible(key, item, scope);
   return true;
 }
 const SCOPED_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:customers", "uvix:transfers"]);
@@ -96,6 +97,7 @@ function filterForClient(key, list, scope, allOrders, work) {
 function prepareUpsert(key, item, oldItem, scope, orderLineById, orders) {
   if (!scope || !SCOPED_KEYS.has(key)) return item;
   if (oldItem && !editable(key, oldItem, scope, orderLineById, orders)) return null;
+  if (key === "uvix:transfers") return visible(key, item, scope) ? item : null; // boshqa kassaning yozuvi — emas
   if (key === "uvix:orders") return { ...item, subcategory: scope };
   if (key === "uvix:leads") return { ...item, line: scope };
   if (key === "uvix:customers") return oldItem ? { ...item, line: oldItem.line } : { ...item, line: scope };

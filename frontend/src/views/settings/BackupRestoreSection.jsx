@@ -82,6 +82,7 @@ export function BackupRestoreSection() {
             <div style={{ fontSize: 11, opacity: 0.8, marginTop: 3, wordBreak: "break-all" }}>
               Fayl: {status.dbPath}{status.lastBackup ? ` · Oxirgi zaxira: ${status.lastBackup}` : status.backupConfigured ? " · Zaxira hali yuborilmagan" : " · Telegram zaxira sozlanmagan"}
             </div>
+            {status.backupError && <div data-testid="backup-error" style={{ marginTop: 4, color: THEME.rose, fontWeight: 600 }}>Oxirgi zaxira ketmadi: {status.backupError}. O'zi qayta urinadi.</div>}
           </div>
         </div>
       )}
@@ -91,7 +92,7 @@ export function BackupRestoreSection() {
         Telegram'ga kelgan <b style={{ color: THEME.text }}>uvix_backup_YYYY-MM-DD.db</b> faylini yuklab, shu yerdan tanlang.
         Avval tarkibi ko'rsatiladi, tasdiqlasangizgina tiklanadi. Hozirgi holat ham serverda alohida nusxa qilib saqlab qo'yiladi.
       </div>
-      <input ref={inputRef} type="file" accept=".db,.sqlite,application/octet-stream,application/x-sqlite3" onChange={pick} style={{ display: "none" }} />
+      <input ref={inputRef} type="file" accept=".db,.gz,.sqlite,application/octet-stream,application/x-sqlite3" onChange={pick} style={{ display: "none" }} />
       <Button variant="ghost" onClick={() => inputRef.current?.click()} disabled={busy}>
         <Upload size={14} /> {busy && !preview ? "Tekshirilmoqda…" : "Zaxira faylini tanlash"}
       </Button>

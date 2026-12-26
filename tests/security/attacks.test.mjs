@@ -94,3 +94,34 @@ test("Fayllar: yo'l bilan boshqa faylni o'qib bo'lmaydi", async () => {
     assert.equal(r.status, 404, f);
   }
 });
+
+test("kassa: eski ochiq sahifa bot/server yozgan yozuvni o'chirib yubormaydi (PUT ham, merge ham)", async () => {
+  const get = async () => JSON.parse((await call("GET", "/api/kv/uvix:transfers", undefined, admin)).data.value || "[]");
+  const inc = (id, amount) => ({ id, kind: "income", date: "2026-10-02", to: { line: "UVIXPRINT", type: "naqd" }, amount, note: id });
+  assert.equal((await call("POST", "/api/kv/uvix:transfers/merge", { upserts: [{ item: inc("boshi", 100000) }] }, admin)).status, 200);
+  const stale = await get();
+  assert.equal((await call("POST", "/api/kassa/count", { line: "UVIXPRINT", counted: 100000 }, admin)).status, 200);
+  assert.equal((await call("PUT", "/api/kv/uvix:transfers", { value: JSON.stringify([inc("eski-sahifa", 5000), ...stale]) }, admin)).status, 200);
+  assert.deepEqual((await get()).map((x) => x.kind).sort(), ["count", "income", "income"]);
+  await call("POST", "/api/kv/uvix:transfers/merge", { upserts: [{ item: { ...stale[0], deletedAt: new Date().toISOString() } }], deletes: ["eski-sahifa"] }, admin);
+  const l = await get();
+  assert.equal(l.length, 3); assert.ok(l.find((x) => x.id === "boshi").deletedAt);
+  // huquqi yo'q xodim merge yo'li bilan ham kassaga yoza olmaydi
+  assert.equal((await call("POST", "/api/kv/uvix:transfers/merge", { upserts: [{ item: inc("op", 1) }] }, op)).status, 403);
+  assert.equal((await get()).length, 3);
+});
+
+test("zaxiradan tiklash: siqilgan (.gz) fayl ochiladi, RIP ishlari qaytadi", async () => {
+  const { createRequire } = await import("node:module");
+  const { gzipSync } = await import("node:zlib");
+  const Database = createRequire(path.join(ROOT, "backend/package.json"))("better-sqlite3");
+  const db = new Database(path.join(dir, "uvix.db"));
+  db.prepare("INSERT INTO rip_jobs (ukey, skey, name, at, w, h, created_at) VALUES ('u1', 's1', 'sinov.prn', '2026-10-02T10:00', 100, 200, 'x')").run();
+  const file = gzipSync(db.serialize());
+  db.prepare("DELETE FROM rip_jobs").run(); db.close();
+  const up = async (q) => { const f = new FormData(); f.append("file", new Blob([file]), "uvix_backup.db.gz"); const r = await fetch(`${B}/api/backup/restore${q}`, { method: "POST", headers: { authorization: `Bearer ${admin}` }, body: f }); return { status: r.status, data: await r.json() }; };
+  const pre = await up(""); assert.equal(pre.status, 200, JSON.stringify(pre.data)); assert.equal(pre.data.preview, true);
+  assert.equal((await up("?apply=1")).status, 200);
+  const jobs = (await call("GET", "/api/rip/jobs", undefined, admin)).data.jobs;
+  assert.deepEqual(jobs.map((x) => x.name), ["sinov.prn"]);
+});

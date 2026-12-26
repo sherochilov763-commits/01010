@@ -8,7 +8,7 @@
 // • Holat (saqlanmoqda / saqlandi / xato) useSaveStatus() orqali ekranga chiqariladi.
 import { apiGet, apiMerge, apiSet } from "../storage.js";
 
-const MERGE_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:audit", "uvix:customers"]);
+const MERGE_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:audit", "uvix:customers", "uvix:transfers"]);
 const PENDING_PREFIX = "uvix-pending:";
 
 // key -> { rev, base: Map(id -> json) } — serverdagi oxirgi ma'lum holat
@@ -39,6 +39,11 @@ const hasIds = (arr) => Array.isArray(arr) && arr.every((x) => x && (typeof x.id
 function remember(key, value, rev) {
   if (!MERGE_KEYS.has(key) || !hasIds(value)) return;
   snapshots.set(key, { rev, base: new Map(value.map((x) => [String(x.id), JSON.stringify(x)])) });
+}
+// Server o'z javobida qaytargan to'liq ro'yxat (masalan naqd sanash) — keyingi farq shundan hisoblanadi
+export function rememberServer(key, value) {
+  const q = queues.get(key);
+  if (!q || (q.desired === undefined && !q.running)) remember(key, value);
 }
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch { /* xotira to'la yoki taqiqlangan */ } }
@@ -97,7 +102,8 @@ function diff(key, value) {
   });
   const deletes = [];
   snap.base.forEach((_, id) => { if (!seen.has(id)) deletes.push(id); });
-  return { upserts, deletes };
+  // Kassa yozuvi hech qachon ro'yxatdan olib tashlanmaydi — o'chirish faqat deletedAt belgisi bilan
+  return { upserts, deletes: key === "uvix:transfers" ? [] : deletes };
 }
 
 async function flush(key) {

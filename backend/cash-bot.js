@@ -113,7 +113,7 @@ function localNow(d = new Date()) {
   return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
 }
 
-module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, chatLink = null, webAppUrl = null, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true }) {
+module.exports = function registerCashBot(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, chatLink = null, webAppUrl = null, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
   const list = (k) => { const v = readJson(k, []); return Array.isArray(v) ? v : []; };
@@ -138,12 +138,14 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const chosen = confirm === "all" ? d.pending : d.pending.filter((p) => (confirm || []).includes(p.paymentId));
     const expected = d.expected + pendSum(chosen);
     const rec = { id: rid(), kind: "count", date, line, type: "naqd", expected, counted, diff: counted - expected, note: String(note || "").trim().slice(0, 200), via, createdBy: user.name, createdAt: now().toISOString(), ...(chosen.length ? { confirmed: chosen.map((p) => p.paymentId) } : {}) };
-    if (chosen.length) {
-      const { orders } = confirmPays(list("uvix:orders"), rec.confirmed, { by: "cash", ref: rec.id, at: rec.createdAt, who: user.name });
-      write("uvix:orders", orders);
-    }
-    write("uvix:transfers", [rec, ...list("uvix:transfers")]);
-    audit(user.name, `Naqd sanash · ${NAME[line]}: ${fmt(counted)} so'm${rec.diff ? ` (farq ${sgn(rec.diff)} — hisobsiz farq)` : " — mos"}${via === "bot" ? " · bot" : ""}`);
+    atomic.run(() => {
+      if (chosen.length) {
+        const { orders } = confirmPays(list("uvix:orders"), rec.confirmed, { by: "cash", ref: rec.id, at: rec.createdAt, who: user.name });
+        write("uvix:orders", orders);
+      }
+      write("uvix:transfers", [rec, ...list("uvix:transfers")]);
+      audit(user.name, `Naqd sanash · ${NAME[line]}: ${fmt(counted)} so'm${rec.diff ? ` (farq ${sgn(rec.diff)} — hisobsiz farq)` : " — mos"}${via === "bot" ? " · bot" : ""}`);
+    });
     if (rec.diff) {
       for (const a of activeEmps().filter((e) => e.role === "admin" && e.id !== user.id)) {
         Promise.resolve(bot?.sendToEmployee(a.id, `⚠️ <b>${NAME[line]} naqd</b>: sanashda farq <b>${sgn(rec.diff)}</b> so'm\nKutilgan ${fmt(rec.expected)} · sanaldi ${fmt(counted)} · ${esc(user.name)}`)).catch(() => {});
@@ -385,7 +387,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     if (req.user.role !== "admin") { res.status(403).json({ error: "forbidden", message: "Faqat rahbar" }); return null; }
     return activeEmps().find((e) => e.id === req.user.id) || { id: req.user.id, name: req.user.name, role: "admin" };
   };
-  app.post("/api/kassa/income/link", requireAuth, (req, res) => {
+  app.post("/api/kassa/income/link", requireAuth, atomic.route((req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const all = list("uvix:transfers");
     const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && !x.deletedAt);
@@ -418,10 +420,10 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     write("uvix:transfers", all2);
     audit(emp.name, `Naqd kirim bog'landi: +${fmt(amount)} so'm (${r.date}, ${NAME[line]}) → ${o.orderNumber} · ${o.customer}${confirmed ? " — CRM'dagi to'lov tasdiqlandi" : ""}`);
     res.json({ ok: true, paymentId, confirmed: !!confirmed, order: list("uvix:orders").find((x) => x && x.id === o.id), transfers: all2 });
-  });
+  }));
   // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash (bor buyurtmalar + eslab ochilgan yangilari).
   // parts: [{ orderId, amount } | { new: { customer, title, price, date }, amount }]. Qolgani — yangi «Boshqa kirim» bo'lib qoladi.
-  app.post("/api/kassa/income/split", requireAuth, (req, res) => {
+  app.post("/api/kassa/income/split", requireAuth, atomic.route((req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const all = list("uvix:transfers");
     const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && !x.deletedAt);
@@ -505,8 +507,8 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     audit(emp.name, `Naqd kirim taqsimlandi: ${fmt(sum)} / ${fmt(total)} so'm (${r.date}, ${NAME[line]}) → ${done.map((d) => d.orderNumber).join(", ")}${rest ? ` · qoldi ${fmt(rest.amount)}` : ""}`);
     const ids = new Set(done.map((d) => d.orderId));
     res.json({ ok: true, split: done, rest, orders: list("uvix:orders").filter((o) => o && ids.has(o.id)), transfers: all2 });
-  });
-  app.post("/api/kassa/income/unlink", requireAuth, (req, res) => {
+  }));
+  app.post("/api/kassa/income/unlink", requireAuth, atomic.route((req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const all = list("uvix:transfers");
     const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && x.linked);
@@ -535,7 +537,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     write("uvix:transfers", all);
     audit(emp.name, `Naqd kirim bog'lanishi bekor qilindi: +${fmt(r.amount)} so'm ← ${l.orderNumber}`);
     res.json({ ok: true, order: list("uvix:orders").find((x) => x && x.id === l.orderId) || null, transfers: all });
-  });
+  }));
   // ---- 198: «Boshqa kirim»ni tuzatish — faqat rahbar, sabab majburiy, o'chirish = belgi (tiklasa bo'ladi) ----
   const incReason = (req, res) => {
     const reason = String(req.body?.reason || "").trim().slice(0, 200);
@@ -550,7 +552,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
   };
   const incWallet = (r) => `${{ naqd: "Naqd", karta: "Karta", bank: "Bank" }[payType(r.to?.type)] || "Naqd"} ${NAME[r.to?.line] || ""}`.trim();
   const incRecon = (pairs) => { const seen = new Set(); for (const [line, date, type] of pairs) { const k = `${line}|${date}`; if (payType(type) !== "naqd" || !LINES.includes(line) || !date || date === today() || seen.has(k)) continue; seen.add(k); try { reconcile(line, date); } catch { /* */ } } };
-  app.post("/api/kassa/income/edit", requireAuth, (req, res) => {
+  app.post("/api/kassa/income/edit", requireAuth, atomic.route((req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const reason = incReason(req, res); if (!reason) return;
     const all = list("uvix:transfers");
@@ -579,8 +581,8 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     const lbl = { amount: "summa", date: "sana", line: "korxona", type: "hamyon", note: "izoh" };
     audit(emp.name, `Kirim tahrirlandi: ${ch.map((k) => `${lbl[k]} ${k === "amount" ? fmt(before[k]) : before[k] || "—"} → ${k === "amount" ? fmt(after[k]) : after[k]}`).join(", ")} (${incWallet(r)}) · sabab: ${reason}`);
     res.json({ ok: true, income: r, transfers: list("uvix:transfers") });
-  });
-  app.post("/api/kassa/income/delete", requireAuth, (req, res) => {
+  }));
+  app.post("/api/kassa/income/delete", requireAuth, atomic.route((req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const reason = incReason(req, res); if (!reason) return;
     const all = list("uvix:transfers");
@@ -592,8 +594,8 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     incRecon([[r.to?.line, r.date, r.to?.type]]);
     audit(emp.name, `Kirim o'chirildi: +${fmt(r.amount)} so'm (${r.date}, ${incWallet(r)}) «${r.note || "Boshqa kirim"}» · sabab: ${reason}`);
     res.json({ ok: true, transfers: list("uvix:transfers") });
-  });
-  app.post("/api/kassa/income/restore", requireAuth, (req, res) => {
+  }));
+  app.post("/api/kassa/income/restore", requireAuth, atomic.route((req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const all = list("uvix:transfers");
     const r = incFind(all, req.body?.id, res); if (!r) return;
@@ -605,7 +607,7 @@ module.exports = function registerCashBot(app, { getStmt, upsertStmt, readEmploy
     incRecon([[r.to?.line, r.date, r.to?.type]]);
     audit(emp.name, `Kirim tiklandi: +${fmt(r.amount)} so'm (${r.date}, ${incWallet(r)}) «${r.note || "Boshqa kirim"}»`);
     res.json({ ok: true, transfers: list("uvix:transfers") });
-  });
+  }));
   app.get("/api/kassa/calendar", requireAuth, (req, res) => {
     const line = calGuard(req, res, req.query.line ? String(req.query.line) : null);
     if (!line) return;

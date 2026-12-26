@@ -206,7 +206,21 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return shape(q.byId.get(id));
   }
 
-  return { list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, cleanRow, MAX_ROWS_PER_CALL };
+  // Zaxiradan tiklash: yo'q ishlar qaytadi, borlarining bog'lanishi va belgilari zaxiradagidek bo'ladi.
+  // Zaxirada yo'q (keyin yuklangan) ishlar O'CHMAYDI. Chaqiruvchi tranzaksiya ichida.
+  function restore({ jobs = [], imports = [] }) {
+    const cols = ["ukey", "skey", "name", "at", "w", "h", "m2", "dpi", "note", "thumb", "import_id", "created_at", "qayta", "brak", "namuna", "link", "updated_at"];
+    const ins = db.prepare(`INSERT INTO rip_jobs (${cols.join(", ")}) VALUES (${cols.map((c) => `@${c}`).join(", ")})
+      ON CONFLICT(ukey) DO UPDATE SET qayta = excluded.qayta, brak = excluded.brak, namuna = excluded.namuna, link = excluded.link, updated_at = excluded.updated_at`);
+    const impSame = db.prepare("SELECT id FROM rip_imports WHERE at = ? AND total = ?");
+    const impIns = db.prepare("INSERT INTO rip_imports (at, by, file, d_from, d_to, total, added, skipped, done) VALUES (@at, @by, @file, @d_from, @d_to, @total, @added, @skipped, @done)");
+    const impId = new Map();
+    for (const { id, ...i } of imports) impId.set(id, impSame.get(i.at, i.total)?.id ?? Number(impIns.run(i).lastInsertRowid));
+    for (const j of jobs) ins.run({ ...Object.fromEntries(cols.map((c) => [c, j[c] ?? null])), brak: j.brak ? 1 : 0, namuna: j.namuna ? 1 : 0, import_id: impId.get(j.import_id) ?? null });
+    return jobs.length;
+  }
+
+  return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, cleanRow, MAX_ROWS_PER_CALL };
 }
 
 function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) {
@@ -274,4 +288,10 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
   });
 }
 
-module.exports = { createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of, isPrn };
+// Zaxira faylidan RIP ishlari (jadval bo'lmagan eski zaxirada — null)
+function readBackup(src) {
+  const has = (t) => src.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
+  if (!has("rip_jobs")) return null;
+  return { jobs: src.prepare("SELECT * FROM rip_jobs").all(), imports: has("rip_imports") ? src.prepare("SELECT * FROM rip_imports").all() : [] };
+}
+module.exports = { readBackup, createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of, isPrn };

@@ -232,7 +232,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     try {
       if (e.kind === "out") onDeleteTxIds?.([e.id]);
       else if (e.kind === "pay") onDeletePayment?.(e.orderId, e.id);
-      else await save((transfers || []).filter((x) => x.id !== e.id));
+      else await save((transfers || []).map((x) => (x.id === e.id ? { ...x, deletedAt: new Date().toISOString(), deletedBy: currentUser?.name || "" } : x)));
       showToast?.("Bekor qilindi");
     } catch (er) { showToast?.(er?.message || "Bekor qilinmadi"); }
   }

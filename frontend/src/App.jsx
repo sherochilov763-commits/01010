@@ -47,6 +47,7 @@ import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, LEAD_STAGES, NAV, isWorkerRole } 
 import { generateOrderNumber, orderDebt } from "./lib/finance.js";
 import { localDateStr, money, paymentTypeLabel, todayStr, uid } from "./lib/format.js";
 import { resumePending, storageGet, storageRefresh, storageSet, subscribeRemote } from "./lib/kv.js";
+import { refreshTransfers } from "./lib/transfers.js";
 import { SaveStatus } from "./components/SaveStatus.jsx";
 import { VoiceAssistant, VoiceHeaderButton, VOICE_CSS } from "./components/VoiceAssistant.jsx";
 import { FeedbackButton, FEEDBACK_CSS } from "./components/FeedbackButton.jsx";
@@ -366,6 +367,7 @@ function AppInner() {
         const fresh = await storageRefresh(key);
         if (Array.isArray(fresh)) setters[key](fresh);
       }
+      await refreshTransfers();
     };
     const t = setInterval(tick, 20000);
     const onFocus = () => tick();
