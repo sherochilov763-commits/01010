@@ -3,7 +3,7 @@ import { ExportMenu } from "../../components/ExportMenu.jsx";
 import { Avatar as UiAvatar } from "../../components/ui.jsx";
 // AttendanceView.jsx — Davomat: admin uchun Bugun / Hafta / Oy / Sozlamalar, xodim uchun o'z tarixi.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Camera, ChevronLeft, ChevronRight, Clock, Download, MapPin, Pencil, RefreshCw, Send, X } from "lucide-react";
+import { AlertTriangle, Camera, ChevronDown, ChevronLeft, ChevronRight, Clock, Download, MapPin, Pencil, RefreshCw, Send, X } from "lucide-react";
 import { Button, Card, Field, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { roleLabel } from "../../constants.js";
 import { SC, THEME, tintText } from "../../theme.js";
@@ -228,6 +228,71 @@ function PeriodTab({ kind }) {
     const c = STATUS[d.status]?.color || THEME.border;
     return { bg: ["dayoff", "pending"].includes(d.status) ? `${c}33` : c, border: d.missingOut ? `2px solid ${THEME.text}` : "none" };
   };
+  const dayList = (r) => r.days.filter((d) => d.status !== "dayoff" || d.in).slice().reverse().map((d) => (
+      <div key={d.date} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 0", borderBottom: `1px solid ${THEME.border}`, fontSize: 12.5, flexWrap: "wrap" }}>
+        <span style={{ width: 120, fontWeight: 600 }}>{dLabel(d.date)}, {WD_SHORT[parse(d.date).getDay()]}</span>
+        <StatusBadge day={d} />
+        <span style={{ color: THEME.muted }}>{d.in || "—"} → {d.out || (d.missingOut ? "belgilanmagan" : "—")}<OutMarks day={d} /></span>
+        {d.earlyMin > 0 && <span style={{ color: "#F97316" }}>↩ {fmtDur(d.earlyMin)} erta</span>}
+        {d.overMin > 0 && <span style={{ color: SC.blue }}>+ {fmtDur(d.overMin)}</span>}
+        {d.manual && <span title={d.manual.reason} style={{ color: THEME.muted }}>✎ {d.manual.by}: {d.manual.reason}</span>}
+        {d.photo && <button type="button" onClick={(e) => { e.stopPropagation(); setPhoto({ id: d.photo, title: `${r.employee.name} · ${dLabel(d.date)} ${d.in}` }); }} style={{ border: 0, background: "none", color: THEME.green, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontFamily: "inherit" }}><Camera size={13} /> selfi</button>}
+        <button type="button" onClick={(e) => { e.stopPropagation(); setEdit({ employee: r.employee, day: d }); }} style={{ marginLeft: "auto", border: 0, background: "none", color: THEME.muted, cursor: "pointer" }} aria-label="To'g'rilash"><Pencil size={14} /></button>
+      </div>
+    ));
+  const sq = (r) => {
+    const byDate = Object.fromEntries(r.days.map((d) => [d.date, d]));
+    const wk = kind === "week";
+    return (
+      <div data-testid="att-m-days" style={{ display: "grid", gridTemplateColumns: wk ? "repeat(7, 1fr)" : "repeat(16, 1fr)", gap: wk ? 5 : 3 }}>
+        {allDays.map((d) => { const c = cell(byDate[d]); const wd = parse(d).getDay(); return (
+          <div key={d} title={`${dLabel(d)}: ${byDate[d] ? STATUS[byDate[d].status]?.label : "—"}${byDate[d]?.in ? ` · ${byDate[d].in}–${byDate[d].out || "?"}` : ""}`} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
+            {wk && <span style={{ fontSize: 10, color: THEME.muted, fontWeight: 600 }}>{WD_SHORT[wd]}</span>}
+            <span data-day={d} style={{ width: "100%", aspectRatio: wk ? "auto" : "1 / 1", height: wk ? 22 : undefined, borderRadius: wk ? 6 : 3, background: c.bg, boxSizing: "border-box", border: c.border }} />
+            {wk && <span style={{ fontSize: 10, color: THEME.muted }}>{parse(d).getDate()}</span>}
+          </div>
+        ); })}
+      </div>
+    );
+  };
+  const chip = (t, c, bold) => <span style={{ fontSize: 11.5, fontWeight: bold ? 700 : 600, color: c ? tintText(c) : THEME.muted, background: c ? `${c}1A` : THEME.surface, padding: "2px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>{t}</span>;
+  const phoneList = () => (
+    <div data-testid="att-mlist" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {data.rows.length === 0 && <Card><div style={{ color: THEME.muted, fontSize: 13 }}>Kuzatiladigan xodim yo'q.</div></Card>}
+      {data.rows.map((r) => {
+        const s = r.sum;
+        const isOpen = open === r.employee.id;
+        return (
+          <Card key={r.employee.id} style={{ padding: 0, overflow: "hidden" }}>
+            <div role="button" tabIndex={0} data-testid="att-period-row" onClick={() => setOpen(isOpen ? null : r.employee.id)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(isOpen ? null : r.employee.id); }}
+              style={{ padding: "11px 12px", display: "flex", flexDirection: "column", gap: 10, cursor: "pointer" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <Avatar34 name={r.employee.name} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.employee.name}</div>
+                  <div style={{ fontSize: 11.5, color: THEME.muted }}>{r.schedule.start}–{r.schedule.end}</div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{fmtH(s.workedMin)}</div>
+                  <div style={{ fontSize: 11, color: THEME.muted }}>ishladi</div>
+                </div>
+                {isOpen ? <ChevronDown size={16} color={THEME.muted} /> : <ChevronRight size={16} color={THEME.muted} />}
+              </div>
+              {sq(r)}
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                {chip(`Keldi ${s.present}/${s.workdays}`, null, true)}
+                {s.late ? chip(`Kechikdi ${s.late}× · ${fmtDur(s.lateMin, s.dayMin)}`, SC.amber) : null}
+                {s.early ? chip(`Erta ketdi ${s.early}×`, "#F97316") : null}
+                {s.overMin ? chip(`+ ${fmtDur(s.overMin, s.dayMin)}`, SC.blue) : null}
+                {s.absent ? chip(`Kelmadi ${s.absent}`, SC.red, true) : null}
+              </div>
+            </div>
+            {isOpen && <div data-testid="att-m-detail" style={{ padding: "0 12px 8px", background: THEME.surface, borderTop: `1px solid ${THEME.border}` }}>{dayList(r)}</div>}
+          </Card>
+        );
+      })}
+    </div>
+  );
   const th = { fontSize: 11, fontWeight: 700, color: THEME.muted, textTransform: "uppercase", letterSpacing: 0.3, padding: "10px 10px", textAlign: "right", whiteSpace: "nowrap" };
   const td = { padding: "10px 10px", textAlign: "right", fontSize: 13, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
 
@@ -244,7 +309,7 @@ function PeriodTab({ kind }) {
         {["ontime", "late", "absent", "extra", "dayoff"].map((k) => <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: 3, background: k === "dayoff" ? `${STATUS[k].color}33` : STATUS[k].color }} />{STATUS[k].label}</span>)}
         <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><span style={{ width: 10, height: 10, borderRadius: 3, border: `2px solid ${THEME.text}` }} />"Ketdim" belgilanmagan</span>
       </div>
-      <Card style={{ padding: 0, overflowX: "auto" }}>
+      {isMobile && data ? phoneList() : <Card style={{ padding: 0, overflowX: "auto" }}>
         {!data ? <div style={{ padding: 20, color: THEME.muted, fontSize: 13 }}>Yuklanmoqda…</div> : (
           <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
             <thead><tr style={{ borderBottom: `1px solid ${THEME.border}` }}>
@@ -276,18 +341,7 @@ function PeriodTab({ kind }) {
                   </tr>,
                   isOpen && (
                     <tr key={r.employee.id + "-d"}><td colSpan={8} style={{ padding: "4px 16px 14px", background: THEME.surface }}>
-                      {r.days.filter((d) => d.status !== "dayoff" || d.in).slice().reverse().map((d) => (
-                        <div key={d.date} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 0", borderBottom: `1px solid ${THEME.border}`, fontSize: 12.5, flexWrap: "wrap" }}>
-                          <span style={{ width: 120, fontWeight: 600 }}>{dLabel(d.date)}, {WD_SHORT[parse(d.date).getDay()]}</span>
-                          <StatusBadge day={d} />
-                          <span style={{ color: THEME.muted }}>{d.in || "—"} → {d.out || (d.missingOut ? "belgilanmagan" : "—")}<OutMarks day={d} /></span>
-                          {d.earlyMin > 0 && <span style={{ color: "#F97316" }}>↩ {fmtDur(d.earlyMin)} erta</span>}
-                          {d.overMin > 0 && <span style={{ color: SC.blue }}>+ {fmtDur(d.overMin)}</span>}
-                          {d.manual && <span title={d.manual.reason} style={{ color: THEME.muted }}>✎ {d.manual.by}: {d.manual.reason}</span>}
-                          {d.photo && <button type="button" onClick={(e) => { e.stopPropagation(); setPhoto({ id: d.photo, title: `${r.employee.name} · ${dLabel(d.date)} ${d.in}` }); }} style={{ border: 0, background: "none", color: THEME.green, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontFamily: "inherit" }}><Camera size={13} /> selfi</button>}
-                          <button type="button" onClick={(e) => { e.stopPropagation(); setEdit({ employee: r.employee, day: d }); }} style={{ marginLeft: "auto", border: 0, background: "none", color: THEME.muted, cursor: "pointer" }} aria-label="To'g'rilash"><Pencil size={14} /></button>
-                        </div>
-                      ))}
+                      {dayList(r)}
                     </td></tr>
                   ),
                 ];
@@ -295,8 +349,8 @@ function PeriodTab({ kind }) {
             </tbody>
           </table>
         )}
-      </Card>
-      {isMobile && <div style={{ fontSize: 11.5, color: THEME.muted }}>Jadvalni chapga suring · qatorni bosib kunlarni oching</div>}
+      </Card>}
+      {isMobile && <div style={{ fontSize: 11.5, color: THEME.muted }}>Kartani bosing: kunlar bo'yicha keldi-ketdi</div>}
       {edit && <ManualModal edit={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
       {photo && <SelfieLightbox id={photo.id} title={photo.title} onClose={() => setPhoto(null)} />}
     </>
