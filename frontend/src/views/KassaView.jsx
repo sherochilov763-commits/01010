@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, ChevronDown, C
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
-import { bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, markCardTx, restoreIncome, saveCashCount } from "../storage.js";
+import { bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, fetchPaySuggest, linkCashIncome, unlinkCashIncome, markCardTx, restoreIncome, saveCashCount } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
 import { BindChatModal } from "./pul/BindChatModal.jsx";
 import { QuickEntry } from "./pul/QuickEntry.jsx";
@@ -20,6 +20,7 @@ import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
 import { monthsBetween } from "../lib/pnl.js";
 import { LINE_META, LINES, lineColor, useLine } from "../lib/lines.js";
 import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport, pulStart } from "../lib/kassa.js";
+import { orderDebt } from "../lib/finance.js";
 import { fmt, localDateStr, money, shortDateUz, todayStr, uid } from "../lib/format.js";
 import { THEME } from "../theme.js";
 import { usePerms } from "../lib/perms.jsx";
@@ -315,8 +316,50 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   // 214 (P-6): bitta «qator amallari» — Hamyonlar (naqd, karta), Kirimlar, Rasxodlar, Harakatlar
   const [rowEdit, setRowEdit] = useState(null); // { kind: "inc-edit"|"inc-del"|"tx-edit"|"tx-link"|"tx-del"|"pay-del"|"tr-del", ... }
   const canTxEdit = isAdmin || !!canCash;
+  // 216: mos buyurtma taklifi — bog'lanmagan kirim yoki buyurtmalar o'zgarsa qayta so'raladi
+  const [suggestions, setSuggestions] = useState({});
+  const openSig = isAdmin ? openCard("in").map((x) => x.id).join(",") : "";
+  useEffect(() => {
+    if (!openSig) { setSuggestions({}); return undefined; }
+    let alive = true;
+    const h = setTimeout(() => fetchPaySuggest().then((s) => { if (alive) setSuggestions(s); }).catch(() => {}), 700);
+    return () => { alive = false; clearTimeout(h); };
+  }, [openSig, orders]);
+  // onItems — kartaning o'z sahifasi (CardView) ro'yxatini ham yangilash uchun
+  async function acceptSuggest(row, s, onItems) {
+    const o = orders.find((x) => x.id === s.orderId);
+    if (!o) { showToast?.("Buyurtma topilmadi — sahifani yangilang"); return; }
+    const put = (items) => { mergeCard(items); onItems?.(items); };
+    const name = `${o.orderNumber || ""} · ${o.customer || ""}`.trim();
+    try {
+      if (row.kind === "income") {
+        const id = row.src.id;
+        const apply = (r) => { if (r.order) onServerChange?.({ orders: [r.order] }); if (r.transfers) setTransfersLocal(r.transfers); };
+        apply(await linkCashIncome(id, o.id));
+        showToast?.(`Bog'landi: ${name}`, async () => { try { apply(await unlinkCashIncome(id)); } catch (e) { showToast?.(e.message); } });
+        return;
+      }
+      const c = row.card || row.src;
+      const free = { orderId: null, paymentId: null, label: null };
+      const mark = (paymentId) => bulkMarkCardTx([{ id: c.id, patch: { orderId: o.id, paymentId, label: name, personal: false } }]);
+      const fact = { by: "card", ref: c.id, card: c.card || "", at: new Date().toISOString(), who: currentUser?.name || "" };
+      const pend = s.paymentId && (o.payments || []).find((p) => p.id === s.paymentId && !p.deletedAt && !p.fact);
+      if (pend) {
+        put(await mark(pend.id));
+        onConfirmPayments?.([{ orderId: o.id, paymentId: pend.id, fact }]);
+        showToast?.(`Bog'landi: ${name}`, async () => { onConfirmPayments?.([{ orderId: o.id, paymentId: pend.id, fact: null }]); put(await bulkMarkCardTx([{ id: c.id, patch: free }])); });
+      } else {
+        if (Math.round(Number(c.amount) || 0) > orderDebt(o)) { showToast?.("Buyurtma qarzi o'zgargan — «Boshqa» orqali bog'lang"); return; }
+        const p = { id: uid(), amount: Math.round(c.amount), date: localDateStr(new Date(c.at)), paymentType: "karta", comment: `Karta${c.card ? ` ••${c.card}` : ""} · ${c.merchant || c.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact };
+        put(await mark(p.id));
+        onAddPayment?.(o.id, [p]);
+        showToast?.(`Bog'landi: ${name}`, async () => { onDeletePayment?.(o.id, p.id); put(await bulkMarkCardTx([{ id: c.id, patch: free }])); });
+      }
+    } catch (e) { showToast?.(e.message); }
+  }
   const rowApi = useMemo(() => ({
     ...(isAdmin ? {
+      suggestions, acceptSuggest,
       bindIncome: (rec) => openBind("in", { id: `cash:${rec.id}` }),
       splitIncome: (rec) => openBind("in", { id: `cash:${rec.id}` }, null, "split"),
       editIncome: (rec) => setRowEdit({ kind: "inc-edit", rec }),
@@ -333,7 +376,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       delTx: (tx) => setRowEdit({ kind: "tx-del", tx }),
     } : {}),
     ...(onOpenOrder ? { openOrder: (id) => { const o = orders.find((x) => x.id === id); if (o) onOpenOrder(o); } } : {}),
-  }), [isAdmin, canTxEdit, onOpenOrder, orders, cardData]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [isAdmin, canTxEdit, onOpenOrder, orders, cardData, suggestions, active]); // eslint-disable-line react-hooks/exhaustive-deps
   const rowModals = rowEdit && (() => {
     const close = () => setRowEdit(null);
     const r = rowEdit;

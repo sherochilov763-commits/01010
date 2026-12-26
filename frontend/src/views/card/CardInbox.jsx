@@ -75,7 +75,7 @@ const Amt = ({ t, total, big }) => (
 );
 
 // act: { suggestion(t|list, s, {rule}), personal(list, {rule}), seen(list), expenseForm(t), bulkExpense(list, {category, subcategory, line, rule}), focus(t) }
-export function CardInbox({ queue, items, transactions, orders, rules, categories, isMobile, act, onHide, onDeleteRule, canBind = false }) {
+export function CardInbox({ queue, items, transactions, orders, rules, categories, isMobile, act, onHide, onDeleteRule, suggestStrip = null, canBind = false }) {
   const [mode, setModeRaw] = useState(() => { try { return localStorage.getItem("uvix:cardInbox") || "one"; } catch { return "one"; } });
   const setMode = (m) => { setModeRaw(m); try { localStorage.setItem("uvix:cardInbox", m); } catch { /* */ } };
   const [curId, setCurId] = useState(null);
@@ -158,6 +158,7 @@ export function CardInbox({ queue, items, transactions, orders, rules, categorie
               <span style={{ fontSize: 12, color: THEME.muted }}>{idx + 1}/{queue.length}</span>
             </div>
             <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: ".06em", color: THEME.muted }}>TAKLIF</div>
+            {cur.dir === "in" && suggestStrip && <div style={{ margin: "0 -14px -10px" }}>{suggestStrip(cur)}</div>}
             {sugg.map((s, i) => (
               <button key={i} type="button" onClick={() => pick(s)} data-sug={s.kind} data-idx={i} data-testid={{ linkPick: "q-link", bind: "q-bind", new: "q-new", expenseForm: "q-expense" }[s.kind] || `sug-${i}`}
                 style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: `1px solid ${i === 0 ? THEME.blue : THEME.border}`, borderRadius: 12, background: i === 0 ? THEME.blueBg : "transparent", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: THEME.text, minWidth: 0 }}>

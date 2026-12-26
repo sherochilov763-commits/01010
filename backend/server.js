@@ -988,6 +988,7 @@ const backup = require("./backup").createBackup({
   isOff: (cat) => tgRoute(cat) === "off", hasRecipient: () => tgRecipients("backup").some((id) => staffBot.isLinked(id)),
   onSaved: (size) => tgGroup.backupSaved(size), alert: (text) => notify("system", text),
 });
+require("./pay-suggest").registerPaySuggest(app, { read: parseKv, requireAuth, chatStore }); // 216: kirimga mos buyurtma taklifi
 // Rasmlar arxivi: baza zaxirasidan keyin yangi rasmlar shaxsiy Telegram'ga .zip bo'lib (photo-archive.js)
 const photoArchive = require("./photo-archive").createPhotoArchive({
   db, uploadsDir: UPLOADS_DIR, attached: () => chatFiles.attached(), clock: tashkentNow,

@@ -1,7 +1,7 @@
 // WalletPanel.jsx — Kassalar tepasi (eskiz 166): yo'nalish (UVIX / ONYX) → hamyon (Naqd · Karta · Bank) →
 // oy (‹ Dekabr ›) → oy hisobi «O'tgan oydan + Kirim − Chiqim ± O'tkazma = Qoldiq» va tekshiruv qatori →
 // Kalendar yoki Ro'yxat (kunlar bo'yicha harakatlar). Naqd — «Sanash», Karta — CardXabar bilan solishtirish.
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Calculator, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Landmark, Link2, List, Plus, RotateCcw, Wallet, X } from "lucide-react";
 import { Button, Card, Field, Modal, getInputStyle } from "../../components/ui.jsx";
 import { LINE_META } from "../../lib/lines.js";
@@ -12,6 +12,7 @@ import { openMarks, openTotals } from "../../lib/openMarks.js";
 import { DayMarks, DayClean, OpenSummary } from "../../components/OpenMarks.jsx";
 import { monthBalance } from "../card/CardView.jsx";
 import { RowActions } from "../pul/RowActions.jsx";
+import { PaySuggest } from "../pul/PaySuggest.jsx";
 import { THEME } from "../../theme.js";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
@@ -250,7 +251,8 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
     )) : attSel === "pins" ? att.pins.map((x) => (
       <div key={`${x.id}${x.date}`} data-att-item style={rowS}><span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5 }}>📌 {x.name}</div><div style={{ fontSize: 11.5, color: x.late ? THEME.rose : THEME.muted }}>{x.late ? "muddati o'tgan · " : ""}{dayLabel(x.date)}</div></span><b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(x.amount)}</b>{onQuick && <button type="button" style={sm} onClick={() => onQuick("out")}>To'lash</button>}</div>
     )) : att.unbound.map((x) => (
-      <div key={x.id} data-att-item style={rowS}><span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5 }}>{x.note || "Boshqa kirim"}</div><div style={{ fontSize: 11.5, color: THEME.muted }}>{x.createdBy || ""} · {dayLabel(x.date)}</div></span><b style={{ color: THEME.greenText, fontVariantNumeric: "tabular-nums" }}>+{fmt(x.amount)}</b>{onBindCash && <button type="button" style={sm} onClick={() => onBindCash(x)}><Link2 size={12} /> Bog'lash</button>}</div>
+      <Fragment key={x.id}><div data-att-item style={rowS}><span style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5 }}>{x.note || "Boshqa kirim"}</div><div style={{ fontSize: 11.5, color: THEME.muted }}>{x.createdBy || ""} · {dayLabel(x.date)}</div></span><b style={{ color: THEME.greenText, fontVariantNumeric: "tabular-nums" }}>+{fmt(x.amount)}</b>{onBindCash && <button type="button" style={sm} onClick={() => onBindCash(x)}><Link2 size={12} /> Bog'lash</button>}</div>
+        {rowApi && <PaySuggest row={{ kind: "income", src: x }} api={rowApi} />}</Fragment>
     ));
     return (
       <Card data-testid="w-att-list" style={{ padding: 0, overflow: "hidden" }}>
@@ -377,7 +379,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
           <div key={g.d} data-w-day={g.d}>
             <div style={{ padding: "7px 14px", fontSize: 12, fontWeight: 700, color: THEME.muted, background: THEME.isDark ? "rgba(255,255,255,.03)" : "#FAFAFB", borderTop: `1px solid ${THEME.border}` }}>{dayLabel(g.d)}</div>
             {g.items.map((m, i) => (
-              <div key={i} data-w-move style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 14px", borderTop: `1px solid ${THEME.border}` }}>
+              <Fragment key={i}><div data-w-move style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 14px", borderTop: `1px solid ${THEME.border}` }}>
                 <span style={{ width: 30, height: 30, borderRadius: 9, display: "grid", placeItems: "center", flexShrink: 0, background: m.delta > 0 ? THEME.greenBg : THEME.roseBg, color: m.delta > 0 ? THEME.greenText : THEME.rose }}>{m.delta > 0 ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.title || (m.kind === "transfer" ? "O'tkazma" : "")}</div>
@@ -389,6 +391,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
                 </span>
                 {rowApi && m.ref && <RowActions row={m.ref} api={rowApi} compact />}
               </div>
+              {rowApi && m.ref && <PaySuggest row={m.ref} api={rowApi} />}</Fragment>
             ))}
           </div>
         ))}

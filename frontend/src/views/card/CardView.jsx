@@ -1,10 +1,11 @@
 // CardView.jsx — «Karta»: shaxsiy karta (Uzcard) kirim-chiqimi CardXabar Telegram xabarlaridan.
 // Chiqimni rasxodga yozish, kirimni buyurtma to'loviga bog'lash yoki «shaxsiy» deb belgilash mumkin.
 // Faqat rahbar ko'radi (server ham tekshiradi).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, Check, ChevronDown, CreditCard, Download, List, LogOut, Link2, Package, RefreshCw, Search, Send, User, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { RowActions } from "../pul/RowActions.jsx";
+import { PaySuggest } from "../pul/PaySuggest.jsx";
 import { THEME } from "../../theme.js";
 import { bulkMarkCardTx, cardAccountLogin, deleteCardRule, disconnectCardAccount, fetchCardAccount, fetchCardTx, markCardTx, saveCardRule, syncCardTx } from "../../storage.js";
 import { CardInbox, normMerchant } from "./CardInbox.jsx";
@@ -262,9 +263,12 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
     return [...m.entries()];
   }, [shown, view, selDay]);
 
+  // 216: mos buyurtma taklifi — ro'yxatda ham, «Belgilash kerak» navbatida ham bir xil
+  const suggestStrip = (t) => (rowApi?.acceptSuggest ? <PaySuggest row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard,
+    acceptSuggest: (r, x) => rowApi.acceptSuggest(r, x, (list) => { const m = new Map((list || []).map((y) => [y.id, y])); setData((d) => ({ ...d, items: d.items.map((y) => m.get(y.id) || y) })); }) }} /> : null);
   const inbox = showQueue || (queue.length === 0 && items.length > 0 && !narrow)
     ? <CardInbox queue={showQueue ? queue : []} items={items} transactions={transactions} orders={orders} rules={data?.rules || []} categories={categories} isMobile={isMobile}
-        act={act} onHide={hideQueue} canBind={!!onBindChat} onDeleteRule={guard(async (r) => { await delRules([r.id]); say("Qoida o'chirildi", async () => { const x = await saveCardRule({ merchant: r.title || r.match, act: r.act, category: r.category, subcategory: r.subcategory, line: r.line, paidFrom: r.paidFrom }); setData((d) => ({ ...d, rules: x.rules })); }); })} />
+        act={act} suggestStrip={suggestStrip} onHide={hideQueue} canBind={!!onBindChat} onDeleteRule={guard(async (r) => { await delRules([r.id]); say("Qoida o'chirildi", async () => { const x = await saveCardRule({ merchant: r.title || r.match, act: r.act, category: r.category, subcategory: r.subcategory, line: r.line, paidFrom: r.paidFrom }); setData((d) => ({ ...d, rules: x.rules })); }); })} />
     : null;
 
   function exportExcel() {
@@ -334,7 +338,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
               <div key={k}>
                 <div style={{ padding: "8px 14px", fontSize: 12, fontWeight: 700, color: THEME.muted, background: THEME.surface, borderBottom: `1px solid ${THEME.border}` }}>{dayTitle(k)}</div>
                 {list.map((t) => (
-                  <div key={t.id} role="button" tabIndex={0} onClick={() => { setSel(t); setMode(null); setSheet(true); }} onKeyDown={(e) => { if (e.key === "Enter") { setSel(t); setMode(null); setSheet(true); } }} data-testid="card-row"
+                  <Fragment key={t.id}><div role="button" tabIndex={0} onClick={() => { setSel(t); setMode(null); setSheet(true); }} onKeyDown={(e) => { if (e.key === "Enter") { setSel(t); setMode(null); setSheet(true); } }} data-testid="card-row"
                     style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", border: 0, borderBottom: `1px solid ${THEME.border}`, background: "transparent", cursor: "pointer", textAlign: "left", fontFamily: "inherit", color: THEME.text, opacity: t.personal ? 0.65 : 1 }}>
                     <span style={{ width: 32, height: 32, borderRadius: 10, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: t.dir === "in" ? THEME.greenBg : THEME.roseBg, color: t.dir === "in" ? THEME.greenText : THEME.roseText }}>
                       {t.dir === "in" ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
@@ -350,6 +354,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
                     </span>
                     {rowApi && <RowActions row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard, personal: (c) => mark(c, { personal: true }), seen: (c) => mark(c, { seen: true }) }} compact />}
                   </div>
+                  {suggestStrip(t)}</Fragment>
                 ))}
               </div>
             ))}

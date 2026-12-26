@@ -3,7 +3,7 @@
 // Filtr: korxona, kategoriya/manba, hamyon, «⚠ Kategoriyasiz» / «Bog'lanmagan». Belgilab ommaviy tuzatish.
 // O'ngda: kategoriya/manba bo'yicha (o'tgan oy bilan %), korxona jami, Top mijozlar. Excel — joriy filtr bilan.
 // Yangi rasxod bu yerda yozilmaydi — faqat hamyonda.
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, MessageCircle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, MoreHorizontal, Pencil, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
@@ -15,6 +15,7 @@ import { exportSheets } from "../../lib/excel.js";
 import { KORXONA } from "./QuickExpense.jsx";
 import { LineTag } from "../../components/LineSwitcher.jsx";
 import { RowActions } from "./RowActions.jsx";
+import { PaySuggest } from "./PaySuggest.jsx";
 import { THEME } from "../../theme.js";
 import { openMarks, openTotals, isOpenCard } from "../../lib/openMarks.js";
 import { DayMarks, DayClean, OpenSummary } from "../../components/OpenMarks.jsx";
@@ -300,7 +301,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
             const can = isIn ? r.kind === "card" : r.kind === "tx";
             const warn = isIn ? r.cat === UNLINKED : isUncat(r);
             return (
-              <label key={r.id} data-an-row={r.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
+              <Fragment key={r.id}><label data-an-row={r.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
                 <input type="checkbox" checked={sel.has(r.id)} disabled={!can} onChange={() => toggle(r.id)} style={{ width: 16, height: 16, flexShrink: 0, opacity: can ? 1 : 0.3 }} aria-label="Tanlash" />
                 <span style={{ width: 46, fontSize: 12, color: THEME.muted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Number(String(r.date).slice(8))}-{MONTHS[Number(String(r.date).slice(5, 7)) - 1]?.slice(0, 3).toLowerCase()}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -335,6 +336,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                   </span>, document.body
                 )}
               </label>
+              {isIn && rowApi && <PaySuggest row={r} api={rowApi} />}</Fragment>
             );
           })}
         </Card>

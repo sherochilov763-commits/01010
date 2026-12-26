@@ -896,6 +896,12 @@ export const testTgGroup = () => tgGroupReq("/test", { method: "POST" });
 // ---- 178: Pul → «Bog'lash» → chat oynasi ----
 const rangeQ = (r) => (r?.from && r?.to ? `&from=${encodeURIComponent(r.from)}&to=${encodeURIComponent(r.to)}` : "");
 export const fetchPayCandidates = (at, amount, span = 2, range = null, dir = "in") => ctReq(`/pay-candidates?at=${encodeURIComponent(at)}&amount=${Math.round(amount || 0)}&span=${span}${rangeQ(range)}${dir === "out" ? "&dir=out" : ""}`).then((d) => d.chats || []);
+// 216: bog'lanmagan kirimlarga mos buyurtma takliflari — { "cash:<id>" | kartaId: [{ orderId, why, paymentId? }] }
+export async function fetchPaySuggest() {
+  const res = await fetch(`${API_BASE}/kassa/suggest`, { headers: authHeaders() });
+  if (!res.ok) return {};
+  return (await res.json().catch(() => ({}))).suggestions || {};
+}
 export const fetchChatAround = (chatId, at, range = null) => ctReq(`/around?chatId=${encodeURIComponent(chatId)}&at=${encodeURIComponent(at)}${rangeQ(range)}`).then((d) => d.messages || []);
 
 // 181: mijozlarning Telegram profil rasmi — { avatars: {chatId: url|null}, pending: [chatId] }
