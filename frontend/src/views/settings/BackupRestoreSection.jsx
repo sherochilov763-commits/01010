@@ -60,6 +60,14 @@ export function BackupRestoreSection() {
     }
   }
 
+  async function applyPhotos() {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await restoreBackup(file, true);
+      setMsg({ ok: true, text: `${r.photos.added} ta rasm qaytarildi.` }); setPreview(null); setFile(null);
+      fetchSystemStatus().then(setStatus).catch(() => {});
+    } catch (err) { setMsg({ ok: false, text: err.message }); } finally { setBusy(false); }
+  }
   const st = status?.storage;
   const bad = st && !st.persistent;
   return (
@@ -88,11 +96,20 @@ export function BackupRestoreSection() {
       )}
       {status?.counts && <div style={{ marginBottom: 12 }}><div style={{ fontSize: 11.5, color: THEME.muted, marginBottom: 6 }}>Hozir bazada:</div><Counts counts={status.counts} /></div>}
 
+      {status?.photos && (
+        <div data-testid="photo-archive" style={{ fontSize: 12.5, marginBottom: 12, padding: "9px 12px", borderRadius: 10, background: THEME.surface, border: `1px solid ${THEME.border}` }}>
+          <b>Rasmlar arxivi:</b> {status.photos.archived ? `${status.photos.archived} ta · ${(status.photos.size / 1048576).toFixed(1)} MB Telegram'da${status.photos.last ? ` · oxirgisi ${status.photos.last}` : ""}` : "hali yuborilmagan — zaxira vaqtida ketadi"}
+          {status.photos.big > 0 && <div style={{ color: THEME.muted, marginTop: 3 }}>{status.photos.big} ta fayl 48 MB dan katta — Telegram bot olmaydi, faqat serverda.</div>}
+          {status.photos.error && <div style={{ color: THEME.rose, fontWeight: 600, marginTop: 3 }}>Oxirgisi ketmadi: {status.photos.error}. O'zi qayta urinadi.</div>}
+        </div>
+      )}
+
       <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 10 }}>
         Telegram'ga kelgan <b style={{ color: THEME.text }}>uvix_backup_YYYY-MM-DD.db</b> faylini yuklab, shu yerdan tanlang.
         Avval tarkibi ko'rsatiladi, tasdiqlasangizgina tiklanadi. Hozirgi holat ham serverda alohida nusxa qilib saqlab qo'yiladi.
+        Rasmlar uchun <b style={{ color: THEME.text }}>uvix_rasmlar_….zip</b> fayllarini tanlang — faqat yo'q rasmlar qaytadi.
       </div>
-      <input ref={inputRef} type="file" accept=".db,.gz,.sqlite,application/octet-stream,application/x-sqlite3" onChange={pick} style={{ display: "none" }} />
+      <input ref={inputRef} type="file" accept=".db,.gz,.zip,.sqlite,application/octet-stream,application/x-sqlite3" onChange={pick} style={{ display: "none" }} />
       <Button variant="ghost" onClick={() => inputRef.current?.click()} disabled={busy}>
         <Upload size={14} /> {busy && !preview ? "Tekshirilmoqda…" : "Zaxira faylini tanlash"}
       </Button>
@@ -100,9 +117,9 @@ export function BackupRestoreSection() {
       {preview && file && (
         <div style={{ marginTop: 12, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 12 }}>
           <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8, wordBreak: "break-all" }}>{file.name} ichida:</div>
-          <Counts counts={preview.incoming} />
+          {preview.photos ? <div style={{ fontSize: 13 }}>{preview.photos.total} ta rasm: <b>{preview.photos.added} tasi qaytadi</b>, {preview.photos.exists} tasi serverda bor{preview.photos.skipped ? `, ${preview.photos.skipped} tasi UVIX fayli emas` : ""}.</div> : <Counts counts={preview.incoming} />}
           <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-            <Button onClick={() => setConfirm(true)} disabled={busy}>{busy ? "Tiklanmoqda…" : "Shu zaxiradan tiklash"}</Button>
+            {preview.photos ? <Button onClick={applyPhotos} disabled={busy || !preview.photos.added}>{busy ? "Qaytarilmoqda…" : "Rasmlarni qaytarish"}</Button> : <Button onClick={() => setConfirm(true)} disabled={busy}>{busy ? "Tiklanmoqda…" : "Shu zaxiradan tiklash"}</Button>}
             <Button variant="ghost" onClick={() => { setPreview(null); setFile(null); }} disabled={busy}>Bekor qilish</Button>
           </div>
         </div>

@@ -748,7 +748,7 @@ const SETTINGS_FIELDS_BY_PERM = { "sys.sales": ["lineProfiles", "usdRate", "usdR
 const USER_WRITABLE_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:audit", "uvix:customers", "uvix:categories", "uvix:settings", "uvix:employees"]);
 // Hech kim KV orqali o'qiy/yoza olmaydigan ichki kalitlar
 function isInternalKey(key) {
-  return key.startsWith("uvix:bizBot") || key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashTemplates" || key === "uvix:catKeywords" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:backupState" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
+  return key.startsWith("uvix:bizBot") || key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashTemplates" || key === "uvix:catKeywords" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:backupState" || key === "uvix:photoArchive" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
 }
 function sanitizeEmployeesForClient(list, user) {
   // PIN (hatto hash ham) hech qachon brauzerga yuborilmaydi; boshqalarning email'ini faqat admin ko'radi
@@ -939,11 +939,21 @@ const backup = require("./backup").createBackup({
   isOff: (cat) => tgRoute(cat) === "off", hasRecipient: () => tgRecipients("backup").some((id) => staffBot.isLinked(id)),
   onSaved: (size) => tgGroup.backupSaved(size), alert: (text) => notify("system", text),
 });
+// Rasmlar arxivi: baza zaxirasidan keyin yangi rasmlar shaxsiy Telegram'ga .zip bo'lib (photo-archive.js)
+const photoArchive = require("./photo-archive").createPhotoArchive({
+  db, uploadsDir: UPLOADS_DIR, attached: () => chatFiles.attached(), clock: tashkentNow,
+  read: parseKv, write: (k, v) => upsertStmt.run(k, JSON.stringify(v)),
+  send: (buf, name, cap) => notifyDoc("backup", buf, name, cap), // zaxira kabi — guruhga chiqmaydi
+  canSend: () => tgRoute("backup") !== "off" && tgRecipients("backup").some((id) => staffBot.isLinked(id)),
+  alert: (text) => notify("system", text),
+});
 // Har 5 daqiqada tekshiradi: sozlamalardagi "backupTime" (masalan "21:00") vaqti kelganmi va zaxira yetib borganmi (backup.js)
 setInterval(() => {
   const st = parseKv("uvix:settings", {}) || {};
   if (!st.telegramBotToken) return;
-  backup.tick(st.backupTime || "21:00").catch((e) => console.error("Zaxira tekshiruvi xatosi:", e.message));
+  const at = st.backupTime || "21:00";
+  backup.tick(at).catch((e) => console.error("Zaxira tekshiruvi xatosi:", e.message))
+    .then(() => photoArchive.tick(at)).catch((e) => console.error("Rasmlar arxivi xatosi:", e.message));
 }, 5 * 60 * 1000);
 
 // Lid «Shoshilinch» qilinsa — mas'ul menejerga Telegram'da eslatma (o'zi qo'ygan bo'lsa yubormaymiz)
@@ -1470,7 +1480,7 @@ function dataCounts() {
 }
 app.get("/api/system/status", requireAuth, requireAdmin, (req, res) => {
   const lastBackup = (() => { const v = getStmt.get("uvix:lastBackupDate")?.value; try { return JSON.parse(v || "null"); } catch { return v || null; } })();
-  res.json({ storage: db.STORAGE, dbPath: db.DB_PATH, counts: dataCounts(), lastBackup, backupError: backup.status().error, backupConfigured: (() => { try { return !!JSON.parse(getStmt.get("uvix:settings")?.value || "{}").telegramBotToken; } catch { return false; } })() });
+  res.json({ storage: db.STORAGE, dbPath: db.DB_PATH, counts: dataCounts(), lastBackup, backupError: backup.status().error, photos: photoArchive.status(), backupConfigured: (() => { try { return !!JSON.parse(getStmt.get("uvix:settings")?.value || "{}").telegramBotToken; } catch { return false; } })() });
 });
 
 // ---- Zaxiradan tiklash: Telegram'ga kelgan uvix_backup_YYYY-MM-DD.db faylini yuklash ----
@@ -1521,6 +1531,13 @@ app.post("/api/backup/restore", requireAuth, requireAdmin, restoreUpload.single(
   const file = req.file?.path;
   if (!file) return res.status(400).json({ error: "no_file", message: "Zaxira fayli tanlanmadi" });
   try {
+    // Rasmlar arxivi (.zip) — bazaga tegmaydi, faqat yo'q rasmlarni qaytaradi
+    const buf4 = Buffer.alloc(4), fd4 = fs.openSync(file, "r");
+    try { fs.readSync(fd4, buf4, 0, 4, 0); } finally { fs.closeSync(fd4); }
+    if (require("./photo-archive").isZip(buf4)) {
+      const apply = req.query.apply === "1";
+      return res.json({ ok: true, preview: !apply, photos: photoArchive.restore(fs.readFileSync(file), { apply }) });
+    }
     unzipBackup(file);
     const rows = readBackupFile(file);
     const incoming = countsOf(rows);

@@ -125,3 +125,17 @@ test("zaxiradan tiklash: siqilgan (.gz) fayl ochiladi, RIP ishlari qaytadi", asy
   const jobs = (await call("GET", "/api/rip/jobs", undefined, admin)).data.jobs;
   assert.deepEqual(jobs.map((x) => x.name), ["sinov.prn"]);
 });
+
+test("rasmlar arxivi: tiklash faqat rahbarga, bazaga tegmaydi, yo'q rasm qaytadi", async () => {
+  const { createRequire } = await import("node:module");
+  const { makeZip } = createRequire(path.join(ROOT, "backend/package.json"))("./photo-archive.js");
+  const zip = makeZip([{ name: "0123456789abcdef01234567.jpg", data: Buffer.from("rasm") }]);
+  const up = async (q, tok) => { const f = new FormData(); f.append("file", new Blob([zip]), "uvix_rasmlar.zip"); const r = await fetch(`${B}/api/backup/restore${q}`, { method: "POST", headers: { authorization: `Bearer ${tok}` }, body: f }); return { status: r.status, data: await r.json() }; };
+  assert.equal((await up("?apply=1", op)).status, 403);
+  const before = (await call("GET", "/api/kv/uvix:orders", undefined, admin)).data.value;
+  assert.deepEqual((await up("", admin)).data.photos, { total: 1, added: 1, exists: 0, skipped: 0 });
+  assert.equal((await up("?apply=1", admin)).data.photos.added, 1);
+  assert.equal(await (await fetch(`${B}/api/photos/0123456789abcdef01234567.jpg`)).text(), "rasm");
+  assert.equal((await call("GET", "/api/kv/uvix:orders", undefined, admin)).data.value, before);
+  assert.equal((await call("GET", "/api/system/status", undefined, admin)).data.photos.archived, 1);
+});

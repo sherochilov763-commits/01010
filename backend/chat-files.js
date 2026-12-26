@@ -77,7 +77,7 @@ function createChatFiles({ db, getStmt, upsertStmt, store, uploadsDir, dbPath, n
   function otherText() {
     const parts = [];
     for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()) {
-      if (name === MSG_TABLE) continue; // chat xabarlari — alohida hisoblanadi
+      if (name === MSG_TABLE || name === "photo_archive") continue; // chat xabarlari — alohida; arxiv ro'yxati — «biriktirilgan» degani emas
       try {
         for (const row of db.prepare(`SELECT * FROM "${name.replace(/"/g, "")}"`).iterate()) {
           if (name === "kv_store" && (row.key === KEY_MSGS || row.key === KEY_MSGS_BAK)) continue;
@@ -91,6 +91,8 @@ function createChatFiles({ db, getStmt, upsertStmt, store, uploadsDir, dbPath, n
     const g = classify({ files: listFiles(), otherText: otherText(), msgs: store.all(), keepDays, now: now() });
     return { groups: g, summary: { orphan: sum(g.orphan), old: sum(g.old), attached: sum(g.attached), recent: sum(g.recent) } };
   }
+  // Bazaga biriktirilgan fayllar (buyurtma, RIP, vazifa, muhokama, to'lov dalili) — rasmlar arxivi uchun
+  const attached = () => analyze().groups.attached;
   function disk() {
     try { const s = fs.statfsSync(path.dirname(dbPath)); return { total: s.blocks * s.bsize, free: s.bavail * s.bsize }; } catch { return null; }
   }
@@ -171,7 +173,7 @@ function createChatFiles({ db, getStmt, upsertStmt, store, uploadsDir, dbPath, n
   }
   const applyPolicy = () => onPolicy?.({ lazyDocs: config().lazyDocs });
   applyPolicy();
-  return { config, analyze, clean, daily, fetchMedia, dropFiles, sizeOf, applyPolicy, disk };
+  return { config, analyze, attached, clean, daily, fetchMedia, dropFiles, sizeOf, applyPolicy, disk };
 }
 
 function registerChatFiles(app, { requireAuth, requireAdmin, requireStaff, upsertStmt, chatFiles, chatAllowed }) {
