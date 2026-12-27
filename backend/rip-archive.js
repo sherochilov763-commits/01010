@@ -223,12 +223,32 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
   return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, cleanRow, MAX_ROWS_PER_CALL };
 }
 
+// 218: buyurtmaga bog'langan ishda mijoz, ish nomi va raqam doim buyurtmadagidek (keyin o'zgartirilsa ham)
+function withOrders(jobs, orders) {
+  const by = new Map((orders || []).filter((o) => o && !o.deletedAt).map((o) => [String(o.id), o]));
+  return jobs.map((j) => {
+    const o = j.link?.kind === "order" ? by.get(String(j.link.orderId)) : null;
+    return o ? { ...j, link: { ...j.link, orderNumber: clip(o.orderNumber, 40), client: clip(o.customer, 120), title: clip(o.title || o.materialType, 120) } } : j;
+  });
+}
+// 218: buyurtma kartasi uchun — { [orderId]: [ishlar] }; faqat xodim ko'ra oladigan yo'nalish
+function byOrder(jobs, orders, scope = null) {
+  const ok = new Set((orders || []).filter((o) => o && !o.deletedAt && (!scope || (o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT") === scope)).map((o) => String(o.id)));
+  const out = {};
+  for (const j of jobs) {
+    const id = j.link?.kind === "order" ? String(j.link.orderId) : "";
+    if (id && ok.has(id)) (out[id] = out[id] || []).push({ id: j.id, name: j.name, at: j.at, w: j.w, h: j.h, m2: j.m2, thumb: j.thumb, qayta: j.qayta === true, brak: j.brak, namuna: j.namuna });
+  }
+  return out;
+}
+
 function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) {
   const view = [requireAuth, requirePerm("rip.view")];
   const edit = [requireAuth, requirePerm("rip.edit")];
   const idOf = (req) => { const n = Number(req.params.id); return Number.isInteger(n) && n > 0 ? n : null; };
 
-  app.get("/api/rip/jobs", ...view, (req, res) => res.json({ jobs: rip.list(), lastImport: rip.lastImport() }));
+  app.get("/api/rip/jobs", ...view, (req, res) => res.json({ jobs: withOrders(rip.list(), readOrders()), lastImport: rip.lastImport() }));
+  app.get("/api/rip/by-order", requireAuth, requirePerm("orders.view"), (req, res) => res.json({ orders: byOrder(rip.list(), readOrders(), req.lineScope || null) }));
   app.post("/api/rip/import/check", ...edit, (req, res) => {
     const rows = req.body?.rows;
     if (!Array.isArray(rows)) return res.status(400).json({ error: "bad_rows" });
@@ -294,4 +314,4 @@ function readBackup(src) {
   if (!has("rip_jobs")) return null;
   return { jobs: src.prepare("SELECT * FROM rip_jobs").all(), imports: has("rip_imports") ? src.prepare("SELECT * FROM rip_imports").all() : [] };
 }
-module.exports = { readBackup, createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of, isPrn };
+module.exports = { withOrders, byOrder, readBackup, createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of, isPrn };

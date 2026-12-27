@@ -1,8 +1,7 @@
 import { usePerms } from "../../lib/perms.jsx";
-import { ExportMenu } from "../../components/ExportMenu.jsx";
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Wallet, Download, FileBarChart2, FileText, Landmark, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, Field, Pagination, getIconBtn, getInputStyle, usePagination, useIsMobile } from "../../components/ui.jsx";
+import { CalendarDays, List, ListFilter, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Wallet, FileText, Landmark, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Button, Card, ConfirmDialog, EmptyState, Pagination, getIconBtn, getInputStyle, usePagination, useIsMobile } from "../../components/ui.jsx";
 import { exportWorkbook, loadXLSX } from "../../lib/excel.js";
 import { generateOrderNumber, orderBrakSum, orderDebt, orderTotalPaid } from "../../lib/finance.js";
 import { lineColor, lineOfOrder, useLine } from "../../lib/lines.js";
@@ -20,6 +19,10 @@ import { OrderPanel } from "./OrderPanel.jsx";
 import { IncomeOrderModal } from "../pul/IncomeOrderModal.jsx";
 import { Avatar } from "../../components/ui.jsx";
 import { BatchPayModal } from "./BatchPayModal.jsx";
+import { NewOrderModal } from "./NewOrderModal.jsx";
+import { WhoDot, WorkThumb } from "./OrderBits.jsx";
+import { useRipByOrder, whoOf } from "./ripOrders.js";
+import { LinkChatModal } from "../crm/LinkChatModal.jsx";
 import { PROD_LABEL, PROD_STAGES, legacyLeadIndex, orderStage, prodColors, stageHint } from "../../lib/production.js";
 import { assignOrderTask, setOrderStage } from "../../storage.js";
 import { ORDER_VISUAL_CSS, OrderPeek, OrderThumb, PinButton, PlaceTag, RecentOrders, orderTitle, useFlip, useOrderMarks, useOrderPeek } from "../../components/OrderVisual.jsx";
@@ -160,6 +163,13 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const [paymentsFor, setPaymentsFor] = useState(null); // order object
   const [kirimFor, setKirimFor] = useState(null); // 213 (B-13): rahbar — bitta «Kirim» oynasi, to'lov darhol fakt
   const [labelFor, setLabelFor] = useState(null); // QR yorliq oynasi
+  // 218: aqlli karta — RIP ishlari, Telegram ulash, yangi buyurtma oynasi
+  const [ripBy, reloadRip] = useRipByOrder();
+  const [newOpen, setNewOpen] = useState(false);
+  const [linkCust, setLinkCust] = useState(null);
+  const canCreate = isAdmin || can("orders.create");
+  const cardProps = (o) => { const c = custByKey.get(custKey(o.customer)); return { rip: ripBy[o.id] || [], canLinkRip: isAdmin || can("rip.edit"), onRipChanged: reloadRip, tgName: c?.telegram || c?.chatLead?.telegramUsername || "", who: whoOf(o, stageOf(o), empById),
+    onLinkTelegram: c && !c.chatLead && (isAdmin || can("crm.edit")) ? () => setLinkCust(c) : null }; };
   const [search, setSearch] = useState(initialFilter?.search || "");
   // Ctrl+K yoki boshqa bo'limdan qayta kelinganda filtrni yangilaymiz
   useEffect(() => {
@@ -190,7 +200,6 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   // Yo'nalish — umumiy tanlovdan (menyu tepasida); bu yerda alohida tugma yo'q
   const globalLine = useLine();
   const line = globalLine.line;
-  const setLine = (v) => { if (globalLine.canSwitch) globalLine.setLine(v); };
   const [selectedId, setSelectedId] = useState(null); // o'ng paneldagi buyurtma (kompyuterda)
   const marks = useOrderMarks(currentUser?.id);
   const pv = useOrderPeek();
@@ -198,7 +207,6 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const [swiped, setSwiped] = useState(null); // telefonda surib ochilgan qator: { id, side }
   const blockTap = useRef(false);
   const ap = useApprovals();
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [importErrors, setImportErrors] = useState(null);
   const fileInputRef = useRef(null);
   const byLineAll = line === "all" ? orders : orders.filter((o) => (o.subcategory || "") === line);
@@ -250,7 +258,6 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const calMode = viewMode === "calendar";
   const [calDay, setCalDay] = useState(null); // tanlangan kun (YYYY-MM-DD) yoki null = butun oy
   const [filtOpen, setFiltOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   // Oy tanlanganda — butun oy oxirigacha bitta ro'yxatda (sahifalarsiz); «Barcha oylar»da — sahifalab
   const pageSize = effMonth ? Infinity : undefined;
   // Jadval kartasi ekran oxirigacha cho'ziladi (kam buyurtma bo'lsa ham — bo'sh joy bilan, Excel varag'idek)
@@ -413,19 +420,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
     { k: "debt", l: "Qarzdorlar", n: counts.debt, on: onlyDebt, set: () => { setOnlyDebt(true); setOnlyPaid(false); } },
     { k: "paid", l: "To'langan", n: counts.paid, on: onlyPaid, set: () => { setOnlyDebt(false); setOnlyPaid(true); } },
   ];
-  // Yo'nalish chiplari — faqat «Ikkalasi» rejimida (aks holda butun ilova bitta yo'nalishda)
-  const lineChips = [];
-  const stageChips = ov.stages ? PROD_STAGES.filter((k) => stageCounts[k] || stageF === k) : [];
-  const stageChip = (k) => {
-    const c = prodColors(k); const on = stageF === k;
-    return (
-      <button key={k} type="button" onClick={() => setStageF(on ? null : k)} aria-pressed={on} data-stage-filter={k} className="uvix-fchip"
-        style={{ height: 32, padding: "0 12px", borderRadius: 16, whiteSpace: "nowrap", cursor: "pointer", fontSize: 13, fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6,
-          border: `1px solid ${on ? c.color : "transparent"}`, background: c.bg, color: c.color }}>
-        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "currentColor" }} />{PROD_LABEL[k]} <b style={{ fontWeight: 700 }}>{stageCounts[k] || 0}</b>
-      </button>
-    );
-  };
+  const stageOpts = PROD_STAGES.filter((k) => stageCounts[k] || stageF === k);
+  const clearFilters = () => { setOnlyDebt(false); setOnlyPaid(false); setStageF(null); };
+  const activeF = [onlyDebt && ["Qarzdorlar", () => setOnlyDebt(false)], onlyPaid && ["To'langan", () => setOnlyPaid(false)], stageF && [PROD_LABEL[stageF], () => setStageF(null)], viewMode === "customers" && ["Mijoz bo'yicha", () => setViewMode("calendar")]].filter(Boolean);
   const MONTHS_UZ = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
   const monthName = (m) => `${MONTHS_UZ[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
   const shiftMonth = (m, d) => { const [y, mo] = m.split("-").map(Number); const t = new Date(y, mo - 1 + d, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`; };
@@ -444,19 +441,12 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const listCost = useMemo(() => (ov.cost ? list.reduce((a, o) => { const c = orderCosts(o, transactions); return { total: a.total + c.total, profit: a.profit + c.profit }; }, { total: 0, profit: 0 }) : { total: 0, profit: 0 }), [ov.cost, list, transactions]);
   const colCount = 4 + (ov.stages ? 1 : 0) + (ov.cost ? 3 : 0) + (ov.debt ? 2 : 0);
   const viewToggle = (
-    <div role="group" aria-label="Ko'rinish" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 9, padding: 3, gap: 2, flexShrink: 0 }}>
-      {[["calendar", "▦ Kalendar"], ["list", "☰ Ro'yxat"], ["customers", "Mijoz bo'yicha"]].map(([v, l]) => (
-        <button key={v} type="button" onClick={() => setViewMode(v)} aria-pressed={viewMode === v} data-view={v}
-          style={{ height: 30, padding: "0 12px", border: 0, borderRadius: 7, cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "inherit", whiteSpace: "nowrap", background: viewMode === v ? THEME.card : "transparent", color: viewMode === v ? THEME.text : THEME.muted, boxShadow: viewMode === v ? THEME.shadowSm : "none" }}>{l}</button>
+    <div role="group" aria-label="Ko'rinish" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3, gap: 2, flexShrink: 0 }}>
+      {[["calendar", "Kalendar", CalendarDays], ["list", "Ro'yxat", List]].map(([v, l, I]) => (
+        <button key={v} type="button" onClick={() => setViewMode(v)} aria-pressed={viewMode === v} aria-label={l} data-view={v}
+          style={{ height: 32, padding: isMobile ? "0 11px" : "0 12px", border: 0, borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "inherit", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6, background: viewMode === v ? THEME.card : "transparent", color: viewMode === v ? THEME.text : THEME.muted, boxShadow: viewMode === v ? THEME.shadowSm : "none" }}><I size={14} />{!isMobile && l}</button>
       ))}
     </div>
-  );
-  const chip = (on, onClick, children, key) => (
-    <button key={key} type="button" onClick={onClick} aria-pressed={on} className="uvix-fchip"
-      style={{ height: 32, padding: "0 12px", borderRadius: 16, whiteSpace: "nowrap", cursor: "pointer", fontSize: 13, fontWeight: 500, display: "inline-flex", alignItems: "center", gap: 6,
-        border: `1px solid ${on ? THEME.text : THEME.border2}`, background: on ? THEME.text : THEME.card, color: on ? THEME.card : THEME.mutedDark }}>
-      {children}
-    </button>
   );
   function renderCalendar() {
     const m = effMonth || curMonth;
@@ -494,11 +484,12 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       return (
         <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={() => (isMobile ? openSheet(o) : setSelectedId(isSel ? null : o.id))} onKeyDown={(e) => e.key === "Enter" && (isMobile ? openSheet(o) : setSelectedId(o.id))} className="uvix-row"
           style={{ display: "flex", alignItems: "center", gap: 12, padding: isMobile ? "10px 12px" : "11px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined }}>
-          <Avatar name={o.customer || orderTitle(o)} size={32} chatId={chatOf(o.customer)} />
+          <WorkThumb order={o} rip={ripBy[o.id]} chatId={chatOf(o.customer)} size={44} />
           <span style={{ flex: 1, minWidth: 0 }}>
             <b style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", whiteSpace: "nowrap" }}><span title={st ? PROD_LABEL[st] : ""} style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span></b>
             <span style={{ display: "block", fontSize: 12, color: THEME.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "—"} · {o.orderNumber}</span>
           </span>
+          <WhoDot who={whoOf(o, st, empById)} />
           <span style={{ textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
             <b style={{ display: "block", fontWeight: 600 }}>{fmt(o.agreementUzs || 0)}</b>
             {debt > 0 && <span style={{ fontSize: 12, color: THEME.rose, fontWeight: 600 }}>qarz {fmt(debt)}</span>}
@@ -652,80 +643,35 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
 
   return (
     <div>
-      {isMobile ? (
-        <>
-          <div style={{ display: "flex", gap: 8 }}>
-            <label style={{ flex: 1, position: "relative", display: "block" }}>
-              <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Qidirish</span>
-              <Search size={17} style={{ position: "absolute", left: 13, top: 14, color: THEME.muted }} />
-              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, mijoz, telefon, summa"
-                style={{ ...getInputStyle(), height: 46, paddingLeft: 38, fontSize: 15, background: THEME.card }} />
-            </label>
-            <button type="button" onClick={() => setToolsOpen((v) => !v)} aria-expanded={toolsOpen} aria-label="Excel va boshqa amallar"
-              style={{ width: 46, height: 46, flexShrink: 0, borderRadius: 10, border: `1px solid ${toolsOpen ? THEME.text : THEME.border2}`, background: THEME.card, color: THEME.text, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-              <SlidersHorizontal size={19} />
-            </button>
-          </div>
-          {/* Filtrlar aylantirganda tepada yopishib turadi (ota — butun bo'lim, shuning uchun alohida) */}
-          <div style={{ display: "flex", gap: 6, overflowX: "auto", margin: "4px -16px", padding: "6px 16px", position: "sticky", top: 0, zIndex: 20, background: THEME.surface }} role="group" aria-label="Holat bo'yicha filtr" className="uvix-noscrollbar uvix-m-filters" data-testid="m-filters">
-            {statusChips.map((c) => chip(c.on, c.set, <>{c.l} <b style={{ fontWeight: 600, opacity: 0.75 }}>{c.n}</b></>, c.k))}
-            {stageChips.map(stageChip)}
-            {lineChips.map((c) => chip(line === c.v, () => setLine(line === c.v ? "all" : c.v), c.l, c.v))}
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            {monthBar}
-            <span data-testid="orders-summary-m" style={{ fontSize: 12.5, color: THEME.dim, fontVariantNumeric: "tabular-nums" }}>{list.length} ta · {moneyCompact(listSum).replace(/ (mln|mlrd) so'm$/, " $1")}{listDebt > 0 ? <> · qarz <b style={{ color: THEME.rose, fontWeight: 600 }}>{moneyCompact(listDebt).replace(/ (mln|mlrd) so'm$/, " $1")}</b></> : null}</span>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {viewToggle}
-            <div style={{ flex: 1 }} />
-            <Button onClick={() => onNewOrder?.()} data-testid="new-order"><Plus size={15} /> Yangi</Button>
-          </div>
-          {toolsOpen && (
-            <Card style={{ padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
-              {[
-                { icon: Download, l: "Excel'ga yuklab olish", on: exportExcel, dis: list.length === 0 },
-                { icon: Upload, l: "Excel'dan import qilish", on: () => fileInputRef.current?.click() },
-                { icon: FileBarChart2, l: "Import namunasi", on: downloadImportTemplate },
-              ].map(({ icon: Ic, l, on, dis }) => (
-                <button key={l} type="button" disabled={dis} onClick={() => { setToolsOpen(false); on(); }}
-                  style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 46, padding: "0 10px", border: 0, background: "none", color: THEME.text, fontSize: 14.5, borderRadius: 10, cursor: dis ? "default" : "pointer", opacity: dis ? 0.45 : 1, textAlign: "left" }}>
-                  <Ic size={18} color={THEME.muted} /> {l}
-                </button>
-              ))}
-            </Card>
-          )}
-          {fileInput}
-          {importErrorsBox}
-          </div>
-        </>
-      ) : calMode ? (
-      <div style={{ marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", position: "relative" }} data-testid="orders-calhead">
+      {/* 218: hamma ko'rinishda bir xil tepa — oy · jami | Kalendar/Ro'yxat | Yangi; pastda qidiruv va bitta «Filtr» */}
+      <div data-testid="orders-head" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8 }}>
         {monthBar}
-        <div style={{ fontSize: 13, color: THEME.dim, fontVariantNumeric: "tabular-nums", marginLeft: 4, whiteSpace: "nowrap" }} data-testid="orders-summary">
-          <b style={{ color: THEME.text }}>{list.length}</b> buyurtma · <b style={{ color: THEME.text }}>{moneyCompact(listSum).replace(/ (mln|mlrd) so'm$/, " $1")}</b>{listDebt > 0 && <> · qarz <b style={{ color: THEME.rose }}>{moneyCompact(listDebt).replace(/ (mln|mlrd) so'm$/, " $1")}</b></>}
+        <div data-testid={isMobile ? "orders-summary-m" : "orders-summary"} title={`Ro'yxatdagi buyurtmalar jami: ${money(listSum)}`} style={{ fontSize: 13, color: THEME.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", ...(isMobile ? { order: 3, flex: "1 1 100%" } : {}) }}>
+          <b style={{ color: THEME.text }}>{list.length}</b> ta buyurtma · <b style={{ color: THEME.text }}>{moneyCompact(listSum).replace(/ (mln|mlrd) so'm$/, " $1")}</b>{listDebt > 0 && <> · qarz <b style={{ color: THEME.rose }}>{moneyCompact(listDebt).replace(/ (mln|mlrd) so'm$/, " $1")}</b></>}
         </div>
-        <div style={{ flex: 1 }} />
+        <span style={{ flex: 1 }} />
         {viewToggle}
-        {searchOpen || search ? (
-          <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} onBlur={() => !search && setSearchOpen(false)} placeholder="Nom, mijoz, telefon…" data-testid="orders-search" style={{ ...getInputStyle(), minHeight: 34, height: 34, width: 220, borderRadius: 17 }} />
-        ) : <Button variant="ghost" onClick={() => setSearchOpen(true)} aria-label="Qidiruv"><Search size={15} /></Button>}
-        <Button variant="ghost" onClick={() => setFiltOpen((v) => !v)} data-testid="orders-filter">{onlyDebt ? "Qarzdorlar" : onlyPaid ? "To'langan" : stageF ? PROD_LABEL[stageF] : "Filtr"} ▾</Button>
-        {(isAdmin || can("orders.create")) && <Button onClick={() => onNewOrder?.()} data-testid="new-order"><Plus size={15} /> Yangi</Button>}
-        {fileInput}
+        {canCreate && <Button onClick={() => setNewOpen(true)} data-testid="new-order" aria-label="Yangi buyurtma" style={{ minHeight: 38 }}><Plus size={15} />{!isMobile && " Yangi"}</Button>}
+      </div>
+      <div data-testid={isMobile ? "m-filters" : "orders-filters"} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, position: "relative", ...(isMobile ? { position: "sticky", top: 0, zIndex: 30, background: THEME.surface, margin: "0 -16px 8px", padding: "6px 16px" } : {}) }}>
+        <label style={{ position: "relative", flex: 1, minWidth: 0, display: "block" }}>
+          <Search size={15} style={{ position: "absolute", left: 12, top: isMobile ? 14 : 12, color: THEME.muted }} />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Ish nomi, mijoz yoki summa" aria-label="Qidirish" data-testid="orders-search" style={{ ...getInputStyle(), height: isMobile ? 44 : 40, minHeight: 0, paddingLeft: 36, fontSize: isMobile ? 16 : 13.5 }} />
+        </label>
+        <Button variant="ghost" onClick={() => setFiltOpen((v) => !v)} data-testid="orders-filter" style={{ minHeight: isMobile ? 44 : 40, ...(activeF.length ? { borderColor: THEME.blue, color: THEME.blueText } : {}) }}><ListFilter size={15} /> Filtr{activeF.length ? ` · ${activeF.length}` : ""}</Button>
         {filtOpen && (
           <>
             <div onClick={() => setFiltOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
-            <Card style={{ position: "absolute", right: 0, top: 42, zIndex: 41, width: 250, padding: 8, display: "flex", flexDirection: "column", gap: 2, fontSize: 13 }} data-testid="orders-filter-menu">
-              {[["HOLAT", statusChips.map((c) => ({ k: c.k, l: c.l, n: c.n, on: c.on && !stageF, act: () => { c.set(); setStageF(null); } }))],
-                ["BOSQICH", stageChips.map((k) => ({ k, l: PROD_LABEL[k], n: stageCounts[k] || 0, on: stageF === k, dot: prodColors(k).color, act: () => setStageF(stageF === k ? null : k) }))],
-                ["EXCEL", [{ k: "x1", l: "Excel'ga yuklab olish", act: exportExcel }, { k: "x2", l: "Excel'dan import", act: () => fileInputRef.current?.click() }, { k: "x3", l: "Import namunasi", act: downloadImportTemplate }]],
+            <Card style={{ position: "absolute", right: isMobile ? 16 : 0, top: "calc(100% + 4px)", zIndex: 41, width: 260, maxHeight: "70vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2, fontSize: 13 }} data-testid="orders-filter-menu">
+              {[["PUL", statusChips.map((c) => ({ k: c.k, l: c.l, n: c.n, on: c.on && !stageF, act: () => { c.set(); setStageF(null); } }))],
+                ["BOSQICH", stageOpts.map((k) => ({ k, l: PROD_LABEL[k], n: stageCounts[k] || 0, on: stageF === k, dot: prodColors(k).color, act: () => setStageF(stageF === k ? null : k) }))],
+                ["KO'RINISH", [{ k: "cust", l: "Mijoz bo'yicha", view: "customers", on: viewMode === "customers", act: () => setViewMode(viewMode === "customers" ? "calendar" : "customers") }]],
+                ["EXCEL", [{ k: "x1", l: "Yuklab olish", act: () => exportExcel(), dis: !list.length }, ...(canCreate ? [{ k: "x2", l: "Excel'dan import", act: () => fileInputRef.current?.click() }, { k: "x3", l: "Import namunasi", act: downloadImportTemplate }] : [])]],
               ].map(([h, items]) => items.length > 0 && (
                 <Fragment key={h}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: THEME.muted, letterSpacing: ".04em", padding: "6px 8px 2px" }}>{h}</div>
                   {items.map((it) => (
-                    <button key={it.k} type="button" onClick={() => { it.act(); setFiltOpen(false); }} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 8px", border: 0, borderRadius: 8, cursor: "pointer", fontFamily: "inherit", fontSize: 13, textAlign: "left", color: THEME.text, background: it.on ? THEME.navActiveBg : "transparent" }}>
+                    <button key={it.k} type="button" disabled={it.dis} data-filter={it.k} data-view={it.view} aria-pressed={it.on} onClick={() => { it.act(); setFiltOpen(false); }} style={{ display: "flex", alignItems: "center", gap: 8, minHeight: isMobile ? 42 : 34, padding: "0 8px", border: 0, borderRadius: 8, cursor: "pointer", fontFamily: "inherit", fontSize: isMobile ? 14.5 : 13, textAlign: "left", color: THEME.text, opacity: it.dis ? 0.45 : 1, background: it.on ? THEME.navActiveBg : "transparent" }}>
                       {it.dot && <span style={{ width: 8, height: 8, borderRadius: 4, background: it.dot }} />}<span style={{ flex: 1 }}>{it.l}</span>{it.n != null && <b style={{ color: it.k === "debt" ? THEME.rose : THEME.muted }}>{it.n}</b>}
                     </button>
                   ))}
@@ -734,40 +680,10 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             </Card>
           </>
         )}
-        {importErrorsBox}
       </div>
-      ) : (
-      <div style={{ marginBottom: 14, display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          {monthBar}
-          <div style={{ fontSize: 13, color: THEME.dim, fontVariantNumeric: "tabular-nums", marginRight: 4, marginLeft: 4, whiteSpace: "nowrap" }} data-testid="orders-summary" title={`Ro'yxatdagi buyurtmalar jami: ${money(listSum)}`}>{list.length} ta buyurtma · jami {moneyCompact(listSum).replace(/ (mln|mlrd) so'm$/, " $1")}</div>
-          <div style={{ flex: 1 }} />
-          {viewToggle}
-          {fileInput}
-          <Button variant="ghost" onClick={downloadImportTemplate} title="Excel namunasini yuklab olish"><FileBarChart2 size={14} /> Namuna</Button>
-          <Button variant="ghost" onClick={() => fileInputRef.current?.click()}><Upload size={14} /> Excel yuklash</Button>
-          <ExportMenu onExport={exportExcel} disabled={list.length === 0} />
-          {(isAdmin || can("orders.create")) && <Button onClick={() => onNewOrder?.()} data-testid="new-order"><Plus size={15} /> Yangi buyurtma</Button>}
-        </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }} role="group" aria-label="Filtrlar">
-          {statusChips.map((c) => chip(c.on, c.set, <>{c.l} <b style={{ fontWeight: 600, opacity: 0.75 }}>{c.n}</b></>, c.k))}
-          {stageChips.length > 0 && <span style={{ width: 1, height: 20, background: THEME.border2, margin: "0 4px" }} />}
-          {stageChips.map(stageChip)}
-          <span style={{ width: 1, height: 20, background: THEME.border2, margin: "0 4px" }} />
-          {lineChips.map((c) => chip(line === c.v, () => setLine(line === c.v ? "all" : c.v), c.l, c.v))}
-          {(search || onlyDebt || onlyPaid || stageF) && (
-            <button type="button" onClick={() => { setSearch(""); setOnlyDebt(false); setOnlyPaid(false); setStageF(null); }} style={{ background: "none", border: 0, color: THEME.violet, fontSize: 13, fontWeight: 600, cursor: "pointer", padding: "0 6px" }}>Tozalash</button>
-          )}
-          <div style={{ flex: 1 }} />
-          <label style={{ position: "relative", display: "block" }}>
-            <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Qidiruv</span>
-            <Search size={14} style={{ position: "absolute", left: 11, top: 11, color: THEME.dim }} />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, mijoz, telefon, joy, summa…" data-testid="orders-search" style={{ ...getInputStyle(), minHeight: 36, height: 36, paddingLeft: 32, width: 280, borderRadius: 18 }} />
-          </label>
-        </div>
-        {importErrorsBox}
-      </div>
-      )}
+      {activeF.length > 0 && <div data-testid="orders-active" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>{activeF.map(([l, off]) => <button key={l} type="button" onClick={off} aria-label={`${l} — filtrni olib tashlash`} style={{ minHeight: 32, borderRadius: 16, border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, padding: "0 12px", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6 }}>{l} <X size={13} /></button>)}</div>}
+      {fileInput}
+      {importErrorsBox}
       <style>{ORDER_VISUAL_CSS()}</style>
       {!isMobile && <OrderPeek peek={pv.peek} stageLabel={pv.peek ? PROD_LABEL[stageOf(pv.peek.o)] : ""} debtOf={orderDebt} />}
       {!customerMode && !calMode && !search && <RecentOrders orders={orders} recent={marks.recent} pinSet={marks.pinSet} onOpen={(o) => (isMobile ? openSheet(o) : setSelectedId(o.id))} />}
@@ -782,7 +698,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
               const st = stageOf(o);
               const ct = contactOf(o);
               return (
-                <MobileOrderRow key={o.id} order={o} stage={st} showStage={ov.stages} paid={paid} debt={debt} total={total}
+                <MobileOrderRow key={o.id} order={o} rip={ripBy[o.id]} chatId={chatOf(o.customer)} who={whoOf(o, st, empById)} stage={st} showStage={ov.stages} paid={paid} debt={debt} total={total}
                   pinned={marks.pinSet.has(o.id)} onPin={() => marks.togglePin(o.id)}
                   open={swiped?.id === o.id ? swiped.side : null}
                   onOpenChange={(side) => setSwiped(side ? { id: o.id, side } : null)}
@@ -821,7 +737,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                     onClick={() => { pv.leave(); setSelectedId(isSel ? null : o.id); }}>
                     <td style={{ padding: "8px 16px", maxWidth: 420, minWidth: 260 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
-                      <OrderThumb order={o} size={44} />
+                      <WorkThumb order={o} rip={ripBy[o.id]} size={44} tone />
                       <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                         <b data-otitle style={{ fontWeight: 650, fontSize: 14.5, color: THEME.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flexShrink: 1 }}>{orderTitle(o)}</b>
@@ -838,6 +754,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                         {o.groupId && o.groupSize > 1 && <span data-group={o.groupId} style={{ fontSize: 11, fontWeight: 600, color: THEME.violet, background: THEME.violetSoft, padding: "0 6px", borderRadius: 4, lineHeight: "17px" }}>{o.groupId} · {o.groupIdx}/{o.groupSize}</span>}
                       </div>
                       </div>
+                      <WhoDot who={whoOf(o, st, empById)} />
                       </div>
                     </td>
                     <td style={{ padding: "10px 16px", maxWidth: 260 }}>
@@ -910,6 +827,8 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
           <div className="uvix-split-backdrop" onClick={() => setSelectedId(null)} />
           <OrderPanel
             chatId={chatOf(selected.customer)}
+            {...cardProps(selected)}
+            onTelegram={contactOf(selected).onTelegram}
             order={selected}
             transactions={transactions}
             phone={selectedPhone}
@@ -939,6 +858,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
           <OrderPanel
             variant="sheet"
             chatId={chatOf(sheetOrder.customer)}
+            {...cardProps(sheetOrder)}
             order={sheetOrder}
             transactions={transactions}
             phone={ct.phone}
@@ -984,6 +904,11 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
           prefillCustomer={modal.prefillCustomer}
         />
       )}
+      {linkCust && <LinkChatModal mode="customer" customer={linkCust} orders={allOrders || orders} leads={leads} profiles={customerProfiles} onLinked={(l) => { onServerChange?.({ lead: l }); showToast?.("Telegram chati ulandi"); }} onClose={() => setLinkCust(null)} />}
+      {newOpen && <NewOrderModal line={line} canPickLine={globalLine.canSwitch} customers={customersAll} leads={leads} isAdmin={isAdmin} onClose={() => setNewOpen(false)}
+        onSmeta={(p) => { setNewOpen(false); onNewOrder?.(p); }}
+        onRequested={(r) => { setNewOpen(false); onServerChange?.({ lead: r.lead }); showToast?.("So'rov rahbarga yuborildi"); }}
+        onCreated={async (r) => { const o = r.order || r.orders?.[0]; setNewOpen(false); await onServerChange?.({ lead: r.lead, orders: o ? [o] : [] }); if (o) { showToast?.(`Buyurtma ${o.orderNumber} ochildi`); setSearch(""); clearFilters(); setMonth(curMonth); setCalDay(null); if (isMobile) setSheetId(o.id); else setSelectedId(o.id); } }} />}
       {kirimFor && <IncomeOrderModal line={kirimFor.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT"} order={kirimFor} orders={orders} onClose={() => setKirimFor(null)} showToast={showToast}
         onPay={(o, amount, type, fxDiff, usdx) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, ...(usdx || {}), comment: "Buyurtma · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })}
         onMore={() => { setPaymentsFor(kirimFor); setKirimFor(null); }} />}

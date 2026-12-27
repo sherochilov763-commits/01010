@@ -1307,7 +1307,7 @@ function AppInner() {
             ) : null} orders={lOrders} expenses={scope.txStats} kassaOrders={activeOrders} kassaTx={activeTransactions} isAdmin={isAdmin} perm={meEmp?.perm} onMarkBigSeen={markBigSeen} allExpenses={scope.txList} onNavigate={navigateWithFilter} settings={settings} onSaveSettings={persistSettings} employees={employees} leads={leads} stageOf={stageOfOrder} categories={categories} onOpenOrder={(o) => navigateWithFilter("orders", { openId: o.id })} />}
             {view === "orders" && (
               <OrdersView
-                onNewOrder={() => setQuoteSheet({})}
+                onNewOrder={(p) => setQuoteSheet(p?.lead ? { lead: leads.find((l) => l.id === p.lead.id) || p.lead } : p?.customer ? { prefill: { customer: p.customer } } : {})}
                 onEditOrder={(o) => setQuoteSheet({ order: o })}
                 orders={lOrders}
                 allOrders={orders}

@@ -97,6 +97,7 @@ async def main():
         # ---------- Yangi (lidsiz) smeta: $ va qo'lda kurs, saqlash ----------
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(900)
         await d.locator("[data-testid=new-order]").first.click(); await d.wait_for_timeout(800)
+        await d.locator("[data-testid=no-smeta]").click(); await d.wait_for_timeout(800)
         sh = d.locator("[data-testid=quote-sheet2]")
         await sh.locator("[data-testid=quote-customer]").fill("Dollar Mijoz")
         r1 = sh.locator("[data-testid=qs-row]").nth(0)

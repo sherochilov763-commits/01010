@@ -77,7 +77,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const range = periodRange(per, today, custom);
   const s = q.trim().toLowerCase();
   // Davr + qidiruv + format — belgi sonlari shu ro'yxatdan; keyin belgi filtri
-  const base = useMemo(() => all.filter((j) => inRange(j, range) && fmtOk(j, fmt) && (!s || j.name.toLowerCase().includes(s) || (j.link?.client || "").toLowerCase().includes(s))), [all, range[0], range[1], s, fmt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const base = useMemo(() => all.filter((j) => inRange(j, range) && fmtOk(j, fmt) && (!s || j.name.toLowerCase().includes(s) || `${j.link?.client || ""} ${j.link?.title || ""} ${j.link?.orderNumber || ""}`.toLowerCase().includes(s))), [all, range[0], range[1], s, fmt]); // eslint-disable-line react-hooks/exhaustive-deps
   const cur = useMemo(() => base.filter((j) => markOk(j, mk)), [base, mk]);
   const markCounts = useMemo(() => ({ all: base.length, nolink: base.filter((j) => markOk(j, "nolink")).length, q: base.filter((j) => markOk(j, "q")).length, b: base.filter((j) => markOk(j, "b")).length, o: base.filter((j) => markOk(j, "o")).length }), [base]);
   const job = sel ? all.find((j) => j.id === sel) || null : null;
@@ -96,7 +96,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
     toast(`Bog'landi: ${j.link?.client || ""}${j.link?.orderNumber ? ` · #${j.link.orderNumber}` : ""}`);
   }
   function exportExcel() {
-    const rows = cur.map((j) => ({ "Fayl nomi": j.name, Sana: dayOf(j), Vaqt: hmOf(j), "Eni, mm": j.w || "", "Bo'yi, mm": j.h || "", "Maydon, m²": Number(j.m2) || 0, DPI: j.dpi || "", Mijoz: j.link?.client || "", Buyurtma: j.link?.orderNumber || "", Belgi: [j.qayta === true && "Qayta RIP", j.brak && "Brak", j.namuna && "Namuna"].filter(Boolean).join(", ") }));
+    const rows = cur.map((j) => ({ "Fayl nomi": j.name, Sana: dayOf(j), Vaqt: hmOf(j), "Eni, mm": j.w || "", "Bo'yi, mm": j.h || "", "Maydon, m²": Number(j.m2) || 0, DPI: j.dpi || "", Mijoz: j.link?.client || "", "Ish nomi": j.link?.title || "", Buyurtma: j.link?.orderNumber || "", Belgi: [j.qayta === true && "Qayta RIP", j.brak && "Brak", j.namuna && "Namuna"].filter(Boolean).join(", ") }));
     exportRows(rows, "RIP Arxiv", `RIP_arxiv_${range[0] === "0000-00-00" ? "hammasi" : `${range[0]}_${range[1]}`}.xlsx`, { kind: "xlsx", title: "RIP Arxiv" }).catch((e) => toast(e.message || "Excel chiqmadi"));
   }
 
@@ -299,7 +299,9 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
         </dl>
         {j.link ? (
           <div data-testid="rip-linked" style={{ background: THEME.greenBg, borderRadius: 10, padding: "9px 10px", fontSize: 12.5, color: THEME.greenText, display: "flex", flexDirection: "column", gap: 6 }}>
-            <span><b>Bog'langan:</b> {j.link.client}{j.link.orderNumber ? ` · #${j.link.orderNumber}` : " · Telegram"}{j.link.title ? <><br />{j.link.title}</> : null}</span>
+            <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "3px 10px", margin: 0 }}>
+              {[["Mijoz", j.link.client], ["Ish", j.link.title], ["Buyurtma", j.link.orderNumber || "Telegram chat"]].filter(([, v]) => v).map(([k, v]) => [<dt key={`${k}t`} style={{ opacity: 0.8 }}>{k}</dt>, <dd key={`${k}d`} style={{ margin: 0, fontWeight: 700, overflowWrap: "anywhere" }}>{v}</dd>])}
+            </dl>
             {canEdit && <button type="button" data-testid="rip-unlink" onClick={() => unlink(j.id)} style={{ alignSelf: "flex-start", height: 28, border: `1px solid ${THEME.border}`, background: THEME.card, borderRadius: 8, padding: "0 10px", fontSize: 12, fontWeight: 600, color: THEME.greenText, cursor: "pointer" }}>Bekor qilish</button>}
           </div>
         ) : canEdit ? (

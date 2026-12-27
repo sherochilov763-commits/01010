@@ -159,7 +159,7 @@ async def main():
         await m.go_back(); await m.wait_for_timeout(700)
         await go(m, "orders")
         # Mijoz bo'yicha → varaq
-        await m.locator("[data-view=customers]").click(); await m.wait_for_timeout(400)
+        await m.locator("[data-testid=orders-filter]").click(); await m.locator("[data-view=customers]").click(); await m.wait_for_timeout(400)
         await m.locator("[data-customer='Malika Interior']").click(); await m.wait_for_timeout(300)
         await m.locator("[data-order-row='UV-261013-002']").click(); await m.wait_for_timeout(600)
         ok("«Mijoz bo'yicha»dan ham varaq ochiladi", await m.locator("[data-testid=order-sheet]").count() == 1)

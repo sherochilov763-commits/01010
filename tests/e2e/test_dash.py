@@ -114,7 +114,7 @@ async def main():
         ok("Mijozlar → «Navbat»: xabar ro'yxatda", await d.locator("[data-queue-item]").count() == 1)
         # «Mijoz bo'yicha» — keng/tor ekran
         await nav(d, "Buyurtmalar")
-        await d.locator("[data-view=customers]").click(); await d.wait_for_timeout(800)
+        await d.locator("[data-testid=orders-filter]").click(); await d.locator("[data-view=customers]").click(); await d.wait_for_timeout(800)
         m1 = await d.locator("[data-testid=customer-groups]").get_attribute("data-mode")
         sw = await d.evaluate("(()=>{const c=document.querySelector('[data-testid=customer-groups]').parentElement;return c.scrollWidth-c.clientWidth})()")
         ok("1440px: to'liq rejim, gorizontal surgich yo'q", m1 == "full" and sw <= 1, (m1, sw))
@@ -126,7 +126,7 @@ async def main():
         await d.screenshot(path=OUT + "dash_cust_compact.png")
         w = await (await b.new_context(viewport={"width": 2000, "height": 900})).new_page(); w.on("pageerror", lambda e: errs.append("W:" + str(e)))
         await dlogin(w, "Administrator", "0000")
-        await nav(w, "Buyurtmalar"); await w.locator("[data-view=customers]").click(); await w.wait_for_timeout(800)
+        await nav(w, "Buyurtmalar"); await w.locator("[data-testid=orders-filter]").click(); await w.locator("[data-view=customers]").click(); await w.wait_for_timeout(800)
         box = await w.locator("[data-testid=customer-groups] [data-customer]").first.bounding_box()
         btn = await w.locator("[data-testid=batch-open]").first.bounding_box()
         ok("2000px: «To'lov» tugmasi to'liq ko'rinadi", btn and btn["x"] + btn["width"] <= box["x"] + box["width"] + 1 and btn["width"] > 50, (btn, box))

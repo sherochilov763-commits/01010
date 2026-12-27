@@ -945,6 +945,7 @@ export const saveCatKeywords = (keywords) => kwReq("PUT", { keywords });
 export const fetchKassaCalendar = (line, ym) => apiReq(`/kassa/calendar?line=${encodeURIComponent(line)}&ym=${encodeURIComponent(ym)}`);
 
 // ---- RIP Arxiv: RIP hisobot Excel'dan ishlar, bog'lash, Qayta RIP / Brak ----
+export const fetchRipByOrder = () => apiReq("/rip/by-order").then((d) => d.orders || {});
 export const fetchRipJobs = () => apiReq("/rip/jobs");
 export const checkRipRows = (rows) => apiReq("/rip/import/check", "POST", { rows }).then((d) => d.rows || []);
 export const startRipImport = (body) => apiReq("/rip/import/start", "POST", body);

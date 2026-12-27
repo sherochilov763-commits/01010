@@ -3,8 +3,9 @@
 // Bir vaqtda faqat bitta qator ochiq turadi (ota komponent boshqaradi). Bosilganda — tafsilot varag'i.
 import { useEffect, useRef, useState } from "react";
 import { CheckCheck, CreditCard, Phone, Pin, Send } from "lucide-react";
-import { OrderThumb, PlaceTag, orderTitle } from "../../components/OrderVisual.jsx";
+import { PlaceTag, orderTitle } from "../../components/OrderVisual.jsx";
 import { fmt } from "../../lib/format.js";
+import { WhoDot, WorkThumb } from "./OrderBits.jsx";
 import { THEME } from "../../theme.js";
 import { PROD_LABEL, prodColors } from "../../lib/production.js";
 
@@ -13,7 +14,7 @@ const AW = 78; // o'ng amallarning har biri
 const TG_SOLID = "#176FA3";
 const CALL_SOLID = "#3F3F46";
 
-export function MobileOrderRow({ order: o, stage, paid, debt, total, open, onOpenChange, onTap, onTouch, onPay, onDeliver, onTelegram, phoneHref, pinned = false, onPin, showStage = true }) {
+export function MobileOrderRow({ order: o, rip, chatId, who, stage, paid, debt, total, open, onOpenChange, onTap, onTouch, onPay, onDeliver, onTelegram, phoneHref, pinned = false, onPin, showStage = true }) {
   const fg = useRef(null);
   const st = useRef(null);
   const suppress = useRef(false);
@@ -123,7 +124,7 @@ export function MobileOrderRow({ order: o, stage, paid, debt, total, open, onOpe
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onTap(); } }}
         className="uvix-swipe-fg"
         style={{ position: "relative", background: THEME.card, display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none", cursor: "pointer" }}>
-        <OrderThumb order={o} size={50} />
+        <WorkThumb order={o} rip={rip} chatId={chatId} size={50} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pinned && <Pin size={12} color={THEME.rose} fill={THEME.rose} style={{ marginRight: 4, verticalAlign: -1 }} />}{orderTitle(o)}</span>
@@ -142,6 +143,7 @@ export function MobileOrderRow({ order: o, stage, paid, debt, total, open, onOpe
             <span aria-hidden="true" style={{ flex: 1, height: 4, borderRadius: 2, background: THEME.chip, overflow: "hidden" }}>
               <span style={{ display: "block", width: `${pct}%`, height: "100%", borderRadius: 2, background: THEME.green }} />
             </span>
+            <WhoDot who={who} size={20} />
           </div>
         </div>
       </div>

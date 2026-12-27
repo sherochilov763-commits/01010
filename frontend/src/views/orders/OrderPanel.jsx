@@ -2,7 +2,9 @@
 // Faqat ko'rinish: barcha amallar avvalgi oynalar orqali (To'lovlar, Hisob-faktura, Tahrirlash).
 import { useEffect, useRef, useState } from "react";
 import { Check, CreditCard, FileText, MoreHorizontal, Pencil, Phone, QrCode, Send, Trash2, X } from "lucide-react";
-import { Avatar, Button } from "../../components/ui.jsx";
+import { Button } from "../../components/ui.jsx";
+import { RipCard, WorkThumb, cardH, cardS, tagS } from "./OrderBits.jsx";
+import { m2Text, ripArea } from "./ripOrders.js";
 import { PlaceTag, orderTitle } from "../../components/OrderVisual.jsx";
 import { PhotoGrid } from "../../components/PhotoViewer.jsx";
 import { orderAddedValue, orderBrakSum, orderDebt, orderMaterialSum, orderOverpaid, orderTotalPaid } from "../../lib/finance.js";
@@ -25,8 +27,10 @@ const fmtTime = (iso) => {
 };
 
 // variant="sheet" — telefonda pastki varaq: tutqichdan pastga tortib, fonni bosib yoki «orqaga» bilan yopiladi
-export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, phoneHref, pending, onLabel, canFixStage = false, canSeeProfit = false }) {
+export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, rip = [], canLinkRip = false, onRipChanged, onLinkTelegram = null, tgName = "", who = null, phoneHref, pending, onLabel, canFixStage = false, canSeeProfit = false }) {
   const [fixStage, setFixStage] = useState(false);
+  const [more, setMore] = useState(false); // 218: «Batafsil» — har buyurtmada yopiq ochiladi
+  useEffect(() => { setMore(false); setFixStage(false); }, [order?.id]);
   const [showProfit, setShowProfit] = useState(false);
   // 213 (B-12): foyda — yonidagi odam ko'rmasin: 30 soniyadan keyin o'zi yopiladi
   useEffect(() => { if (!showProfit) return undefined; const t = setTimeout(() => setShowProfit(false), 30000); return () => clearTimeout(t); }, [showProfit]);
@@ -54,7 +58,8 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
   const pct = total > 0 ? Math.min(100, (paid / total) * 100) : 0;
   const added = orderAddedValue(order, transactions);
   const pays = (order.payments || []).filter((p) => !p.deletedAt).slice().sort((a, b) => ((a.createdAt || a.date) < (b.createdAt || b.date) ? 1 : -1));
-  const area = order.area ? `${String(order.area).replace(".", ",")} m²` : "";
+  const ripM2 = ripArea(rip);
+  const area = ripM2 ? m2Text(ripM2) : order.area ? `${String(order.area).replace(".", ",")} m²` : "";
 
   const row = (l, v, strong) => v || v === 0 ? (
     <div style={{ display: "grid", gridTemplateColumns: "120px 1fr", gap: 10, padding: "5px 0", fontSize: 13 }}>
@@ -82,7 +87,7 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
           <button type="button" onClick={onClose} aria-label="Panelni yopish" className="uvix-iconbtn" style={{ background: "none", border: 0, padding: 5, borderRadius: 6, cursor: "pointer", color: THEME.muted, display: "flex" }}><X size={16} /></button>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 11, marginTop: 6 }}>
-          <Avatar name={order.customer || orderTitle(order)} size={48} chatId={chatId} />
+          <WorkThumb order={order} rip={rip} chatId={chatId} size={52} />
           <div style={{ minWidth: 0 }}>
             <div data-testid="panel-title" style={{ fontSize: 17, fontWeight: 650, letterSpacing: -0.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{orderTitle(order)}</div>
             <div style={{ fontSize: 13, color: THEME.mutedDark, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>{chatId && <span title="Telegram chat bog'langan" style={{ color: "#2AABEE", fontSize: 12 }}>✈</span>}<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{order.customer || "Mijoz ko'rsatilmagan"}</span></div>
@@ -94,25 +99,20 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
           {order.subcategory && <Tag>{order.subcategory}</Tag>}
           {(order.materialType || area) && <Tag>{[order.materialType, area].filter(Boolean).join(" · ")}</Tag>}
           {order.groupId && order.groupSize > 1 && <Tag>{order.groupId} · {order.groupIdx}/{order.groupSize}</Tag>}
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, color: debt > 0 ? THEME.rose : THEME.green }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: "currentColor" }} />{debt > 0 ? "Qarzdor" : "To'langan"}
-          </span>
         </div>
       </div>
 
       <div className="uvix-scroll" style={{ padding: "16px 18px", overflowY: "auto", flex: 1, minHeight: 0 }}>
-        {(order.photos || []).length > 0 && (
-          <div style={{ marginBottom: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Rasmlar va chizmalar <span style={{ color: THEME.dim, fontWeight: 500 }}>· {order.photos.length} · bosing — kattalashadi</span></div>
-            <PhotoGrid photos={order.photos} title={`${orderTitle(order)} · ${order.orderNumber}`} />
-          </div>
-        )}
         {pending?.length > 0 && (
           <div data-testid="order-pending" style={{ marginBottom: 12, padding: "9px 12px", borderRadius: 8, background: THEME.amberBg, color: THEME.amberText, fontSize: 12.5, fontWeight: 600, lineHeight: 1.4 }}>
             {pending.map((r) => <div key={r.id}>⏳ {PENDING_LABEL[r.kind]}</div>)}
           </div>
         )}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", border: `1px solid ${THEME.border}`, borderRadius: 8, overflow: "hidden" }}>
+        <div data-testid="order-money" style={{ ...cardS(paid > 0 ? "ok" : "warn"), marginTop: 0 }}>
+          <div style={cardH}><span>Pul</span><span style={{ display: "inline-flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            {paid > 0 && !pays.some((p) => p.fact) && <span title="Pul bo'limida hali tasdiqlanmagan" style={tagS("warn")}>fakti kutilmoqda</span>}
+            <span data-testid="order-basis" style={tagS(paid > 0 ? "ok" : "warn")}>{paid <= 0 ? "To'lovsiz boshlandi" : debt > 0 ? "Qisman to'langan" : "To'langan"}</span></span></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", marginTop: 8 }}>
           {[
             { l: order.agreed ? "Kelishilgan narx" : "Summa", v: fmt(total), c: THEME.text },
             { l: "To'langan", v: fmt(paid), c: THEME.green },
@@ -120,7 +120,7 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
               ? { l: "Ortiqcha to'langan", v: fmt(orderOverpaid(order)), c: THEME.amber }
               : { l: "Qarz", v: debt > 0 ? fmt(debt) : "—", c: debt > 0 ? THEME.rose : THEME.dim },
           ].map((k, i) => (
-            <div key={k.l} style={{ padding: "10px 12px", borderLeft: i ? `1px solid ${THEME.border}` : "none", minWidth: 0 }}>
+            <div key={k.l} style={{ padding: "0 10px 0 0", minWidth: 0 }}>
               <div style={{ fontSize: 12, color: THEME.muted }}>{k.l}</div>
               <div style={{ fontSize: 15, fontWeight: 600, color: k.c, marginTop: 2, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={k.v}>{k.v}</div>
             </div>
@@ -133,36 +133,16 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
           return <div data-testid="order-usd" style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: THEME.muted, marginTop: 8 }}><span>Kelishilgan ${String(order.agreementUsd).replace(".", ",")} · kurs {fmt(order.exchangeRate)}</span><b style={{ color: du > 0 ? THEME.rose : THEME.green, fontVariantNumeric: "tabular-nums" }}>{du > 0 ? `qarz $${String(du).replace(".", ",")}` : "$ to'liq"}</b></div>;
         })()}
         {Number(order.fxDiff) ? <div data-testid="order-fxdiff" style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: THEME.amber, marginTop: 8 }}><span>Kurs farqi</span><b style={{ fontVariantNumeric: "tabular-nums" }}>{order.fxDiff > 0 ? "+" : "−"}{fmt(Math.abs(order.fxDiff))}</b></div> : null}
-        <div style={{ height: 6, borderRadius: 3, background: THEME.chip, marginTop: 12, overflow: "hidden" }} aria-label={`${Math.round(pct)}% to'langan`}>
+        <div style={{ height: 5, borderRadius: 3, background: THEME.chip, marginTop: 10, overflow: "hidden" }} aria-label={`${Math.round(pct)}% to'langan`}>
           <div style={{ width: `${pct}%`, height: "100%", background: debt > 0 ? THEME.violet : THEME.green }} />
         </div>
-
-        {canSeeProfit && (() => {
-          const c = orderCosts(order, transactions);
-          const rows = Object.entries(c.by).sort((a, b) => b[1] - a[1]);
-          const pr = total ? Math.round((c.profit / total) * 100) : 0;
-          return (
-            <div data-testid="order-profit" style={{ marginTop: 14, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: "10px 12px" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".05em", color: THEME.muted }}>XARAJAT VA FOYDA</span>
-                <button type="button" onClick={() => setShowProfit((v) => !v)} data-testid="profit-eye" style={{ border: 0, background: THEME.chip, color: THEME.blue || THEME.violet, borderRadius: 8, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{showProfit ? "🙈 Yopish" : "👁 Ko'rsatish"}</button>
-              </div>
-              <div style={{ filter: showProfit ? "none" : "blur(6px)", userSelect: showProfit ? "auto" : "none", transition: "filter .15s", marginTop: 8, fontSize: 13 }} aria-hidden={!showProfit}>
-                {rows.length === 0 ? <div style={{ color: THEME.muted }}>Hali rasxod bog'lanmagan — Pul'da rasxodni shu buyurtmaga bog'lang</div> : rows.map(([k, v]) => (
-                  <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}><span style={{ color: THEME.muted }}>{k}</span><b style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{fmt(v)}</b></div>
-                ))}
-                <div style={{ display: "flex", justifyContent: "space-between", borderTop: `1px solid ${THEME.border}`, marginTop: 6, paddingTop: 6, fontWeight: 700 }}>
-                  <span>Foyda</span><span data-testid="order-profit-sum" style={{ color: pr < 15 ? THEME.rose : THEME.green, fontVariantNumeric: "tabular-nums" }}>{fmt(c.profit)} · {pr}%</span>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+          {!sheet && debt > 0 && <Button onClick={onPayments} data-testid="panel-pay" style={{ width: "100%", marginTop: 11, minHeight: 40 }}>To'lov qabul qilish</Button>}
+        </div>
 
         {onStage && (
-          <div data-testid="order-production" style={{ marginTop: 16, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: 12 }}>
+          <div data-testid="order-production" style={cardS()}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>Ishlab chiqarish</span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: THEME.muted }}>Ish holati</span>
               {/* B-8: bosqich vazifalardan o'zi suriladi — qo'lda tanlash faqat rahbar «Tuzatish» bossa */}
               {fixStage && canFixStage ? (
                 <select value={stage || ""} disabled={busy} onChange={(e) => { if (e.target.value) { run(() => onStage(e.target.value)); setFixStage(false); } }} aria-label="Holat" data-testid="order-stage-select" autoFocus
@@ -178,8 +158,30 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
                 </span>
               )}
             </div>
-            {stage && <StageTimeline order={order} stage={stage} />}
+            {!sheet && stage && <StageTimeline order={order} stage={stage} />}
             {sheet && stage && <ProdSteps order={order} stage={stage} employees={employees} />}
+            <div data-testid="order-masul" style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13, marginTop: 10 }}><span style={{ color: THEME.muted }}>{who?.role || "Mas'ul"}</span><b style={{ fontWeight: 600, textAlign: "right", overflowWrap: "anywhere" }}>{who?.name || "Tayinlanmagan"}</b></div>
+            {stage === "ready" && <Button onClick={() => run(() => onStage("delivered"))} disabled={busy} style={{ width: "100%", marginTop: 10 }} data-testid="order-deliver">Mijozga topshirildi</Button>}
+            {err && <div role="alert" style={{ color: THEME.rose, fontSize: 12.5, marginTop: 6 }}>{err}</div>}
+          </div>
+        )}
+
+        <RipCard order={order} jobs={rip} canLink={canLinkRip} chatId={chatId} onChanged={onRipChanged} />
+        {(order.photos || []).length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Rasmlar va chizmalar <span style={{ color: THEME.dim, fontWeight: 500 }}>· {order.photos.length} · bosing — kattalashadi</span></div>
+            <PhotoGrid photos={order.photos} title={`${orderTitle(order)} · ${order.orderNumber}`} />
+          </div>
+        )}
+        <div data-testid="order-tg" style={{ ...cardS(chatId || onTelegram ? "" : "warn"), display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontSize: 12.5, color: THEME.muted }}>Telegram</span><b style={{ display: "block", fontSize: 13.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatId ? tgName ? `@${tgName}` : "Chat ulangan" : tgName ? `@${tgName}` : "Ulanmagan"}</b></span>
+          {onTelegram && <Button variant="ghost" onClick={onTelegram} data-testid="order-tg-open"><Send size={14} /> Chatni ochish</Button>}
+          {!chatId && onLinkTelegram && <Button variant="ghost" onClick={onLinkTelegram} data-testid="order-tg-link" style={{ background: THEME.amberBg, color: THEME.amberText || THEME.amber, borderColor: `${THEME.amber}66` }}>Chatni ulash</Button>}
+        </div>
+        <details data-testid="order-more" open={more} onToggle={(e) => setMore(e.currentTarget.open)} style={{ ...cardS(), padding: 0 }}>
+          <summary style={{ padding: "12px 13px", fontSize: 13.5, fontWeight: 600, cursor: "pointer", color: THEME.text }}>Batafsil <span style={{ color: THEME.muted, fontWeight: 500 }}>· xodimlar, xarajat, material, tarix</span></summary>
+          <div style={{ padding: "0 13px 13px" }}>
+        {onStage && <div>
             {[["design", "Dizayner", "designer"], ["print", "Pechatchi", "printer"]].map(([kind, label, role]) => {
               const t = order[kind];
               const people = (employees || []).filter((e) => e.role === role);
@@ -202,8 +204,6 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
                 </div>
               );
             })}
-            {stage === "ready" && <Button onClick={() => run(() => onStage("delivered"))} disabled={busy} style={{ width: "100%", marginTop: 10 }} data-testid="order-deliver">Mijozga topshirildi</Button>}
-            {err && <div role="alert" style={{ color: THEME.rose, fontSize: 12.5, marginTop: 6 }}>{err}</div>}
             {siblings?.length > 1 && (
               <div style={{ marginTop: 12, borderTop: `1px solid ${THEME.border}`, paddingTop: 10 }}>
                 <div style={{ fontSize: 12, color: THEME.muted, marginBottom: 4 }}>Guruh {order.groupId}{order.quoteNo ? ` · smeta ${order.quoteNo}` : ""}</div>
@@ -220,8 +220,28 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
                 })}
               </div>
             )}
-          </div>
-        )}
+        </div>}
+        {canSeeProfit && (() => {
+          const c = orderCosts(order, transactions);
+          const rows = Object.entries(c.by).sort((a, b) => b[1] - a[1]);
+          const pr = total ? Math.round((c.profit / total) * 100) : 0;
+          return (
+            <div data-testid="order-profit" style={{ marginTop: 14, border: `1px solid ${THEME.border}`, borderRadius: 10, padding: "10px 12px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".05em", color: THEME.muted }}>XARAJAT VA FOYDA</span>
+                <button type="button" onClick={() => setShowProfit((v) => !v)} data-testid="profit-eye" style={{ border: 0, background: THEME.chip, color: THEME.blue || THEME.violet, borderRadius: 8, padding: "3px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{showProfit ? "🙈 Yopish" : "👁 Ko'rsatish"}</button>
+              </div>
+              <div style={{ filter: showProfit ? "none" : "blur(6px)", userSelect: showProfit ? "auto" : "none", transition: "filter .15s", marginTop: 8, fontSize: 13 }} aria-hidden={!showProfit}>
+                {rows.length === 0 ? <div style={{ color: THEME.muted }}>Hali rasxod bog'lanmagan — Pul'da rasxodni shu buyurtmaga bog'lang</div> : rows.map(([k, v]) => (
+                  <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}><span style={{ color: THEME.muted }}>{k}</span><b style={{ fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{fmt(v)}</b></div>
+                ))}
+                <div style={{ display: "flex", justifyContent: "space-between", borderTop: `1px solid ${THEME.border}`, marginTop: 6, paddingTop: 6, fontWeight: 700 }}>
+                  <span>Foyda</span><span data-testid="order-profit-sum" style={{ color: pr < 15 ? THEME.rose : THEME.green, fontVariantNumeric: "tabular-nums" }}>{fmt(c.profit)} · {pr}%</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {order.quoteV === 2 && Array.isArray(order.items) && order.items.length > 0 && (
           <div data-testid="order-items" style={{ marginTop: 14, border: `1px solid ${THEME.border}`, borderRadius: 10, overflow: "hidden" }}>
@@ -281,6 +301,8 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
             </div>
           </li>
         </ol>
+          </div>
+        </details>
       </div>
 
       {sheet ? (
@@ -316,8 +338,8 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
         </div>
       ) : (
       <div style={{ padding: "12px 18px", borderTop: `1px solid ${THEME.border}`, display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button onClick={onPayments} style={{ flex: 1 }}>To'lov qabul qilish</Button>
-        <Button variant="ghost" onClick={onInvoice} title="Hisob-faktura"><FileText size={14} /> Faktura</Button>
+        {debt <= 0 && <Button variant="ghost" onClick={onPayments} style={{ flex: 1 }}>To'lovlar</Button>}
+        <Button variant="ghost" onClick={onInvoice} title="Hisob-faktura" style={{ flex: 1 }}><FileText size={14} /> Faktura</Button>
         {onEdit && <Button variant="ghost" onClick={onEdit} title="Tahrirlash" aria-label="Tahrirlash"><Pencil size={14} /></Button>}
         {canDelete && <Button variant="ghost" onClick={onDelete} title="O'chirish" aria-label="O'chirish"><Trash2 size={14} color={THEME.rose} /></Button>}
       </div>

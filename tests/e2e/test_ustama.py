@@ -67,6 +67,7 @@ async def main():
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(1200)
         await d.locator(f"[data-order='{o['orderNumber']}']").first.click(); await d.wait_for_timeout(900)
         panel = d.locator("[data-testid=order-panel]")
+        await panel.locator("[data-testid=order-more] summary").click(); await d.wait_for_timeout(200)
         ok("163: buyurtma oynasida ustama qatori", await panel.locator("[data-testid=order-ustama]").count() == 1 and "220 000" in (await panel.locator("[data-testid=order-ustama]").inner_text()).replace(" ", " "))
         ok("163: obyekt va kommentariya ko'rinadi", "Chilonzor" in await panel.inner_text() and "LED orqadan" in await panel.inner_text())
         await d.screenshot(path=OUT + "ustama_order.png")
