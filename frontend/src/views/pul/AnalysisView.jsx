@@ -1,11 +1,11 @@
 // AnalysisView.jsx — 171: «Pul» → Kirimlar / Rasxodlar tahlili (eskiz 171).
 // Ro'yxat yoki kalendar (har kun: summa, eng katta 2 kategoriya, rang to'qligi); kunni bossangiz jadval shu kunga.
-// Filtr: korxona, kategoriya/manba, hamyon, «⚠ Kategoriyasiz» / «Bog'lanmagan». Belgilab ommaviy tuzatish.
+// 217: tepa ikki qatorda — oy | Ro'yxat/Kalendar | ⋯ (Excel); korxona | qidiruv | Filtr (kategoriya/manba, hamyon). Ochiq pullar — alohida sariq qator.
 // O'ngda: kategoriya/manba bo'yicha (o'tgan oy bilan %), korxona jami, Top mijozlar. Excel — joriy filtr bilan.
 // Yangi rasxod bu yerda yozilmaydi — faqat hamyonda.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, MessageCircle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, MoreHorizontal, Pencil, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, MessageCircle, CalendarDays, ChevronLeft, ChevronRight, Download, Link2, List, ListFilter, MoreHorizontal, Pencil, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { Button, Card, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { LINE_META, lineOfOrder, txLine } from "../../lib/lines.js";
 import { activePayments } from "../../lib/finance.js";
@@ -17,8 +17,8 @@ import { LineTag } from "../../components/LineSwitcher.jsx";
 import { RowActions } from "./RowActions.jsx";
 import { PaySuggest } from "./PaySuggest.jsx";
 import { THEME } from "../../theme.js";
-import { openMarks, openTotals, isOpenCard } from "../../lib/openMarks.js";
-import { DayMarks, DayClean, OpenSummary } from "../../components/OpenMarks.jsx";
+import { openMarks, isOpenCard } from "../../lib/openMarks.js";
+import { DayMarks, DayClean } from "../../components/OpenMarks.jsx";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
 const WD = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
@@ -83,6 +83,14 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   const [view, setViewRaw] = useState(() => { try { return localStorage.getItem("uvix:pulAnView") || "list"; } catch { return "list"; } });
   const setView = (v) => { setViewRaw(v); try { localStorage.setItem("uvix:pulAnView", v); } catch { /* */ } };
   const [day, setDay] = useState("");
+  const [pop, setPop] = useState(""); // 217: "more" (⋯) | "filter"
+  useEffect(() => {
+    if (!pop) return undefined;
+    const down = (e) => { if (!e.target.closest?.("[data-an-pop]")) setPop(""); };
+    const key = (e) => { if (e.key === "Escape") setPop(""); };
+    document.addEventListener("mousedown", down); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [pop]);
   const [fK, setFK] = useState("all");
   const [fCat, setFCat] = useState("");
   const [fW, setFW] = useState("");
@@ -97,25 +105,33 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   const inMonth = useMemo(() => all.filter((r) => String(r.date).startsWith(month)), [all, month]);
   const inPrev = useMemo(() => all.filter((r) => String(r.date).startsWith(prevM)), [all, prevM]);
   const ql = q.trim().toLowerCase();
-  const base = inMonth.filter((r) => (fK === "all" || r.korxona === fK) && (!fCat || r.cat === fCat) && (!fW || r.wallet === fW) && (!flag || (isIn ? r.cat === UNLINKED : isUncat(r))) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql)));
+  const qn = /^[\d\s.,]+$/.test(ql) ? ql.replace(/\D/g, "") : ""; // summa bo'yicha ham qidiriladi
+  // 217: ochiq pullar — kirimda bog'lanmagan (naqd «Boshqa kirim» + karta), rasxodda yozilmagan karta chiqimi. Oylik va jami son bitta qoidada
+  const [onlyOpen, setOnlyOpen] = useState(false);
+  const oCards = openCards || cardItems || [];
+  const inK = (k) => fK === "all" || k === fK;
+  const openAll = isIn ? all.filter((r) => (r.kind === "card" || (r.kind === "income" && r.cashBind)) && inK(r.korxona))
+    : oCards.filter((t) => t.dir === "out" && isOpenCard(t) && !(t.card && cardsCfg?.[t.card]?.hidden) && inK(cardsCfg?.[t.card]?.line || "UVIXPRINT")).map((t) => ({ id: t.id, date: localDateStr(new Date(t.at)), amount: Number(t.amount) || 0, card: t }));
+  const openMonth = openAll.filter((r) => String(r.date).startsWith(month));
+  const openIds = new Set(openMonth.map((r) => r.id));
+  const only = onlyOpen && openMonth.length > 0;
+  const flagN = isIn ? 0 : inMonth.filter(isUncat).length;
+  const uncatOn = flag && flagN > 0;
+  const base = inMonth.filter((r) => inK(r.korxona) && (!fCat || (r.cat || UNCAT) === fCat) && (!fW || r.wallet === fW) && (!uncatOn || isUncat(r)) && (!only || !isIn || openIds.has(r.id)) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql) || (!!qn && String(Math.round(r.amount)).includes(qn))));
   const remRows = useMemo(() => (isIn && incomeApi ? (removed || []).filter((r) => String(r.date).startsWith(month)).map((r) => ({ id: `x:${r.id}`, kind: "removed", src: r, date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "O'chirilgan", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.removed?.by || "" })) : []), [isIn, incomeApi, removed, month]);
   const remOn = showRem && remRows.length > 0;
   const shown = remOn ? remRows : (day ? base.filter((r) => r.date === day) : base).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const total = shown.reduce((s, r) => s + r.amount, 0);
   const cats = [...new Set(inMonth.map((r) => r.cat || UNCAT))].sort();
   const wallets = [...new Set(inMonth.map((r) => r.wallet))].sort();
-  const flagN = inMonth.filter((r) => (isIn ? r.cat === UNLINKED : isUncat(r))).length;
 
   // Kalendar: kun → { sum, cats }
   const byDay = useMemo(() => { const m = new Map(); for (const r of base) { if (!m.has(r.date)) m.set(r.date, { sum: 0, cats: {} }); const x = m.get(r.date); x.sum += r.amount; const c = r.cat || UNCAT; x.cats[c] = (x.cats[c] || 0) + r.amount; } return m; }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
   const maxDay = Math.max(1, ...[...byDay.values()].map((x) => x.sum));
   // 215: kalendar belgilari — kirimda ↙N bog'lanmagan (naqd «Boshqa kirim» + karta), rasxodda ↗N rasxodga yozilmagan karta chiqimi
-  const [onlyOpen, setOnlyOpen] = useState("");
   const oDir = isIn ? "in" : "out";
-  const oCards = openCards || cardItems || [];
   const aMarks = useMemo(() => openMarks({ transfers, cardItems: oCards, cardsCfg: cardsCfg || {}, dirs: [oDir], cash: isIn }), [transfers, oCards, cardsCfg, oDir, isIn]);
-  const aTot = useMemo(() => openTotals(new Map([...aMarks].filter(([d]) => d.startsWith(month)))), [aMarks, month]);
-  const dayOpenOut = !isIn && day ? oCards.filter((t) => t.dir === "out" && isOpenCard(t) && !(t.card && cardsCfg?.[t.card]?.hidden) && localDateStr(new Date(t.at)) === day) : [];
+  const dayOpenOut = !isIn && (day || only) ? openMonth.filter((r) => !day || r.date === day).sort((a, b) => String(b.card.at).localeCompare(String(a.card.at))).map((r) => r.card) : [];
   const [y, mo] = month.split("-").map(Number);
   const lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7, days = new Date(y, mo, 0).getDate();
   const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
@@ -156,9 +172,14 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
     <button type="button" onClick={onClick} aria-pressed={on} {...extra}
       style={{ padding: "6px 11px", borderRadius: 999, border: `1px solid ${on ? THEME.text : THEME.border}`, background: on ? THEME.text : THEME.card, color: on ? THEME.card : THEME.text, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 5 }}>{children}</button>
   );
-  const seg = (on, onClick, children, extra = {}) => (
+  const fN = (fCat ? 1 : 0) + (fW ? 1 : 0);
+  const segBox = { display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3 };
+  const popBox = { position: "absolute", right: 0, top: 44, zIndex: 40, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, boxShadow: "0 16px 36px rgba(0,0,0,.28)" };
+  const popSel = { ...getInputStyle(), display: "block", width: "100%", height: 40, marginTop: 4, fontSize: 13, padding: "0 8px" };
+  const openBtn = { height: 38, borderRadius: 10, padding: "0 14px", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap", ...(isMobile ? { flex: "1 1 auto" } : {}) };
+  const seg = (on, onClick, children, { grow, ...extra } = {}) => (
     <button type="button" onClick={onClick} aria-pressed={on} {...extra}
-      style={{ border: 0, borderRadius: 8, padding: "6px 11px", display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", background: on ? THEME.card : "transparent", color: on ? THEME.text : THEME.muted, boxShadow: on ? THEME.shadowSm : "none" }}>{children}</button>
+      style={{ ...(grow ? { flex: "1 1 auto", justifyContent: "center" } : {}), minHeight: 32, whiteSpace: "nowrap", border: 0, borderRadius: 8, padding: isMobile ? "6px 9px" : "6px 11px", display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", background: on ? THEME.card : "transparent", color: on ? THEME.text : THEME.muted, boxShadow: on ? THEME.shadowSm : "none" }}>{children}</button>
   );
   const sel2 = { ...getInputStyle(), width: "auto", height: 34, fontSize: 13, padding: "0 8px" };
   const amtColor = isIn ? THEME.greenText : THEME.rose;
@@ -214,38 +235,65 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
           <b data-testid="an-month" style={{ fontSize: 15.5, minWidth: 118, textAlign: "center" }}>{MONTHS[mo - 1]} {y}</b>
           <button type="button" onClick={() => { setMonth(addMonth(month, 1)); setDay(""); }} aria-label="Keyingi oy" data-testid="an-next" style={navBtn()}><ChevronRight size={16} /></button>
           <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
-            <div role="tablist" aria-label="Ko'rinish" data-testid="an-view" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3 }}>
-              {seg(view === "list", () => setView("list"), <><List size={14} /> Ro'yxat</>, { "data-v": "list", role: "tab" })}
-              {seg(view === "cal", () => setView("cal"), <><CalendarDays size={14} /> Kalendar</>, { "data-v": "cal", role: "tab" })}
+            <div role="tablist" aria-label="Ko'rinish" data-testid="an-view" style={segBox}>
+              {seg(view === "list", () => setView("list"), <><List size={14} />{!isMobile && " Ro'yxat"}</>, { "data-v": "list", role: "tab", "aria-label": "Ro'yxat" })}
+              {seg(view === "cal", () => setView("cal"), <><CalendarDays size={14} />{!isMobile && " Kalendar"}</>, { "data-v": "cal", role: "tab", "aria-label": "Kalendar" })}
             </div>
-            {onBindChat && bindCount > 0 && <Button onClick={() => onBindChat(null)} data-testid="an-bind-chat"><MessageCircle size={14} /> Chat orqali bog'lash · {bindCount}</Button>}
-            <Button variant="ghost" onClick={() => setXl(true)} data-testid="an-excel"><Download size={14} /> Excel</Button>
+            <span data-an-pop="" style={{ position: "relative" }}>
+              <button type="button" onClick={() => setPop(pop === "more" ? "" : "more")} aria-label="Yana" aria-expanded={pop === "more"} data-testid="an-more" style={{ ...navBtn(), width: 38, height: 38, borderRadius: 10 }}><MoreHorizontal size={16} /></button>
+              {pop === "more" && <div style={{ ...popBox, width: 190, padding: 5 }}>
+                <button type="button" onClick={() => { setPop(""); setXl(true); }} data-testid="an-excel" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Excel yuklash</button>
+              </div>}
+            </span>
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} data-testid="an-filters">
-          {[["all", "Hammasi"], ...KORXONA.filter(([k]) => !isIn || k !== "common")].map(([k, l]) => chip(fK === k, () => setFK(k), l, { key: k, "data-fk": k }))}
-          <select value={fCat} onChange={(e) => setFCat(e.target.value)} style={sel2} aria-label={isIn ? "Manba" : "Kategoriya"} data-testid="an-fcat">
-            <option value="">{isIn ? "Barcha manbalar" : "Barcha kategoriyalar"}</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <select value={fW} onChange={(e) => setFW(e.target.value)} style={sel2} aria-label="Hamyon" data-testid="an-fw">
-            <option value="">Barcha hamyonlar</option>{wallets.map((w) => <option key={w} value={w}>{w}</option>)}
-          </select>
-          {chip(flag, () => setFlag(!flag), <><AlertTriangle size={13} /> {isIn ? UNLINKED : UNCAT}{flagN ? ` · ${flagN}` : ""}</>, { "data-testid": "an-flag" })}
-          <span style={{ position: "relative", flex: "1 1 150px", minWidth: 130 }}>
-            <Search size={14} style={{ position: "absolute", left: 9, top: 10, color: THEME.muted }} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Qidirish" aria-label="Qidirish" style={{ ...getInputStyle(), height: 34, paddingLeft: 28, fontSize: 13 }} />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }} data-testid="an-filters">
+          <div role="group" aria-label="Korxona" style={{ ...segBox, ...(isMobile ? { flex: "1 1 auto" } : {}) }}>
+            {[["all", "Hammasi"], ...KORXONA.filter(([k]) => !isIn || k !== "common")].map(([k, l]) => seg(fK === k, () => setFK(k), l, { key: k, "data-fk": k, ...(isMobile ? { grow: true } : {}) }))}
+          </div>
+          <span style={{ position: "relative", flex: isMobile ? "1 1 100%" : "1 1 150px", order: isMobile ? 3 : 0, minWidth: 130 }}>
+            <Search size={14} style={{ position: "absolute", left: 11, top: 12, color: THEME.muted }} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={isIn ? "Mijoz yoki summa" : "Izoh yoki summa"} aria-label="Qidirish" style={{ ...getInputStyle(), height: 38, paddingLeft: 32, fontSize: 13 }} />
+          </span>
+          <span data-an-pop="" style={{ position: "relative" }}>
+            <button type="button" onClick={() => setPop(pop === "filter" ? "" : "filter")} aria-expanded={pop === "filter"} data-testid="an-filter-btn" style={{ height: 38, borderRadius: 10, border: `1px solid ${fN ? THEME.blue : THEME.border}`, background: THEME.card, color: fN ? THEME.blueText : THEME.text, padding: "0 13px", display: "inline-flex", alignItems: "center", gap: 7, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}><ListFilter size={15} /> Filtr{fN ? ` · ${fN}` : ""}</button>
+            {pop === "filter" && <div data-testid="an-filter-pop" style={{ ...popBox, width: 260, padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+              <label style={{ fontSize: 12, color: THEME.muted }}>{isIn ? "Manba" : "Kategoriya"}
+                <select value={fCat} onChange={(e) => setFCat(e.target.value)} style={popSel} data-testid="an-fcat">
+                  <option value="">{isIn ? "Barcha manbalar" : "Barcha kategoriyalar"}</option>{cats.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select></label>
+              <label style={{ fontSize: 12, color: THEME.muted }}>Hamyon
+                <select value={fW} onChange={(e) => setFW(e.target.value)} style={popSel} data-testid="an-fw">
+                  <option value="">Barcha hamyonlar</option>{wallets.map((w) => <option key={w} value={w}>{w}</option>)}
+                </select></label>
+            </div>}
           </span>
         </div>
 
-        {view === "cal" && <div data-testid="an-open-sum"><OpenSummary t={aTot} only={onlyOpen} setOnly={setOnlyOpen} show={oDir} /></div>}
+        {(fN > 0 || flagN > 0) && <div data-testid="an-active" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: -4 }}>
+          {flagN > 0 && chip(uncatOn, () => setFlag(!uncatOn), <><AlertTriangle size={13} /> {UNCAT} · {flagN}</>, { "data-testid": "an-flag" })}
+          {fCat && chip(false, () => setFCat(""), <>{fCat} <X size={12} /></>, { "data-clear": "cat", "aria-label": `${fCat} — filtrni olib tashlash` })}
+          {fW && chip(false, () => setFW(""), <>{fW} <X size={12} /></>, { "data-clear": "w", "aria-label": `${fW} — filtrni olib tashlash` })}
+        </div>}
+
+        {onBindChat && openAll.length > 0 && <div data-testid="an-open" style={{ display: "flex", alignItems: "center", gap: "8px 10px", flexWrap: "wrap", border: `1px solid ${THEME.amber}66`, background: THEME.amberBg, borderRadius: 12, padding: "9px 10px 9px 14px" }}>
+          <AlertTriangle size={16} color={THEME.amber} style={{ flexShrink: 0 }} />
+          <span style={{ flex: isMobile ? "1 1 calc(100% - 40px)" : "1 1 180px", minWidth: 0 }}>
+            <b data-testid="an-open-n" style={{ display: "block", fontSize: 13.5 }}>{openMonth.length ? `${openMonth.length} ta ${isIn ? "kirim bog'lanmagan" : "karta chiqimi yozilmagan"}` : `Bu oyda hammasi ${isIn ? "bog'langan" : "yozilgan"}`}</b>
+            <span style={{ display: "block", fontSize: 12, color: THEME.muted }}>{openMonth.length ? `shu oyda · ${fmt(openMonth.reduce((a, r) => a + r.amount, 0))} so'm · jami ${openAll.length} ta` : `boshqa oylarda ${openAll.length} ta qolgan`}</span>
+          </span>
+          {openMonth.length > 0 && <button type="button" aria-pressed={only} onClick={() => setOnlyOpen(!only)} data-testid="an-only-open" style={{ ...openBtn, border: `1px solid ${only ? THEME.text : `${THEME.amber}66`}`, background: only ? THEME.text : "transparent", color: only ? THEME.card : THEME.text }}>{only ? "Hammasini ko'rsat" : "Faqat shular"}</button>}
+          <button type="button" onClick={() => onBindChat(null)} data-testid="an-bind-chat" style={{ ...openBtn, border: 0, background: THEME.blue, color: THEME.isDark ? "#06121E" : "#fff", fontWeight: 700 }}>{isIn ? "Bog'lash" : "Rasxodga yozish"}</button>
+        </div>}
+
         {view === "cal" && (
           <Card data-testid="an-calendar" style={{ padding: 0, overflow: "hidden" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
               {WD.map((d) => <div key={d} style={{ padding: "7px 0", textAlign: "center", fontSize: 11.5, color: THEME.muted, borderBottom: `1px solid ${THEME.border}` }}>{d}</div>)}
               {cells.map((d, i) => {
                 const x = d && byDay.get(d), on = d && d === day;
-                const om = d && aMarks.get(d), dim = onlyOpen && d && !(om && om[onlyOpen]);
+                const om = d && aMarks.get(d), dim = only && d && !(om && om[oDir]);
                 const top = x ? Object.entries(x.cats).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
                 const a = x ? 0.08 + 0.42 * (x.sum / maxDay) : 0;
                 return (
@@ -272,7 +320,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
             </div>
           ))}
         </Card>}
-        <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
+        {!(only && !isIn) && <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 }}>
             <b>{shown.length} ta{remOn ? " o'chirilgan" : ""}</b><span style={{ color: THEME.muted }}>·</span><b data-testid="an-total" style={{ color: remOn ? THEME.muted : amtColor, textDecoration: remOn ? "line-through" : "none", fontVariantNumeric: "tabular-nums" }}>{sign}{fmt(total)}</b>
             {day && onBindChat && bindCount > 0 && <button type="button" onClick={() => onBindChat(null, day)} data-testid="an-day-bind" style={{ marginLeft: "auto", border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 999, padding: "3px 11px", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}><MessageCircle size={13} /> Shu kunni chat orqali bog'lash</button>}
@@ -339,7 +387,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
               {isIn && rowApi && <PaySuggest row={r} api={rowApi} />}</Fragment>
             );
           })}
-        </Card>
+        </Card>}
         {!isIn && <div style={{ fontSize: 12, color: THEME.muted }}>Yangi rasxod — «Hamyonlar»da, kerakli hamyon ichida yoziladi. Bu yerda: ko'rish, filtr, belgilab tuzatish va Excel.</div>}
       </div>
       {side}

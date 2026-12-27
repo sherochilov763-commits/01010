@@ -48,7 +48,7 @@ async def main():
         await dlogin(d, "Administrator", "0000")
         await d.evaluate("localStorage.setItem('uvix:pulTab','in'); localStorage.setItem('uvix:pulInSub','an')")
         await nav(d, "Pul"); await d.wait_for_timeout(1500)
-        ok("Kirimlar: «Chat orqali bog'lash · 2»", "2" in await d.locator("[data-testid=an-bind-chat]").inner_text())
+        ok("Kirimlar: «2 ta kirim bog'lanmagan» qatori", "2 ta" in await d.locator("[data-testid=an-open]").inner_text(), await d.locator("[data-testid=an-open]").inner_text())
         await d.locator("[data-testid=an-bind-chat]").click(); await d.wait_for_timeout(2000)
         m = d.locator("[data-testid=bind-chat]")
         ok("oyna: shu kunning 2 ta puli, birinchisi tanlangan (1 500 000)", await m.locator("[data-pay]").count() == 2)
