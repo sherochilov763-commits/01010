@@ -1,10 +1,11 @@
 // OrderBits.jsx — 218: buyurtma qatori va kartasi bo'laklari: ish rasmi, mas'ul belgisi, «Chop etilgan ish» (RIP Arxivdan)
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Link2, X } from "lucide-react";
-import { Avatar, Modal, getInputStyle } from "../../components/ui.jsx";
+import { Avatar } from "../../components/ui.jsx";
 import { OrderThumb, coverOf, orderTitle } from "../../components/OrderVisual.jsx";
-import { fetchRipJobs, linkRipJob, unlinkRipJob } from "../../storage.js";
+import { unlinkRipJob } from "../../storage.js";
 import { THEME } from "../../theme.js";
+import { RipPicker } from "./RipPicker.jsx";
 import { m2Text, ripArea, ripCover } from "./ripOrders.js";
 
 // Rasm tartibi: RIP Arxivdagi haqiqiy ish → buyurtma fotosi → mijozning Telegram rasmi (tone — material rangi, jadval uchun)
@@ -53,46 +54,7 @@ export function RipCard({ order, jobs = [], canLink, chatId, onChanged }) {
       ))}
       {canLink && <button type="button" onClick={() => setPick(true)} data-testid="order-rip-link" style={wideBtn(jobs.length ? "" : "warn")}><Link2 size={14} /> {jobs.length ? "Yana PRN qo'shish" : "PRN bog'lash"}</button>}
       {err && <div role="alert" style={{ color: THEME.rose, fontSize: 12.5, marginTop: 6 }}>{err}</div>}
-      {pick && <RipPick order={order} chatId={chatId} onClose={() => setPick(false)} onDone={async () => { await onChanged?.(); setPick(false); }} />}
+      {pick && <RipPicker order={order} chatId={chatId} onClose={() => setPick(false)} onDone={async () => { await onChanged?.(); setPick(false); }} />}
     </div>
-  );
-}
-// Rasmga qarab tanlash: bog'lanmagan ishlar, eng yangisi tepada (shu mijoz chatiga bog'langani — birinchi). Dastur o'zi tanlamaydi.
-function RipPick({ order, chatId, onDone, onClose }) {
-  const [all, setAll] = useState(null);
-  const [q, setQ] = useState("");
-  const [busy, setBusy] = useState(0);
-  const [err, setErr] = useState("");
-  useEffect(() => { fetchRipJobs().then((d) => setAll(d.jobs || [])).catch((e) => { setAll([]); setErr(e.message); }); }, []);
-  const mine = (j) => !!chatId && j.link?.kind === "chat" && String(j.link.chatId) === String(chatId);
-  const list = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return (all || []).filter((j) => (!j.link || mine(j)) && (!s || `${j.name} ${j.w}x${j.h} ${j.w}×${j.h} ${when(j)}`.toLowerCase().includes(s)))
-      .sort((a, b) => Number(mine(b)) - Number(mine(a)) || String(b.at).localeCompare(String(a.at))).slice(0, 60);
-  }, [all, q, chatId]); // eslint-disable-line react-hooks/exhaustive-deps
-  async function go(j) { setBusy(j.id); setErr(""); try { await linkRipJob(j.id, { kind: "order", orderId: order.id }); await onDone(); } catch (e) { setErr(e.message); setBusy(0); } }
-  return (
-    <Modal title={`${orderTitle(order)} — qaysi PRN?`} onClose={onClose} width={680}>
-      <div data-testid="rip-pick">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Fayl nomi, o'lcham yoki sana (26.12)" aria-label="Qidirish" data-testid="rip-pick-q" style={{ ...getInputStyle(), height: 42 }} />
-        {err && <div role="alert" style={{ color: THEME.rose, fontSize: 13, marginTop: 8 }}>{err}</div>}
-        {all === null ? <div style={{ padding: 20, color: THEME.muted }}>Yuklanmoqda…</div> : !list.length ? <div style={{ padding: 20, color: THEME.muted, fontSize: 13.5 }}>{q ? "Bunday ish topilmadi" : "Bog'lanmagan ish yo'q. Yangi ishlar RIP Arxivga Excel yuklanganda tushadi."}</div> : (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 10, marginTop: 12, maxHeight: "56vh", overflowY: "auto" }}>
-            {list.map((j) => (
-              <button key={j.id} type="button" data-rip-pick={j.id} disabled={!!busy} onClick={() => go(j)}
-                style={{ padding: 0, border: `1px solid ${mine(j) ? THEME.blue : THEME.border}`, borderRadius: 12, overflow: "hidden", background: THEME.card, color: THEME.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", opacity: busy && busy !== j.id ? 0.5 : 1 }}>
-                <span style={{ display: "block", height: 96, background: `${THEME.chip} center/cover no-repeat`, backgroundImage: j.thumb ? `url("${j.thumb}")` : undefined }} />
-                <span style={{ display: "block", padding: "8px 10px 10px", fontSize: 12.5 }}>
-                  <b style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={j.name}>{j.name}</b>
-                  <span style={{ display: "block", color: THEME.muted, fontSize: 12 }}>{size(j)}</span>
-                  <span style={{ display: "block", color: THEME.muted, fontSize: 12 }}>{when(j)}{mark(j) ? ` · ${mark(j)}` : ""}</span>
-                  {mine(j) && <span style={{ color: THEME.blueText, fontWeight: 700, fontSize: 12 }}>shu mijoz chatidan</span>}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </Modal>
   );
 }

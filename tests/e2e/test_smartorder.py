@@ -6,6 +6,8 @@ now = datetime.datetime.now(datetime.timezone.utc)
 iso = lambda **kw: (now - datetime.timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 kv = lambda k, t: json.loads(api("/api/kv/" + k, token=t).get("value") or "null")
 
+OLD = ((now + datetime.timedelta(hours=5)).date().replace(day=1) - datetime.timedelta(days=8)).isoformat()
+
 async def close_all(pg):
     # ochiq oyna yoki pastki varaq qolsa — yopiladi (keyingi bo'limga o'tishga xalaqit bermasin)
     for _ in range(4):
@@ -29,9 +31,9 @@ async def tile(pg, key):
 async def main():
     adm = admin_token()
     J = "data:image/jpeg;base64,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"
-    imp = api("/api/rip/import/start", {"file": "t.xlsx", "total": 3}, adm)["importId"]
+    imp = api("/api/rip/import/start", {"file": "t.xlsx", "total": 4}, adm)["importId"]
     day = (now + datetime.timedelta(hours=5)).date().isoformat()
-    api(f"/api/rip/import/{imp}/rows", {"rows": [{"name": "mdf_panno.prn", "at": day + "T10:07", "w": 2000, "h": 800, "thumb": J}, {"name": "mdf_yon.prn", "at": day + "T10:31", "w": 2000, "h": 300}, {"name": "boshqa.prn", "at": day + "T09:00", "w": 500, "h": 500}]}, adm)
+    api(f"/api/rip/import/{imp}/rows", {"rows": [{"name": "mdf_panno.prn", "at": day + "T10:07", "w": 2000, "h": 800, "thumb": J}, {"name": "mdf_yon.prn", "at": day + "T10:31", "w": 2000, "h": 300}, {"name": "eski_ish.prn", "at": OLD + "T09:00", "w": 700, "h": 250}, {"name": "boshqa.prn", "at": day + "T09:00", "w": 500, "h": 500}]}, adm)
     api(f"/api/rip/import/{imp}/finish", {}, adm)
     dbset("uvix:telegramMessages", {"779001": [{"id": "z1", "tgId": 1, "text": "Salom", "out": False, "date": iso(minutes=9)}], "779002": [{"id": "z2", "tgId": 1, "text": "Narxi?", "out": False, "date": iso(minutes=5)}]})
     dbset("uvix:telegramContacts", {"779001": {"name": "Zarina Vitraj", "username": "zarina_v"}, "779002": {"name": "Sardor Ahmedov", "username": "sardor_a"}})
@@ -66,15 +68,24 @@ async def main():
         ok("«Batafsil» yopiq", not await T("order-more").evaluate("e => e.open"))
         # PRN bog'lash
         await T("order-rip-link").click(); await d.wait_for_timeout(1000)
-        ok("rasmli ro'yxat: 3 ta bog'lanmagan ish", await d.locator("[data-rip-pick]").count() == 3)
+        ok("buyurtma kunlaridan boshlanadi: 3 ta, eski fayl yo'q", await d.locator("[data-rip-pick]").count() == 3 and await d.locator("[data-rp-mode=near][aria-pressed=true]").count() == 1)
+        bx = await d.locator(".uvix-modal-panel", has=T("rip-pick")).bounding_box()
+        ok("oyna keng, karta ichida qisilmagan", bx["width"] > 900 and bx["x"] < 300, bx)
+        await d.locator("[aria-label='Oldingi oy']").last.click(); await d.wait_for_timeout(200)
+        ok("kalendar: oldingi oy — eski fayl", await d.locator("[data-rip-pick]").count() == 1 and await d.locator(f"[data-rp-day='{OLD}']").is_enabled())
+        await d.locator("[data-rp-mode=near]").click(); await T("rip-pick-q").fill("250 700"); await d.wait_for_timeout(200)
+        ok("o'lcham bilan qidirish — hamma oylardan", await d.locator("[data-rip-pick]").count() == 1 and "eski_ish" in await T("rp-list").inner_text())
+        await T("rip-pick-q").fill(""); ok("tanlanmaguncha bog'lab bo'lmaydi", await T("rp-save").is_disabled())
+        for nm in ("mdf_panno", "mdf_yon"): await d.locator("[data-rip-pick]", has_text=nm).click()
+        ok("bir nechtasini belgilash", "2 ta tanlandi · 2,2 m²" in await T("rp-sum").inner_text(), await T("rp-sum").inner_text())
         await d.screenshot(path=OUT + "so_pick.png")
-        await T("rip-pick-q").fill("mdf_panno"); await d.wait_for_timeout(200); await d.locator("[data-rip-pick]").click(); await d.wait_for_timeout(1200)
+        await T("rp-save").click(); await d.wait_for_timeout(1500)
         t = await T("order-rip").inner_text()
-        ok("kartada o'lcham va m²", "2000 × 800 mm" in t and "1 ta fayl · 1,6 m²" in t, t)
+        ok("ikkalasi birdan bog'landi, kartada o'lcham va m²", "2000 × 800 mm" in t and "2 ta fayl · 2,2 m²" in t and await T("rip-pick").count() == 0, t)
         await T("order-rip-link").click(); await d.wait_for_timeout(900)
-        ok("bog'langan ish qayta taklif qilinmaydi", await d.locator("[data-rip-pick]").count() == 2)
-        await T("rip-pick-q").fill("mdf_yon"); await d.wait_for_timeout(200); await d.locator("[data-rip-pick]").click(); await d.wait_for_timeout(1200)
-        ok("bir buyurtmaga ikkinchi fayl: 2,2 m²", "2 ta fayl · 2,2 m²" in await T("order-rip-sum").inner_text())
+        ok("bog'langan ish qayta taklif qilinmaydi", await d.locator("[data-rip-pick]").count() == 1)
+        await d.keyboard.press("Escape"); await d.locator(".uvix-modal-panel [aria-label=Yopish]").click(); await d.wait_for_timeout(500)
+        ok("oyna yopildi, karta ochiq qoldi", await T("rip-pick").count() == 0 and await pn.count() == 1)
         ok("ro'yxatda va kartada haqiqiy ish rasmi", await d.locator(f"[data-order-row='{o['orderNumber']}'] [data-thumb=rip]").count() == 1 and await pn.locator("[data-thumb=rip]").count() == 1)
         await d.screenshot(path=OUT + "so_card.png")
         rj = next(x for x in api("/api/rip/jobs", token=adm)["jobs"] if x["name"] == "mdf_panno.prn")
@@ -115,6 +126,10 @@ async def main():
         await m.locator(f"[data-order-row='{o['orderNumber']}']").click(); await m.wait_for_timeout(900)
         ok("telefon: varaqda aqlli karta", await m.locator("[data-testid=order-sheet] [data-testid=order-rip]").count() == 1 and await m.locator("[data-testid=order-sheet] [data-testid=order-tg]").count() == 1)
         await m.screenshot(path=OUT + "so_mob_card.png")
+        await m.locator("[data-testid=order-rip-link]").click(); await m.wait_for_timeout(1000)
+        ok("telefon: PRN oynasi sig'adi", await m.evaluate("[...document.querySelectorAll('[data-testid=rip-pick] *')].every(e => e.getBoundingClientRect().right <= innerWidth)"))
+        await m.screenshot(path=OUT + "so_mob_pick.png")
+        await m.locator(".uvix-modal-panel [aria-label=Yopish]").click(); await m.wait_for_timeout(500)
         await m.keyboard.press("Escape"); await m.wait_for_timeout(500); await m.locator("[data-testid=new-order]").click(); await m.wait_for_timeout(1200)
         await m.screenshot(path=OUT + "so_mob_new.png")
         await b.close()

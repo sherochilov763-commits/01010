@@ -14,3 +14,13 @@ test("withOrders: mijoz, ish nomi va raqam buyurtmadan yangilanadi; o'chgan buyu
   const [x, y, z] = withOrders([J(1, "a"), J(2, "c"), J(3)], O);
   assert.deepEqual([x.link.client, x.link.title, x.link.orderNumber], ["Malika", "MDF panno", "UV-1"]); assert.equal(y.link.client, "eski"); assert.equal(z.link, null);
 });
+
+const R = await import("../../frontend/src/views/orders/ripFind.js");
+test("qidiruv: o'lcham (tartibi muhim emas), nom, sana; buyurtma kunlari oynasi", () => {
+  const j = { name: "kovrik_logo.prn", at: "2026-12-26T12:20", w: 600, h: 400 }, f = (q, x = j) => R.ripSearch(x, q);
+  for (const q of ["600 400", "600x400", "400×600", "600", "kovrik", "26.12", "logo 600"]) assert.ok(f(q), q);
+  for (const q of ["600 500", "60 40", "25.12", "mdf"]) assert.ok(!f(q), q);
+  assert.ok(f("40x60", { ...j, name: "kovrik_40x60.prn" }), "nomida o'lcham bo'lsa");
+  assert.ok(R.inOrderDays("2026-12-03", "2026-12-10") && R.inOrderDays("2026-12-24", "2026-12-10") && !R.inOrderDays("2026-12-02", "2026-12-10") && !R.inOrderDays("2026-12-25", "2026-12-10"));
+  assert.equal(R.dayGap("2027-01-01", "2026-12-30"), 2);
+});
