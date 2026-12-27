@@ -14,6 +14,7 @@ async def main():
         r = api("/api/me/background", {"bg": {"kind": "season", "season": "qish", "glass": True, "anim": True}}, adm, method="PUT")
         ok("fasl foni yoqildi", r.get("bg", {}).get("kind") == "season", r)
         await d.reload(); await d.wait_for_timeout(2500)
+        ok("shisha uslubida ham yangi tepa (pul, qarz, chiqim, 4 raqam), eski «Asosiy raqamlar» yo'q", await d.locator("[data-testid=desk-overview]").count() == 1 and await d.locator("[data-desk-tile]").count() == 4 and await d.locator("[data-testid=dash-kpis]").count() == 0)
         for t in ["dash-linerings", "dash-monthbars", "dash-activeorder", "dash-paygauge", "dash-tgchats"]:
             ok(f"shisha Dashboard: {t}", await d.locator(f"[data-testid={t}]").count() == 1)
         txt = await d.locator("[data-testid=dash-paygauge]").inner_text()

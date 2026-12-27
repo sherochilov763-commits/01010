@@ -663,8 +663,10 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
   // «Tahrirlash» (26.12, «Ha, shunday»): tepa qism (pul, qarz, chiqim, 4 raqam) qotib turadi va sozlanmaydi;
   // «Dashboardni sozlash» faqat pastdagi bloklarni suradi. Saqlangan tartib o'zgarmaydi — tepani takrorlaydigan
   // «Asosiy raqamlar» va «Diqqat» bloklari faqat ko'rsatilmaydi.
-  const deskTop = THEME.mode !== "glass";
-  const deskNew = deskTop && !editMode;
+  // 28.12: shisha (fasl foni) uslubida ham tepa qism yangi; u yerda «Batafsil» o'rniga shishaning o'z «Arxiv»i qoladi
+  const deskTop = true;
+  const deskNew = !editMode && THEME.mode !== "glass";
+  const dupOfTop = (id) => id === "kpis" || (THEME.mode !== "glass" && id === "attention");
   const PERIOD_BTNS = (
         <div role="group" aria-label="Davr" style={{ display: "flex", gap: 2, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 9, padding: 3 }}>
             {[{ v: "today", l: "Bugun" }, { v: "week", l: "Hafta" }, { v: "mtd", l: "Oy boshidan" }, { v: "range", l: "Oraliq" }].map((opt) => (
@@ -737,7 +739,7 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
       {editMode && (
         <EditToolbar isAdmin={isAdmin} cfg={cfg} onDone={() => setEditMode(false)} onAdd={() => setGalleryOpen(true)} hiddenCount={cfg.editing.layout.filter((w) => !w.visible).length} />
       )}
-      {galleryOpen && <AddWidgetGallery cfg={cfg} skip={deskTop ? ["kpis", "attention"] : null} onClose={() => setGalleryOpen(false)} />}
+      {galleryOpen && <AddWidgetGallery cfg={cfg} skip={deskTop ? ["kpis", ...(THEME.mode !== "glass" ? ["attention"] : [])] : null} onClose={() => setGalleryOpen(false)} />}
 
       {deskNew && (() => {
         const hidden = DASHBOARD_GROUPS.filter((g) => g.id !== "main" && layout.some((w) => w.visible && DASHBOARD_WIDGET_CATALOG.some((c) => c.id === w.id && c.group === g.id)));
@@ -756,7 +758,7 @@ export function Dashboard({ orders: ordersIn, expenses: expensesIn, isAdmin, onN
         const groupIds = new Set(DASHBOARD_WIDGET_CATALOG.filter((c) => c.group === g.id).map((c) => c.id));
         // «Yangi» ko'rinishda: tepa qism takrorlaydigan bloklar (asosiy raqamlar, diqqat) chiqmaydi; boshqa guruhlar «Batafsil»dan ochiladi
         if (deskNew && g.id !== "main" && !moreGroups.has(g.id)) return null;
-        const items = layout.filter((w) => w.visible && groupIds.has(w.id) && !(deskTop && (w.id === "kpis" || w.id === "attention")));
+        const items = layout.filter((w) => w.visible && groupIds.has(w.id) && !(deskTop && dupOfTop(w.id)));
         if (items.length === 0) return null;
         const groupIcons = { hero: null, main: null, money: Wallet, ops: Users, extra: FileBarChart2, today: TrendingUp, kpis: Package, customers: Users, charts: FileBarChart2 };
         const Icon = groupIcons[g.id];

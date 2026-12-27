@@ -111,7 +111,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const todayData = useMemo(() => ({ rep: kassaReport(orders, transactions, active, { from: tDay, to: tDay }), moves: kassaMoves(orders, transactions, active, { from: tDay, to: tDay }) }), [orders, transactions, active, tDay]);
   const narrowK = useIsMobile(1099);
   const phone = useIsMobile();
-  const kNew = phone || THEME.mode !== "glass"; // 26.12 «Yangi» ko'rinish (shisha uslubida eskisi qoladi)
+  const kNew = true; // 26.12 «Yangi» ko'rinish; 28.12 dan shisha (fasl foni) uslubida ham
   const pnlMonths = useMemo(() => {
     if (per.mode === "month") return [per.month];
     const all = [...orders.flatMap((o) => (o.payments || []).map((p) => p.date)), ...transactions.map((t) => t.date)].filter(Boolean).sort();
