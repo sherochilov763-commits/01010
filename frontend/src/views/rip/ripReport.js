@@ -61,7 +61,12 @@ export async function exportRipReport(jobs, { orders = [], leads = [], sums = tr
     Object.assign(ws.getCell(1, i + 1), { value: label, font: { name: FONT, bold: true, color: { argb: "FFFFFFFF" } }, fill: solid("FF1E7145"), border: BORDER, alignment: { vertical: "middle", horizontal: "center", wrapText: true } });
   });
   ws.getRow(1).height = 34;
-  const put = (img, col, r, x) => img && ws.addImage(img.id, { tl: { nativeCol: at[col] - 1, nativeColOff: Math.round(x * PX), nativeRow: r - 1, nativeRowOff: Math.round(((93 - img.h) / 2) * PX) }, ext: { width: img.w, height: img.h }, editAs: "oneCell" });
+  // Rasm katakka bog'lanadi (twoCell — «katak bilan siljisin va o'lchami o'zgarsin»): filtr qatorni yashirsa, rasm ham yashirinadi
+  const put = (img, col, r, x) => {
+    if (!img) return;
+    const y = (93 - img.h) / 2, pt = (dx, dy) => ({ nativeCol: at[col] - 1, nativeColOff: Math.round(dx * PX), nativeRow: r - 1, nativeRowOff: Math.round(dy * PX) });
+    ws.addImage(img.id, { tl: pt(x, y), br: pt(x + img.w, y + img.h), editAs: "twoCell" });
+  };
   const reg = (i) => (i ? { ...i, id: wb.addImage({ base64: i.base64, extension: i.extension }) } : null);
   const face = new Map(keys.map((k, i) => [k, reg(faces[i])]));
   rows.forEach((r, i) => {

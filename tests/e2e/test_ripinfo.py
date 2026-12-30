@@ -66,6 +66,8 @@ async def main():
         import zipfile
         imgs = zipfile.ZipFile(f).read("xl/drawings/drawing1.xml").decode().count("<xdr:pic>")
         ok("Excel: ish rasmi va avatarlar", imgs == 5, imgs)
+        dx = zipfile.ZipFile(f).read("xl/drawings/drawing1.xml").decode()
+        ok("Excel: rasmlar katakka bog'langan (filtrda ustma-ust tushmaydi)", dx.count('<xdr:twoCellAnchor editAs="twoCell"') == 5 and "oneCellAnchor" not in dx and all(a == b for a, b in re.findall(r"<xdr:from>.*?<xdr:row>(\d+)</xdr:row>.*?<xdr:to>.*?<xdr:row>(\d+)</xdr:row>", dx)), dx[:600])
         await T("rip-excel").click()
         async with d.expect_download() as dl: await d.locator("[data-excel=all]").click()
         await (await dl.value).save_as(OUT + "ri2.xlsx")
