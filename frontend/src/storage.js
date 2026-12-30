@@ -953,6 +953,11 @@ export const addRipRows = (importId, rows) => apiReq(`/rip/import/${importId}/ro
 export const finishRipImport = (importId) => apiReq(`/rip/import/${importId}/finish`, "POST", {});
 export const markRipJob = (id, patch) => apiReq(`/rip/jobs/${id}/mark`, "PUT", patch).then((d) => d.job);
 export const linkRipJob = (id, body) => apiReq(`/rip/jobs/${id}/link`, "PUT", body).then((d) => d.job);
-export const saveRipMany = (ids, body) => apiReq("/rip/jobs-many", "PUT", { ids, ...body }).then((d) => d.jobs || []);
+// Server birdan 300 tagacha oladi — ko'pi bo'lib yuboriladi
+export async function saveRipMany(ids, body) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 300) out.push(...((await apiReq("/rip/jobs-many", "PUT", { ids: ids.slice(i, i + 300), ...body })).jobs || []));
+  return out;
+}
 export const setRipChala = (orderId, chala) => apiReq(`/rip/chala/${encodeURIComponent(orderId)}`, "PUT", { chala });
 export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").then((d) => d.job);
