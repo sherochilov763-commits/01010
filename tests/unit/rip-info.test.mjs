@@ -32,12 +32,12 @@ test("zaxiradan tiklash: yo'nalish va izoh qaytadi; eski zaxira ham o'qiladi", (
   b.rip.restore({ jobs }); assert.deepEqual([b.rip.list()[0].line, b.rip.list()[0].note], ["UVONYX", "x"]);
   const c = make(); c.rip.restore({ jobs: jobs.map(({ line, izoh, ...j }) => j) }); assert.equal(c.rip.list()[0].note, "Excel izohi");
 });
-test("Excel: buyurtma summasi bir marta, fayllari yonma-yon", () => {
+test("Excel: kun tartibida, buyurtma summasi bir marta", () => {
   const J = (id, at, link, x = {}) => ({ id, name: `${id}.prn`, at, w: 1000, h: 500, m2: 0.5, link, ...x });
   const o = { kind: "order", orderId: "o1", client: "Dilshod", orderNumber: "UV-1" };
   const r = reportRows([J(3, "2026-12-09T10:00", o), J(2, "2026-12-08T10:00", { kind: "chat", chatId: "9", client: "Sardor" }, { brak: true, note: "n" }), J(1, "2026-12-07T10:00", o)], [{ id: "o1", agreementUzs: 1850000 }], () => "77");
-  assert.deepEqual(r.map((x) => [x.name, x.sum, x.sumText, x.chatId]), [["1.prn", 1850000, "", "77"], ["3.prn", null, "shu buyurtma", "77"], ["2.prn", null, "—", "9"]]);
-  assert.equal(r[2].note, "Brak · n"); assert.equal(r[0].at.toISOString(), "2026-12-07T10:00:00.000Z");
+  assert.deepEqual(r.map((x) => [x.name, x.sum, x.sumText, x.chatId]), [["1.prn", 1850000, "", "77"], ["2.prn", null, "—", "9"], ["3.prn", null, "shu buyurtma", "77"]]);
+  assert.equal(r[1].note, "Brak · n"); assert.equal(r[0].at.toISOString(), "2026-12-07T10:00:00.000Z");
 });
 test("chala: ko'p fayl birdan, soni, brak kirmaydi, birinchi sana saqlanadi, zaxira", () => {
   const { rip } = make(); const i = rip.startImport({}).importId;

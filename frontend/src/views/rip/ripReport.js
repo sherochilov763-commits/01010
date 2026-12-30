@@ -1,5 +1,5 @@
 // ripReport.js — RIP Arxiv Excel'i (tasdiqlangan namuna, 2026-12-30): rasm, fayl, mijoz (Telegram rasmi, buyurtma raqami),
-// buyurtma summasi, sana, o'lcham, m², DPI, yo'nalish, izoh. Bitta buyurtmaning fayllari yonma-yon; summa faqat birinchisida —
+// buyurtma summasi, sana, o'lcham, m², DPI, yo'nalish, izoh. Kun tartibida; summa buyurtmaning faqat birinchi faylida —
 // aks holda jami bir necha barobar ko'payadi. «Jami» formula bilan: Excel'dagi filtrga ergashadi.
 import { buildCustomers, custKey } from "../../lib/customers.js";
 import { avatarColor } from "../../components/Avatar.jsx";
