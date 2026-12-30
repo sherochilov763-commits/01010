@@ -1,7 +1,7 @@
 // voice.js — ovozli yordamchi javobini (server: /api/voice/command) CRM formalariga moslash.
 // Bu yerda faqat sof funksiyalar (testlanadi): mijoz/xodim/buyurtmani topish va formaga beriladigan boshlang'ich qiymatlar.
 import { custKey } from "./customers.js";
-import { orderDebt } from "./finance.js";
+import { orderRoom } from "./finance.js";
 
 const rid = () => Math.random().toString(36).slice(2, 10);
 const fmtNum = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -56,12 +56,12 @@ export function findPaymentOrders(data, orders) {
   }
   if (!data?.customer) return { orders: [], exact: false };
   const m = bestByName(data.customer, live, (o) => o.customer);
-  const debtors = m.map((x) => x.item).filter((o) => orderDebt(o) > 0);
+  const debtors = m.map((x) => x.item).filter((o) => orderRoom(o) > 0);
   // Qarzdorlari bo'lsa — faqat ular; bo'lmasa — oxirgi 5 ta buyurtmasi (ortiqcha to'lov ogohlantirishi formada)
   const pool = (debtors.length ? debtors : m.map((x) => x.item)).slice().sort((a, b) => String(b.date || b.createdAt || "").localeCompare(String(a.date || a.createdAt || "")));
   // Summa qarzga aynan teng bo'lgan yagona buyurtma — o'sha
   if (data.amount && pool.length > 1) {
-    const eq = pool.filter((o) => orderDebt(o) === data.amount);
+    const eq = pool.filter((o) => orderRoom(o) === data.amount);
     if (eq.length === 1) return { orders: [eq[0], ...pool.filter((o) => o !== eq[0])].slice(0, 8), exact: true };
   }
   return { orders: pool.slice(0, 8), exact: pool.length === 1 };

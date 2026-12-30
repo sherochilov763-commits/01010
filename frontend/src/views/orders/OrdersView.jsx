@@ -23,6 +23,7 @@ import { NewOrderModal } from "./NewOrderModal.jsx";
 import { ChalaTag, WhoDot, WorkThumb } from "./OrderBits.jsx";
 import { useRipByOrder, whoOf } from "./ripOrders.js";
 import { LinkChatModal } from "../crm/LinkChatModal.jsx";
+import { DupOrders } from "./DupOrders.jsx";
 import { PROD_LABEL, PROD_STAGES, legacyLeadIndex, orderStage, prodColors, stageHint } from "../../lib/production.js";
 import { assignOrderTask, setOrderStage, setRipChala } from "../../storage.js";
 import { ORDER_VISUAL_CSS, OrderPeek, OrderThumb, PinButton, PlaceTag, RecentOrders, orderTitle, useFlip, useOrderMarks, useOrderPeek } from "../../components/OrderVisual.jsx";
@@ -114,7 +115,7 @@ function PayBar({ pct, left, wide }) {
 const LabelModal = lazy(() => import("./LabelModal.jsx"));
 import { orderCosts, useOrdersView } from "../../lib/ordersView.js";
 
-export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat }) {
+export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat, onNotDup = null, onTrashOrder = null }) {
   const pulStartD = usePulStart(); // 174: Pul hisobi boshlangan sana
   // Rollar va huquqlar: o'chirish — «Ha» (so'rovsiz) / «So'rov» (rahbar tasdiqlaydi) / «Yo'q»
   const { can, scope } = usePerms();
@@ -661,6 +662,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
           <b style={{ color: THEME.text }}>{list.length}</b> ta buyurtma · <b style={{ color: THEME.text }}>{moneyCompact(listSum).replace(/ (mln|mlrd) so'm$/, " $1")}</b>{listDebt > 0 && <> · qarz <b style={{ color: THEME.rose }}>{moneyCompact(listDebt).replace(/ (mln|mlrd) so'm$/, " $1")}</b></>}
         </div>
         <span style={{ flex: 1 }} />
+        {isAdmin && onNotDup && <DupOrders orders={orders} onDelete={onTrashOrder} onNotDup={onNotDup} />}
         {viewToggle}
         {canCreate && <Button onClick={() => setNewOpen(true)} data-testid="new-order" aria-label="Yangi buyurtma" style={{ minHeight: 38 }}><Plus size={15} />{!isMobile && " Yangi"}</Button>}
       </div>

@@ -16,6 +16,9 @@ const QC = require("./quote-calc");
 
 const KEY_CFG = "uvix:sales";
 const KEY_SEQ = "uvix:quoteSeq";
+const KEY_CARD = "uvix:cardTx";
+const { holders, heldMsg } = require("./card-link");
+const FRESH_MIN = 10; // bekor qilinganda to'lov bilan birga ochilgan buyurtma shu daqiqa ichida o'zi ketadi
 const KEY_REQ = "uvix:orderRequests";
 const DEFAULT_SALES = { advancePct: 50 };
 const PAY_TYPES = ["naqd", "karta", "bank"];
@@ -82,7 +85,7 @@ function spreadPayments(perOrder, orderIds, lines) {
   return rows;
 }
 
-module.exports = function registerQuotes(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, requireStaff, onOrdersWritten = () => {}, onOrderReady = () => {}, now = () => new Date(), getFx = null, onSalesChanged = () => {}, bot = null, emit = () => {} }) {
+module.exports = function registerQuotes(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, requireStaff, onOrdersWritten = () => {}, onOrderReady = () => {}, now = () => new Date(), getFx = null, onSalesChanged = () => {}, bot = null, emit = () => {}, orderInUse = () => false }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const raw = (k) => { const r = getStmt.get(k); return r ? r.value : null; };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
@@ -293,8 +296,24 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
       // 213 (B-13): Pul → «Kirim» oynasidan — naqd/bank pul qo'lda, rahbar yozadi: to'lov darhol fakt
       const fact = isAdmin(req.user) && b.fact && typeof b.fact.ref === "string" ? { by: "card", ref: b.fact.ref.slice(0, 80), card: String(b.fact.card || "").slice(0, 8), date: /^\d{4}-\d{2}-\d{2}$/.test(b.fact.date || "") ? b.fact.date : null }
         : isAdmin(req.user) && b.fact && (b.fact.by === "cash" || b.fact.by === "bank") ? { by: b.fact.by, via: "pul" } : null;
+      // Karta kirimidan ochilsa — shu kirim boshqa buyurtmada bo'lmasligi shart; bog'lanish ham shu yozishning o'zida saqlanadi
+      const cards = fact?.by === "card" ? readJson(KEY_CARD, null) : null;
+      const card = (Array.isArray(cards?.items) ? cards.items : []).find((x) => x && x.id === fact.ref) || null;
+      if (fact?.by === "card") {
+        const held = holders(readJson("uvix:orders", []), fact.ref);
+        if (held.length) throw new Bad(heldMsg(held), 409, { error: "card_linked" });
+        if (card && (card.txId || card.personal)) throw new Bad("Bu yozuv boshqa joyga belgilangan — avval belgini oling", 409, { error: "card_busy" });
+        if (card && payLines(b).reduce((a, l) => a + l.amount, 0) > Math.round(Number(card.amount) || 0)) throw new Bad("To'lov kartaga tushgan summadan ko'p", 400);
+      }
       const r = createOrder(b, req.user, { scope: req.lineScope, force: !!b.force && isAdmin(req.user), fact });
-      res.json({ order: r.order, orders: [r.order], lead: r.lead });
+      let cardItem = null;
+      const p = r.order.payments.find((x) => x.fact?.by === "card" && x.fact.ref === fact?.ref);
+      if (card && p) {
+        const { sig, ...pub } = Object.assign(card, { orderId: r.order.id, paymentId: p.id, label: `${r.order.orderNumber} · ${r.order.customer}`, personal: false, updatedAt: now().toISOString(), updatedBy: req.user.name,
+          split: [{ orderId: r.order.id, orderNumber: r.order.orderNumber, customer: r.order.customer, title: r.order.title || "", paymentId: p.id, amount: p.amount, created: true }] }); // eslint-disable-line no-unused-vars
+        write(KEY_CARD, cards); cardItem = pub;
+      }
+      res.json({ order: r.order, orders: [r.order], lead: r.lead, ...(cardItem ? { card: cardItem } : {}) });
     } catch (e) {
       if (e instanceof Bad && e.extra?.error === "advance_required") e.extra.canForce = isAdmin(req.user);
       throw e;
@@ -602,7 +621,30 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
     return { order: o, due: dueOf(o) };
   }
 
-  return { salesConfig, createBareOrder, openSplitOrder, payOrderCash, undoCashPayment };
+  // To'lov bilan birga ochilgan buyurtma: to'lov bekor qilinsa, u ham chiqindiga ketadi — aks holda to'lovsiz dublikat bo'lib qolardi.
+  // Faqat hozirgina ochilgan va hech kim tegmagan bo'lsa (to'lov, rasxod, rasm, RIP fayl, ish holati yo'q). Chiqindidan tiklasa bo'ladi.
+  function dropFreshOrder(orderId, user) {
+    const orders = readJson("uvix:orders", []);
+    const o = (Array.isArray(orders) ? orders : []).find((x) => x && x.id === orderId && !x.deletedAt);
+    if (!o || now() - new Date(o.createdAt) > FRESH_MIN * 60000 || !(now() - new Date(o.createdAt) >= 0)) return false;
+    if ((o.payments || []).some((p) => p && !p.deletedAt) || (o.photos || []).length || (o.prodAt && o.prodAt !== o.createdAt) || o.updatedAt) return false;
+    if (readJson("uvix:transactions", []).some((t) => t && !t.deletedAt && t.relatedOrderId === orderId) || orderInUse(orderId)) return false;
+    const at = now().toISOString();
+    o.deletedAt = at; o.deletedBy = user.name; o.deleteReason = "To'lov bekor qilindi";
+    write("uvix:orders", orders);
+    const leads = readJson("uvix:leads", []);
+    const l = (Array.isArray(leads) ? leads : []).find((x) => x && x.id === o.leadId);
+    if (l) { // shu buyurtma bilan ochilgan lid ham ketadi; oldindan bor lid qoladi
+      l.orderIds = (l.orderIds || []).filter((x) => x !== orderId);
+      if (l.orderId === orderId) l.orderId = l.orderIds[0] || null;
+      if (!l.orderIds.length && l.createdAt && Math.abs(new Date(l.createdAt) - new Date(o.createdAt)) < 2000) { l.deletedAt = at; l.deletedBy = user.name; }
+      write("uvix:leads", leads);
+    }
+    audit(user.name, `${o.orderNumber} chiqindiga: to'lov bekor qilindi (${o.customer})`, at);
+    return true;
+  }
+
+  return { salesConfig, createBareOrder, openSplitOrder, payOrderCash, undoCashPayment, dropFreshOrder };
 };
 module.exports.Bad = Bad;
 module.exports.dueOf = dueOf;

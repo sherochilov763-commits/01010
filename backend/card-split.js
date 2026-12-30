@@ -4,16 +4,17 @@
 // Kartada: split: [{ orderId, orderNumber, customer, title, paymentId, amount, prevDate? }]; orderId = birinchi ulush —
 // shuning uchun eski yo'llar (bitta buyurtmaga bog'lash, Sverka, taklif) uni bog'langan deb biladi va to'liq summasini qayta yozmaydi.
 // Qolgani: amount − ulushlar. Qayta yuborilsa — o'zgarmagan ulush joyida qoladi, qolgani almashtiriladi; [] — hammasi yechiladi.
+const { holders, heldMsg } = require("./card-link");
 const KEY = "uvix:cardTx", MAX = 40;
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("ru-RU").replace(/[\s\u00a0\u202f,]/g, " ");
 const day = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 const isKarta = (p) => p.paymentType === "karta";
 
-// Buyurtmada to'lov o'chirilgan bo'lsa — ulush ham yo'q (buyurtma topilmasa — tegilmaydi)
+// Buyurtma yoki undagi to'lov o'chirilgan bo'lsa — ulush ham yo'q
 function liveParts(split, orders) {
   return (Array.isArray(split) ? split : []).filter((s) => {
     const o = orders.find((x) => x && x.id === s.orderId);
-    return !o || (o.payments || []).some((p) => p && p.id === s.paymentId && !p.deletedAt);
+    return !!o && !o.deletedAt && (o.payments || []).some((p) => p && p.id === s.paymentId && !p.deletedAt);
   });
 }
 
@@ -57,7 +58,10 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
     if (it.currency && it.currency !== "UZS") return bad("currency", "Faqat so'mdagi kirim taqsimlanadi");
     if (it.txId || it.personal) return bad("busy", "Bu yozuv boshqa joyga belgilangan — avval belgini oling", 409);
     const had = Array.isArray(it.split) && it.split.length;
-    if (it.orderId && !had) return bad("linked", "Bu kirim bitta buyurtmaga bog'langan — avval bog'lanishni oling", 409);
+    // Eski yo'l bilan bitta buyurtmaga bog'langan kirim ham shu yerda o'zgartiriladi / yechiladi
+    const one = it.orderId && !had && orders().find((o) => o && o.id === it.orderId && !o.deletedAt);
+    const oneP = one && (one.payments || []).find((p) => p && !p.deletedAt && (it.paymentId ? p.id === it.paymentId : p.fact?.ref === it.id));
+    if (one && !oneP && !it.paymentId) return bad("linked", `Bu kirim ${one.orderNumber || "buyurtma"}ga eski usulda bog'langan — avval o'sha buyurtmadagi to'lovni tekshiring`, 409);
     const raw = req.body?.parts;
     if (!Array.isArray(raw) || raw.length > MAX) return bad("bad_parts", `Ko'pi bilan ${MAX} ta buyurtma`);
     const total = Math.round(Number(it.amount) || 0);
@@ -71,17 +75,21 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
         if (!customer || !title) return bad("bad_new", `${i + 1}-qator: mijoz va ish nomini yozing`);
         if (!["UVIXPRINT", "UVONYX"].includes(n.line)) return bad("bad_new", `${i + 1}-qator: UVIX yoki UVONYX tanlang`);
         if (!(price > 0) || amount > price) return bad("bad_new", `${i + 1}-qator: narx to'lovdan (${fmt(amount)}) kam bo'lmasin`);
-        want.push({ amount, open: { customer, title, price, line: n.line, leadId: String(n.leadId || "").slice(0, 60) } });
+        want.push({ amount, open: { customer, title, price, line: n.line, leadId: String(n.leadId || "").slice(0, 60),
+          telegramChatId: String(n.telegramChatId || "").slice(0, 40), telegramUsername: String(n.telegramUsername || "").replace(/^@/, "").slice(0, 40), phone: String(n.phone || "").slice(0, 40) }, chatId: String(p.chatId || n.telegramChatId || "").slice(0, 40) });
       } else {
         const orderId = String(p?.orderId || "");
         if (!orderId || seen.has(orderId)) return bad("bad_order", `${i + 1}-qator: buyurtma ${orderId ? "ikki marta yozilgan" : "tanlanmagan"}`);
-        seen.add(orderId); want.push({ amount, orderId });
+        seen.add(orderId); want.push({ amount, orderId, chatId: String(p.chatId || "").slice(0, 40) });
       }
     }
     const sum = want.reduce((a, p) => a + p.amount, 0);
     if (sum > total) return bad("over_total", `Taqsimlangan (${fmt(sum)}) kirimdan (${fmt(total)}) ko'p`);
-    const old = liveParts(it.split, orders());
+    const old = oneP ? [{ orderId: one.id, orderNumber: one.orderNumber || "", customer: one.customer || "", title: String(one.title || one.materialType || "").slice(0, 80), paymentId: oneP.id, amount: Math.round(Number(oneP.amount) || 0),
+      ...(/^(Karta|Smeta .* avansi)/.test(String(oneP.comment || "")) ? {} : { prevDate: oneP.date }) }] : liveParts(it.split, orders()); // CRM'da qo'lda yozilgan to'lov tasdiqlangan bo'lsa — yechilganda o'chmaydi, yana kutiladi
     const touched = new Set(old.map((s) => s.orderId));
+    const mine = new Set(old.map((s) => s.paymentId)), alien = holders(orders(), it.id).filter((h) => !mine.has(h.payment.id));
+    if (alien.length) return bad("card_linked", heldMsg(alien), 409);
     const out = [];
     try {
       const keep = new Map();
@@ -92,9 +100,14 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
       for (const w of want) {
         if (w.orderId && keep.has(w.orderId)) { out.push(keep.get(w.orderId)); continue; }
         const orderId = w.orderId || quotes.openSplitOrder({ ...w.open, date: day(it.at), user, comment: "Karta taqsimoti" }).id;
-        out.push({ ...put(orderId, w.amount, it, user), ...(w.open ? { created: true } : {}) });
+        out.push({ ...put(orderId, w.amount, it, user), ...(w.open || old.some((s) => s.created && s.orderId === orderId) ? { created: true } : {}) });
+        if (w.chatId) { // to'lov qaysi chat asosida yozilgani
+          const os = orders(), pp = (os.find((o) => o && o.id === orderId)?.payments || []).find((x) => x && x.id === out[out.length - 1].paymentId);
+          if (pp) { pp.chatId = w.chatId; write("uvix:orders", os); }
+        }
         touched.add(orderId);
       }
+      for (const s of old) if (s.created && !out.some((x) => x.orderId === s.orderId)) quotes.dropFreshOrder(s.orderId, user);
     } catch (e) { return bad("bad_request", e.message, e.status || 400); }
     it.split = out.length ? out : null;
     it.orderId = out[0]?.orderId || null;

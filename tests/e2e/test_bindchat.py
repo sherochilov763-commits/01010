@@ -54,7 +54,7 @@ async def main():
         ok("oyna: shu kunning 2 ta puli, birinchisi tanlangan (1 500 000)", await m.locator("[data-pay]").count() == 2)
         ok("shu kuni yozishgan chatlar: 5 ta; summa yozgani (Jahongir) tepada va tanlangan", await m.locator("[data-testid=bind-chats] [data-chat]").count() == 5 and await m.locator("[data-testid=bind-chats] [data-chat]").first.get_attribute("data-chat") == "777002" and "Jahongir" in await m.locator("[data-testid=bind-chat-name]").inner_text())
         ok("suhbatda pul belgisi va summa yozilgan xabar ramkada", await m.locator("[data-paymark=on]").count() == 1 and await m.locator("[data-msg-hit]").count() == 1)
-        ok("buyurtma oldindan tanlangan (UV-261012-001, qarz 1 750 000)", await m.locator("[data-pick-order=o4][aria-pressed=true]").count() == 1 and "250 000" in await m.locator("[data-testid=bind-summary]").inner_text(), await m.locator("[data-testid=bind-summary]").inner_text())
+        ok("buyurtma oldindan tanlangan (UV-261012-001, qarz 1 750 000)", await m.locator("[data-bind-order=o4][data-on='1']").count() == 1 and "1 750 000" in (await m.locator("[data-bind-order=o4]").inner_text()).replace("\u00a0", " "), await m.locator("[data-testid=bind-actions]").inner_text())
         await d.screenshot(path=OUT + "bind_day.png")
         # 181: avatar va rasmlar
         ok("avatar: Jahongir — Telegram rasmi, Malika — bosh harf", await m.locator("[data-chat='777002'] [data-avatar=photo]").count() == 1 and await m.locator("[data-chat='777001'] [data-avatar=letter]").count() == 1 and await m.locator("[data-testid=bind-head-avatar][data-avatar=photo]").count() == 1)
@@ -71,7 +71,7 @@ async def main():
         ok("pul chiziladi, keyingisi (350 000) tanlanadi, «Bekor qilish» bor", await m.locator("[data-pay][data-done='1']").count() == 1 and await m.locator("[data-testid=bind-undo]").count() == 1)
         # Yangi mijoz — yangi buyurtma shu puldan
         await m.locator("[data-testid=bind-chats] [data-chat='777003']").click(); await d.wait_for_timeout(900)
-        await m.locator("[data-pick-order=new]").click(); await d.wait_for_timeout(200)
+        ok("yangi mijoz: buyurtma oynachasi o'zi ochiq", await m.locator("[data-testid=bind-new]").count() == 1)
         await m.locator("[data-testid=bind-new-title]").fill("Shisha fartuk 3 m")
         await m.locator("[data-testid=bind-new-price]").fill("2000000")
         await d.screenshot(path=OUT + "bind_new.png")
@@ -82,6 +82,9 @@ async def main():
         lead = [l for l in json.loads(api("/api/kv/uvix:leads", token=adm)["value"]) if l.get("customer") == "Yangi Mijoz"]
         ok("lid shu chatga bog'landi", lead and lead[0].get("telegramChatId") == "777003", lead)
         ok("karta yozuvi yangi buyurtmaga bog'landi", card(2).get("orderId") == (no[0]["id"] if no else None))
+        await m.locator("[data-testid=bind-undo] button").click(); await d.wait_for_timeout(1800)
+        left = [o for o in orders(adm) if o.get("customer") == "Yangi Mijoz" and not o.get("deletedAt")]
+        ok("bekor qilinsa: karta yana ochiq, ochilgan buyurtma chiqindida (dublikat qolmaydi)", not left and not card(2).get("orderId"), (left, card(2)))
         await d.keyboard.press("Escape"); await d.wait_for_timeout(500)
         # Chiqim — Rasxodlar
         await d.locator("[role=tab][data-tab=rx]").click(); await d.wait_for_timeout(800)
@@ -92,7 +95,10 @@ async def main():
         ok("faktura rasmi dalil sifatida biriktiriladi; «Chatsiz» yo'li ham bor", await m.locator("[data-testid=bind-proof]").count() == 1 and await m.locator("[data-testid=bind-nochat]").count() == 1)
         ok("usta chati — «Usta» belgisi", await m.locator("[data-chat='777005'] [data-role=employee]").count() == 1)
         await d.screenshot(path=OUT + "bind_out.png")
-        await m.locator("[data-out-order=common]").click()
+        for _ in range(4):
+            c = m.locator("[data-bind-order][data-on='1'] input[type=checkbox]")
+            if not await c.count(): break
+            await c.first.uncheck()
         cat = m.locator("[data-bind-cat]").first
         cname = await cat.get_attribute("data-bind-cat")
         await cat.click(); await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
@@ -102,7 +108,10 @@ async def main():
         # keyingi chiqim — usta avansi: «Usta» va «Xodimlar» oldindan tanlanadi
         await d.wait_for_timeout(600)
         ok("usta: chat tanlandi, «Usta · Jasur» va ★ Xodimlar", await m.locator("[data-testid=bind-chat-name]").inner_text() != "" and await m.locator("[data-role=employee]").count() >= 1 and "★" in await m.locator("[data-bind-cat='Xodimlar']").inner_text())
-        await m.locator("[data-out-order=common]").click()
+        for _ in range(4):
+            c = m.locator("[data-bind-order][data-on='1'] input[type=checkbox]")
+            if not await c.count(): break
+            await c.first.uncheck()
         await m.locator("[data-testid=bind-go]").click(); await d.wait_for_timeout(1500)
         tx = [x for x in json.loads(api("/api/kv/uvix:transactions", token=adm)["value"]) if x.get("source") == "pul-chat" and x["amount"] == 500000]
         ok("usta avansi → Xodimlar / Avans, xodimga bog'langan", tx and tx[0]["category"] == "Xodimlar" and tx[0].get("subcategory") == "Avans" and tx[0].get("employeeId") == "jasur", tx)

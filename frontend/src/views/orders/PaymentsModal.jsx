@@ -3,7 +3,7 @@ import { PhotoGrid } from "../../components/PhotoViewer.jsx";
 import { useState } from "react";
 import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, MultiPaymentLines, getIconBtn, getInputStyle } from "../../components/ui.jsx";
-import { orderBrakSum, orderDebt, orderTotalPaid } from "../../lib/finance.js";
+import { orderBrakSum, orderDebt, orderTotalPaid, orderRoom, orderWaiting } from "../../lib/finance.js";
 import { fmt, money, paymentTypeLabel, todayStr, uid } from "../../lib/format.js";
 import { THEME } from "../../theme.js";
 import { FactTag, usePulStart } from "../../components/FactTag.jsx";
@@ -24,7 +24,7 @@ export function PaymentsModal({ order, prefill = null, transactions, currentUser
   const ap = useApprovals();
 
   const paid = orderTotalPaid(order);
-  const debt = orderDebt(order);
+  const debt = orderDebt(order), room = orderRoom(order), waiting = orderWaiting(order);
   const brakSum = orderBrakSum(order, transactions);
   const payments = (order.payments || []).filter((p) => !p.deletedAt).slice().sort((a, b) => (a.date < b.date ? 1 : -1));
   const totalNew = lines.reduce((s, l) => s + (parseInt((l.amountStr || "").replace(/\s/g, ""), 10) || 0), 0);
@@ -33,7 +33,7 @@ export function PaymentsModal({ order, prefill = null, transactions, currentUser
     if (!date) return setError("Sanani tanlang");
     const validLines = lines.filter((l) => (parseInt((l.amountStr || "").replace(/\s/g, ""), 10) || 0) > 0);
     if (validLines.length === 0) return setError("Kamida bitta summani to'g'ri kiriting (0 dan katta)");
-    if (totalNew > debt && !overOk) { setOverOk(true); return setError(`To'lov qarzdan ${money(totalNew - debt)} ko'p (qarz: ${money(debt)}). Summani tekshiring — to'g'ri bo'lsa, yana bir marta bosing: ortiqcha summa «ortiqcha to'langan» bo'lib ko'rinadi.`); }
+    if (totalNew > room && !overOk) { setOverOk(true); return setError(`To'lov qarzdan ${money(totalNew - room)} ko'p (qoldi: ${money(room)}${waiting ? `, ${money(waiting)} yozilgan, tasdiqlanmagan` : ""}). Summani tekshiring — to'g'ri bo'lsa, yana bir marta bosing: ortiqcha summa «ortiqcha to'langan» bo'lib ko'rinadi.`); }
     const newPayments = validLines.map((l) => ({
       id: uid(),
       amount: parseInt(l.amountStr.replace(/\s/g, ""), 10),
@@ -67,6 +67,8 @@ export function PaymentsModal({ order, prefill = null, transactions, currentUser
             <div style={{ fontSize: 14, fontWeight: 700, marginTop: 2, color: debt > 0 ? THEME.rose : THEME.green }}>{money(debt)}</div>
           </Card>
         </div>
+
+        {waiting > 0 && <div data-testid="pays-waiting" style={{ padding: "9px 12px", borderRadius: 10, background: THEME.amberBg, color: THEME.amberText || THEME.amber, fontSize: 13 }}><b>{money(waiting)}</b> tasdiqlanmagan, qarzdan ayrilmagan. Yana {money(room)} yozsa bo'ladi.</div>}
 
         {brakSum > 0 && (
           <Card style={{ padding: 12, background: THEME.roseBg, border: `1.5px solid ${THEME.roseBorder}` }}>

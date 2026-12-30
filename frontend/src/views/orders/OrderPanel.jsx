@@ -7,7 +7,7 @@ import { RipCard, WorkThumb, cardH, cardS, tagS } from "./OrderBits.jsx";
 import { m2Text, ripArea } from "./ripOrders.js";
 import { PlaceTag, orderTitle } from "../../components/OrderVisual.jsx";
 import { PhotoGrid } from "../../components/PhotoViewer.jsx";
-import { orderAddedValue, orderBrakSum, orderDebt, orderMaterialSum, orderOverpaid, orderTotalPaid } from "../../lib/finance.js";
+import { orderAddedValue, orderBrakSum, orderDebt, orderWaiting, orderMaterialSum, orderOverpaid, orderTotalPaid } from "../../lib/finance.js";
 import { fmt, money, paymentTypeLabel, shortDateUz, usd } from "../../lib/format.js";
 import { THEME } from "../../theme.js";
 import { PROD_LABEL, PROD_STAGES, prodColors, prodLabel, stageHint, stagesFor } from "../../lib/production.js";
@@ -52,7 +52,7 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
   }, [onClose]);
 
   const paid = orderTotalPaid(order);
-  const debt = orderDebt(order);
+  const debt = orderDebt(order), waiting = orderWaiting(order);
   const brak = orderBrakSum(order, transactions);
   const total = Math.max(0, (order.agreementUzs || 0) - brak);
   const pct = total > 0 ? Math.min(100, (paid / total) * 100) : 0;
@@ -110,8 +110,8 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
         )}
         <div data-testid="order-money" style={{ ...cardS(paid > 0 ? "ok" : "warn"), marginTop: 0 }}>
           <div style={cardH}><span>Pul</span><span style={{ display: "inline-flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            {paid > 0 && !pays.some((p) => p.fact) && <span title="Pul bo'limida hali tasdiqlanmagan" style={tagS("warn")}>fakti kutilmoqda</span>}
-            <span data-testid="order-basis" style={tagS(paid > 0 ? "ok" : "warn")}>{paid <= 0 ? "To'lovsiz boshlandi" : debt > 0 ? "Qisman to'langan" : "To'langan"}</span></span></div>
+            {waiting > 0 && <span data-testid="order-waiting" title="Pul bo'limida hali tasdiqlanmagan, qarzdan ayrilmagan" style={tagS("warn")}>{fmt(waiting)} tasdiqlanmagan</span>}
+            <span data-testid="order-basis" style={tagS(paid > 0 ? "ok" : "warn")}>{paid <= 0 && waiting > 0 ? "Tasdiq kutilmoqda" : paid <= 0 ? "To'lovsiz boshlandi" : debt > 0 ? "Qisman to'langan" : "To'langan"}</span></span></div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", marginTop: 8 }}>
           {[
             { l: order.agreed ? "Kelishilgan narx" : "Summa", v: fmt(total), c: THEME.text },

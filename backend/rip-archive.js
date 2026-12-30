@@ -234,6 +234,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     if (!j) throw Object.assign(new Error("not_found"), { status: 404 });
     return j;
   }));
+  const linkedTo = (orderId) => db.prepare("SELECT COUNT(*) n FROM rip_jobs WHERE json_extract(link, '$.orderId') = ?").get(String(orderId)).n;
   function setChala(orderId, v, by) {
     if (v) q.chSet.run(String(orderId), v.total || null, iso(), clip(by, 80));
     else q.chDel.run(String(orderId));
@@ -255,7 +256,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return jobs.length;
   }
 
-  return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, setInfo, setMany, setChala, chalaRows, cleanRow, MAX_ROWS_PER_CALL };
+  return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, setInfo, setMany, setChala, linkedTo, chalaRows, cleanRow, MAX_ROWS_PER_CALL };
 }
 
 // 218: buyurtmaga bog'langan ishda mijoz, ish nomi va raqam doim buyurtmadagidek (keyin o'zgartirilsa ham)

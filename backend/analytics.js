@@ -13,6 +13,7 @@
 //   Menejer           = buyurtmadagi «Mas'ul menejer», bo'sh bo'lsa — buyurtmani kiritgan xodim
 // fs yo'q — demo ham shu kod bilan ishlaydi; PDF yaratish tashqaridan beriladi (makePdf).
 
+const { debtOf, isWaiting, startFrom } = require("./paid");
 const TZ = "Asia/Tashkent";
 const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
 const MONTHS_SHORT = ["Yan", "Fev", "Mar", "Apr", "May", "Iyn", "Iyl", "Avg", "Sen", "Okt", "Noy", "Dek"];
@@ -93,7 +94,7 @@ function computeCore(data, from, to) {
   const debtBy = {};
   for (const o of data.orders) {
     if (day10(o.date) > to) continue;
-    const paid = (o.payments || []).filter((p) => !p.deletedAt && day10(p.date) <= to).reduce((s, p) => s + (p.amount || 0), 0);
+    const paid = (o.payments || []).filter((p) => p && !p.deletedAt && !isWaiting(p, data.start) && day10(p.date) <= to).reduce((s, p) => s + (p.amount || 0), 0);
     const d = Math.max(0, (o.agreementUzs || 0) - paid);
     if (d > 0) { debt += d; const k = String(o.customer || "Noma'lum").trim(); debtBy[k] = (debtBy[k] || 0) + d; }
   }
@@ -110,7 +111,7 @@ function managers(data, from, to) {
     m.collected += pays.filter((p) => inR(p.date, from, to)).reduce((s, p) => s + (p.amount || 0), 0);
     if (!inR(o.date, from, to)) continue;
     m.orders++; m.revenue += o.agreementUzs || 0;
-    m.debt += Math.max(0, (o.agreementUzs || 0) - pays.reduce((s, p) => s + (p.amount || 0), 0));
+    m.debt += debtOf(o, data.start);
   }
   for (const l of data.leads) {
     if (!inR(l.createdAt, from, to)) continue;
@@ -188,7 +189,7 @@ module.exports = function registerAnalytics(app, { getStmt, upsertStmt, requireA
       transactions = L.filterForClient("uvix:transactions", transactions, ln, all).map((t) => (typeof t._lineShare === "number" ? { ...t, amount: Math.round((t.amount || 0) * t._lineShare) } : t));
       leads = L.filterForClient("uvix:leads", leads, ln, all);
     }
-    return { orders: orders.filter((o) => o && !o.deletedAt), transactions: transactions.filter((t) => t && !t.deletedAt), leads: leads.filter((l) => l && !l.deletedAt), line: ln };
+    return { start: startFrom(getStmt), orders: orders.filter((o) => o && !o.deletedAt), transactions: transactions.filter((t) => t && !t.deletedAt), leads: leads.filter((l) => l && !l.deletedAt), line: ln };
   };
   const valid = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
   function rangeOf(q) {

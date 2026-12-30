@@ -12,7 +12,7 @@ import { useBackToClose } from "../../lib/history.js";
 import { useLine } from "../../lib/lines.js";
 import { computeQuote, KIND_LABEL, KINDS } from "../../lib/quoteCalc.js";
 import { orderToRows, quoteToRows } from "../../lib/quoteLegacy.js";
-import { orderTotalPaid } from "../../lib/finance.js";
+import { orderRecorded } from "../../lib/finance.js";
 import { convertQuote, createQuote, decideQuoteRequest, requestQuoteOrder, saveQuote } from "../../storage.js";
 import { useSales } from "./useSales.js";
 import { usePerms } from "../../lib/perms.jsx";
@@ -116,7 +116,7 @@ export function QuoteSheet({ lead = null, prefill = null, payment = null, order 
   const total = calc.error ? null : calc.price; // mijozga (kelishilgan narx yoki qatorlar jami)
   const itemsTotal = calc.error ? null : calc.total;
   const ustama = calc.error ? null : calc.ustama;
-  const paidBefore = order ? orderTotalPaid(order) : 0;
+  const paidBefore = order ? orderRecorded(order) : 0;
   const byKind = useMemo(() => KINDS.map((k) => [k, rows.filter((r) => r.kind === k).reduce((s, r) => s + (rowTotals.get(r.id)?.total || 0), 0)]).filter(([, v]) => v > 0), [rows, rowTotals]);
   const advNum = order ? paidBefore : Number(digits(adv)) || 0;
   const pct = sales.advancePct ?? 50;
