@@ -14,7 +14,7 @@ const solid = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } 
 
 const loadImg = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
-async function thumbPng(src) {
+export async function thumbPng(src) {
   const i = src && (await loadImg(src));
   if (!i?.naturalWidth) return null;
   const k = Math.min(108 / i.naturalWidth, 84 / i.naturalHeight), w = Math.max(4, Math.round(i.naturalWidth * k)), h = Math.max(4, Math.round(i.naturalHeight * k));
@@ -22,7 +22,7 @@ async function thumbPng(src) {
   x.fillStyle = "#fff"; x.fillRect(0, 0, w * 2, h * 2); x.drawImage(i, 0, 0, w * 2, h * 2);
   return { base64: c.toDataURL("image/jpeg", 0.85), extension: "jpeg", w, h };
 }
-async function avatarPng(name, src) {
+export async function avatarPng(name, src) {
   const i = src && (await loadImg(src)), c = canvas(96, 96), x = c.getContext("2d");
   x.beginPath(); x.arc(48, 48, 48, 0, Math.PI * 2); x.clip();
   if (i?.naturalWidth) { const s = Math.min(i.naturalWidth, i.naturalHeight); x.drawImage(i, (i.naturalWidth - s) / 2, (i.naturalHeight - s) / 2, s, s, 0, 0, 96, 96); }
@@ -32,7 +32,7 @@ async function avatarPng(name, src) {
   }
   return { base64: c.toDataURL("image/png"), extension: "png", w: 44, h: 44 };
 }
-async function pool(list, fn, n = 8) {
+export async function pool(list, fn, n = 8) {
   const out = new Array(list.length); let k = 0;
   await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (k < list.length) { const i = k++; out[i] = await fn(list[i]); } }));
   return out;
@@ -102,8 +102,11 @@ export async function exportRipReport(jobs, { orders = [], leads = [], sums = tr
   total("m2", "0.000", Math.round(rows.reduce((a, r) => a + (r.w && r.h ? Math.round(r.w * r.h / 1000) / 1000 : r.m2), 0) * 1000) / 1000);
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: last, column: cols.length } };
 
+  saveBook(await wb.xlsx.writeBuffer(), file);
+}
+export function saveBook(buffer, file) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   a.download = file;
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);

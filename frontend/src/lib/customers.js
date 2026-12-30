@@ -6,9 +6,9 @@
 import { ORDER_READY_STAGES } from "../constants.js";
 import { orderDebt, orderTotalPaid } from "./finance.js";
 import { localDateStr } from "./format.js";
+import { custKey, phoneKey } from "./custKeys.js";
 
-export const custKey = (name) => String(name || "").toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").replace(/\s+/g, " ").trim();
-export const phoneKey = (p) => { const d = String(p || "").replace(/\D/g, ""); return d.length >= 7 ? d.slice(-9) : ""; };
+export { custKey, phoneKey };
 const tgKey = (u) => String(u || "").replace(/^@/, "").toLowerCase().trim();
 const daysSince = (date, today) => Math.max(0, Math.round((new Date(`${today}T00:00:00`) - new Date(`${String(date).slice(0, 10)}T00:00:00`)) / 86400000));
 
