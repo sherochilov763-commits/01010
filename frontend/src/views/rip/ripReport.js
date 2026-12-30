@@ -4,9 +4,9 @@
 import { buildCustomers, custKey } from "../../lib/customers.js";
 import { avatarColor } from "../../components/Avatar.jsx";
 import { fetchChatAvatars } from "../../storage.js";
+import { picBook } from "./ripPics.js";
 import { reportRows } from "./ripReportRows.js";
 
-const PX = 9525;
 const FONT = "Calibri";
 const line = { style: "thin", color: { argb: "FFD0D0D0" } };
 const BORDER = { top: line, left: line, bottom: line, right: line };
@@ -61,14 +61,8 @@ export async function exportRipReport(jobs, { orders = [], leads = [], sums = tr
     Object.assign(ws.getCell(1, i + 1), { value: label, font: { name: FONT, bold: true, color: { argb: "FFFFFFFF" } }, fill: solid("FF1E7145"), border: BORDER, alignment: { vertical: "middle", horizontal: "center", wrapText: true } });
   });
   ws.getRow(1).height = 34;
-  // Rasm katakka bog'lanadi (twoCell — «katak bilan siljisin va o'lchami o'zgarsin»): filtr qatorni yashirsa, rasm ham yashirinadi
-  const put = (img, col, r, x) => {
-    if (!img) return;
-    const y = (93 - img.h) / 2, pt = (dx, dy) => ({ nativeCol: at[col] - 1, nativeColOff: Math.round(dx * PX), nativeRow: r - 1, nativeRowOff: Math.round(dy * PX) });
-    ws.addImage(img.id, { tl: pt(x, y), br: pt(x + img.w, y + img.h), editAs: "twoCell" });
-  };
-  const reg = (i) => (i ? { ...i, id: wb.addImage({ base64: i.base64, extension: i.extension }) } : null);
-  const face = new Map(keys.map((k, i) => [k, reg(faces[i])]));
+  const { reg, put } = picBook(wb, ws);
+  const face = new Map(keys.map((k, i) => [k, reg(faces[i], true)]));
   rows.forEach((r, i) => {
     const n = i + 2;
     ws.getRow(n).height = 70;
@@ -90,8 +84,8 @@ export async function exportRipReport(jobs, { orders = [], leads = [], sums = tr
     v("line", r.line || null);
     if (r.line === "UVONYX") Object.assign(ws.getCell(n, at.line), { fill: solid("FFFFEB9C"), font: { name: FONT, bold: true, color: { argb: "FF7A4400" } } });
     const t = reg(thumbs[i]);
-    put(t, "img", n, t ? (117 - t.w) / 2 : 0);
-    if (r.client) put(face.get(r.chatId || r.client), "who", n, 8);
+    put(t, at.img, n, t ? (117 - t.w) / 2 : 0, 93);
+    if (r.client) put(face.get(r.chatId || r.client), at.who, n, 8, 93);
   });
   const last = rows.length + 1, T = last + 1;
   for (const [k] of cols) Object.assign(ws.getCell(T, at[k]), { font: { name: FONT, bold: true }, fill: solid("FFE2EFDA"), border: BORDER, alignment: { vertical: "middle", horizontal: k === "sum" ? "right" : k === "name" ? "left" : "center" } });

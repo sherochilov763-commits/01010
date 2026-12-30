@@ -65,15 +65,33 @@ test("haqiqiy .xlsx: rasm va avatarlar joyida, jamlar to'g'ri", async () => {
   if (process.env.RIP_XLSX_OUT) fs.writeFileSync(process.env.RIP_XLSX_OUT, Buffer.from(buf));
   const r = new ExcelJS.Workbook(); await r.xlsx.load(buf);
   const ws = r.getWorksheet("Mijozlar"), T = ws.rowCount, sum = (g, k) => g.reduce((a, x) => a + x[k], 0);
-  assert.deepEqual([ws.getCell(T, 12).result, ws.getCell(T, 13).result, ws.getCell(T, 8).result], [sum(groups, "sum"), 7000000, 14.4]);
-  let paid = 0; for (let i = 2; i < T; i++) if (typeof ws.getCell(i, 13).value === "number") paid += ws.getCell(i, 13).value;
+  assert.deepEqual([ws.getCell(T, 13).result, ws.getCell(T, 14).result, ws.getCell(T, 9).result], [sum(groups, "sum"), 7000000, 14.4]);
+  let paid = 0; for (let i = 2; i < T; i++) if (typeof ws.getCell(i, 14).value === "number") paid += ws.getCell(i, 14).value;
   assert.equal(paid, 7000000); // har to'lov varaqda bir marta
   assert.equal(ws.getImages().filter((i) => i.range.tl.nativeCol === 1).length, T - 2); // avatar har qatorda
-  assert.equal(ws.getImages().filter((i) => i.range.tl.nativeCol === 2).length, 5);
+  assert.equal(ws.getImages().filter((i) => i.range.tl.nativeCol === 3).length, 5);
   // har qatordagi avatar — aynan shu mijozniki (sarlavha qatoridan boshlab)
   let k = -1;
   const own = groups.map((g) => (dir ? b(`face${g.chatId}.png`) : one(g.key)));
   const at = new Map(ws.getImages().filter((i) => i.range.tl.nativeCol === 1).map((i) => [i.range.tl.nativeRow + 1, Buffer.from(r.getImage(Number(i.imageId)).buffer).toString("base64")]));
-  for (let i = 2; i < T; i++) { if (/ta fayl/.test(ws.getCell(i, 2).text)) k++; assert.equal(at.get(i), own[k], `${i}-qator avatari`); }
+  for (let i = 2; i < T; i++) { if (/ta fayl/.test(ws.getCell(i, 5).text)) k++; assert.equal(at.get(i), own[k], `${i}-qator avatari`); }
   assert.equal(k, groups.length - 1);
+  // filtr: mijozning hamma qatorida bir xil matn, har mijozniki boshqacha; saralash yopiq, filtr ochiq
+  const names = new Map();
+  for (let i = 2, c = -1; i < T; i++) { if (/ta fayl/.test(ws.getCell(i, 5).text)) c++; const t = ws.getCell(i, 2).text; assert.equal(names.get(t) ?? c, c); names.set(t, c); }
+  assert.equal(names.size, groups.length);
+  assert.deepEqual([ws.sheetProtection.sheet, ws.sheetProtection.autoFilter, ws.sheetProtection.sort], [true, true, undefined]);
+  assert.equal(ws.getCell(3, 5).protection.locked, false);
+});
+test("rasmlar: har biri bitta qator ichida; ketma-ket bir xil avatar o'ziniki bo'lib qoladi", async () => {
+  const { picBook } = await import("../../frontend/src/views/rip/ripPics.js");
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("x"), { reg, put } = picBook(wb, ws);
+  const px = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const pic = (tag) => ({ base64: Buffer.concat([Buffer.from(px, "base64"), Buffer.from(tag)]).toString("base64"), extension: "png", w: 44, h: 44 });
+  const seq = ["A", "A", "A", "ish1", "B", "B", "ish2", "A", "B", "B", "B", "A"], faces = { A: reg(pic("A"), true), B: reg(pic("B"), true) };
+  seq.forEach((k, i) => put(faces[k] || reg(pic(k)), 2, i + 2, 8, 93));
+  const r = new ExcelJS.Workbook(); await r.xlsx.load(await wb.xlsx.writeBuffer());
+  const got = r.getWorksheet("x").getImages().sort((a, b) => a.range.tl.nativeRow - b.range.tl.nativeRow);
+  assert.deepEqual(got.map((i) => Buffer.from(r.getImage(Number(i.imageId)).buffer).subarray(Buffer.from(px, "base64").length).toString()), seq);
+  for (const i of got) { assert.equal(i.range.tl.nativeRow, i.range.br.nativeRow); assert.equal(i.range.tl.nativeCol, i.range.br.nativeCol); assert.equal(i.range.editAs, "twoCell"); }
 });
