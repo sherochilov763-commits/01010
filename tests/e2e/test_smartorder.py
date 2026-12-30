@@ -45,7 +45,7 @@ async def main():
         await d.evaluate("localStorage.removeItem('uvix_orders_view_def')")
         await nav(d, "Buyurtmalar"); await d.wait_for_timeout(1500)
         T = lambda k: d.locator(f"[data-testid={k}]")
-        ok("tepada: Kalendar | Ro'yxat, qidiruv, bitta Filtr", await T("orders-head").locator("[data-view]").count() == 2 and await T("orders-search").is_visible() and await T("orders-filter").count() == 1)
+        ok("tepada: Kalendar | Ro'yxat | Mijoz bo'yicha, qidiruv, bitta Filtr", await T("orders-head").locator("[data-view]").count() == 3 and await T("orders-search").is_visible() and await T("orders-filter").count() == 1)
         ok("qatorda mas'ul belgisi", await T("orders-calendar").locator("[data-who]").count() == await T("orders-calendar").locator("[data-order-row]").count() > 0)
         await T("orders-filter").click(); await d.locator("[data-filter=debt]").click(); await d.wait_for_timeout(300)
         ok("Filtr → Qarzdorlar: tugmada son va o'chiriladigan belgi", "1" in await T("orders-filter").inner_text() and "Qarzdorlar" in await T("orders-active").inner_text())
