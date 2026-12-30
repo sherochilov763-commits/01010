@@ -945,7 +945,7 @@ export const saveCatKeywords = (keywords) => kwReq("PUT", { keywords });
 export const fetchKassaCalendar = (line, ym) => apiReq(`/kassa/calendar?line=${encodeURIComponent(line)}&ym=${encodeURIComponent(ym)}`);
 
 // ---- RIP Arxiv: RIP hisobot Excel'dan ishlar, bog'lash, Qayta RIP / Brak ----
-export const fetchRipByOrder = () => apiReq("/rip/by-order").then((d) => d.orders || {});
+export const fetchRipByOrder = () => apiReq("/rip/by-order");
 export const fetchRipJobs = () => apiReq("/rip/jobs");
 export const checkRipRows = (rows) => apiReq("/rip/import/check", "POST", { rows }).then((d) => d.rows || []);
 export const startRipImport = (body) => apiReq("/rip/import/start", "POST", body);
@@ -953,5 +953,6 @@ export const addRipRows = (importId, rows) => apiReq(`/rip/import/${importId}/ro
 export const finishRipImport = (importId) => apiReq(`/rip/import/${importId}/finish`, "POST", {});
 export const markRipJob = (id, patch) => apiReq(`/rip/jobs/${id}/mark`, "PUT", patch).then((d) => d.job);
 export const linkRipJob = (id, body) => apiReq(`/rip/jobs/${id}/link`, "PUT", body).then((d) => d.job);
-export const saveRipInfo = (id, body) => apiReq(`/rip/jobs/${id}/info`, "PUT", body).then((d) => d.job);
+export const saveRipMany = (ids, body) => apiReq("/rip/jobs-many", "PUT", { ids, ...body }).then((d) => d.jobs || []);
+export const setRipChala = (orderId, chala) => apiReq(`/rip/chala/${encodeURIComponent(orderId)}`, "PUT", { chala });
 export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").then((d) => d.job);

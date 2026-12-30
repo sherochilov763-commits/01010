@@ -1,7 +1,7 @@
 import { usePerms } from "../../lib/perms.jsx";
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, List, ListFilter, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Wallet, FileText, Landmark, Pencil, Plus, Search, Trash2, X } from "lucide-react";
-import { Button, Card, ConfirmDialog, EmptyState, Pagination, getIconBtn, getInputStyle, usePagination, useIsMobile } from "../../components/ui.jsx";
+import { Button, Card, ConfirmDialog, EmptyState, Modal, Pagination, getIconBtn, getInputStyle, usePagination, useIsMobile } from "../../components/ui.jsx";
 import { exportWorkbook, loadXLSX } from "../../lib/excel.js";
 import { generateOrderNumber, orderBrakSum, orderDebt, orderTotalPaid } from "../../lib/finance.js";
 import { lineColor, lineOfOrder, useLine } from "../../lib/lines.js";
@@ -20,11 +20,11 @@ import { IncomeOrderModal } from "../pul/IncomeOrderModal.jsx";
 import { Avatar } from "../../components/ui.jsx";
 import { BatchPayModal } from "./BatchPayModal.jsx";
 import { NewOrderModal } from "./NewOrderModal.jsx";
-import { WhoDot, WorkThumb } from "./OrderBits.jsx";
+import { ChalaTag, WhoDot, WorkThumb } from "./OrderBits.jsx";
 import { useRipByOrder, whoOf } from "./ripOrders.js";
 import { LinkChatModal } from "../crm/LinkChatModal.jsx";
 import { PROD_LABEL, PROD_STAGES, legacyLeadIndex, orderStage, prodColors, stageHint } from "../../lib/production.js";
-import { assignOrderTask, setOrderStage } from "../../storage.js";
+import { assignOrderTask, setOrderStage, setRipChala } from "../../storage.js";
 import { ORDER_VISUAL_CSS, OrderPeek, OrderThumb, PinButton, PlaceTag, RecentOrders, orderTitle, useFlip, useOrderMarks, useOrderPeek } from "../../components/OrderVisual.jsx";
 
 // Buyurtmalar har safar «Mijoz bo'yicha» ochiladi (rahbar talabi); «Ro'yxat» — faqat shu safar uchun.
@@ -164,11 +164,12 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const [kirimFor, setKirimFor] = useState(null); // 213 (B-13): rahbar — bitta «Kirim» oynasi, to'lov darhol fakt
   const [labelFor, setLabelFor] = useState(null); // QR yorliq oynasi
   // 218: aqlli karta — RIP ishlari, Telegram ulash, yangi buyurtma oynasi
-  const [ripBy, reloadRip] = useRipByOrder();
+  const [ripBy, reloadRip, chalaBy] = useRipByOrder();
   const [newOpen, setNewOpen] = useState(false);
   const [linkCust, setLinkCust] = useState(null);
+  const canChala = isAdmin || can("rip.edit");
   const canCreate = isAdmin || can("orders.create");
-  const cardProps = (o) => { const c = custByKey.get(custKey(o.customer)); return { rip: ripBy[o.id] || [], canLinkRip: isAdmin || can("rip.edit"), onRipChanged: reloadRip, tgName: c?.telegram || c?.chatLead?.telegramUsername || "", who: whoOf(o, stageOf(o), empById),
+  const cardProps = (o) => { const c = custByKey.get(custKey(o.customer)); return { rip: ripBy[o.id] || [], chala: chalaBy[o.id] || null, canLinkRip: isAdmin || can("rip.edit"), onRipChanged: reloadRip, tgName: c?.telegram || c?.chatLead?.telegramUsername || "", who: whoOf(o, stageOf(o), empById),
     onLinkTelegram: c && !c.chatLead && (isAdmin || can("crm.edit")) ? () => setLinkCust(c) : null }; };
   const [search, setSearch] = useState(initialFilter?.search || "");
   // Ctrl+K yoki boshqa bo'limdan qayta kelinganda filtrni yangilaymiz
@@ -273,7 +274,17 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const { page, setPage, totalPages, pageItems } = usePagination(list, [search, onlyDebt, onlyPaid, line, stageF, orders.length, effMonth], pageSize);
   const gp = usePagination(groups, [search, onlyDebt, onlyPaid, line, stageF, orders.length, effMonth], pageSize);
   const toggle = (id) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  async function changeStage(o, st) { const r = await setOrderStage(o.id, st); await onServerChange?.({ orders: [r.order], lead: r.lead || undefined }); }
+  // Chala buyurtma tayyor / topshirilgan qilinsa — so'raladi (to'xtatilmaydi)
+  const [chalaAsk, setChalaAsk] = useState(null); // { o, st, done, fail }
+  function changeStage(o, st) {
+    if (!chalaBy[o.id] || !["ready", "install", "delivered"].includes(st)) return doStage(o, st);
+    return new Promise((done, fail) => setChalaAsk({ o, st, done, fail }));
+  }
+  async function chalaGo(full) {
+    const a = chalaAsk; setChalaAsk(null);
+    try { if (full) { await setRipChala(a.o.id, null); reloadRip(); } await doStage(a.o, a.st); a.done(true); } catch (e) { a.fail(e); }
+  }
+  async function doStage(o, st) { const r = await setOrderStage(o.id, st); await onServerChange?.({ orders: [r.order], lead: r.lead || undefined }); }
   async function assign(o, kind, id) { const r = await assignOrderTask(o.id, { kind, assigneeId: id }); await onServerChange?.({ orders: [r.order], lead: r.lead || undefined }); }
   const selected = !isMobile && selectedId ? orders.find((o) => o.id === selectedId) || null : null;
   const sheetOrder = isMobile && sheetId ? orders.find((o) => o.id === sheetId) || null : null;
@@ -486,7 +497,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
           style={{ display: "flex", alignItems: "center", gap: 12, padding: isMobile ? "10px 12px" : "11px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined }}>
           <WorkThumb order={o} rip={ripBy[o.id]} chatId={chatOf(o.customer)} size={44} />
           <span style={{ flex: 1, minWidth: 0 }}>
-            <b style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", whiteSpace: "nowrap" }}><span title={st ? PROD_LABEL[st] : ""} style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span></b>
+            <b style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", whiteSpace: "nowrap" }}><span title={st ? PROD_LABEL[st] : ""} style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span><ChalaTag c={chalaBy[o.id]} /></b>
             <span style={{ display: "block", fontSize: 12, color: THEME.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "—"} · {o.orderNumber}</span>
           </span>
           <WhoDot who={whoOf(o, st, empById)} />
@@ -698,14 +709,14 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
               const st = stageOf(o);
               const ct = contactOf(o);
               return (
-                <MobileOrderRow key={o.id} order={o} rip={ripBy[o.id]} chatId={chatOf(o.customer)} who={whoOf(o, st, empById)} stage={st} showStage={ov.stages} paid={paid} debt={debt} total={total}
+                <MobileOrderRow key={o.id} order={o} rip={ripBy[o.id]} chala={chalaBy[o.id]} chatId={chatOf(o.customer)} who={whoOf(o, st, empById)} stage={st} showStage={ov.stages} paid={paid} debt={debt} total={total}
                   pinned={marks.pinSet.has(o.id)} onPin={() => marks.togglePin(o.id)}
                   open={swiped?.id === o.id ? swiped.side : null}
                   onOpenChange={(side) => setSwiped(side ? { id: o.id, side } : null)}
                   onTouch={() => { blockTap.current = !!swiped && swiped.id !== o.id; if (blockTap.current) setSwiped(null); }}
                   onTap={() => { if (blockTap.current) { blockTap.current = false; return; } openSheet(o); }}
                   onPay={() => setPaymentsFor(o)}
-                  onDeliver={() => changeStage(o, "delivered").then(() => showToast?.(`${o.orderNumber} — mijozga topshirildi`)).catch((e) => showToast?.(e.message))}
+                  onDeliver={() => changeStage(o, "delivered").then((r) => r !== false && showToast?.(`${o.orderNumber} — mijozga topshirildi`)).catch((e) => showToast?.(e.message))}
                   onTelegram={ct.onTelegram} phoneHref={ct.phoneHref} />
               );
             })}
@@ -741,6 +752,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
                       <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                         <b data-otitle style={{ fontWeight: 650, fontSize: 14.5, color: THEME.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flexShrink: 1 }}>{orderTitle(o)}</b>
+                        <ChalaTag c={chalaBy[o.id]} />
                         {o.place && <PlaceTag place={o.place} small />}
                         {isNoMoney(o, pulStartD) && <NoMoneyTag />}
                         {o.smetaPending && o.quoteV !== 2 && <span data-smeta-pending="1" title="Bot orqali ochilgan — xizmatlarni smetada kiriting" style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, background: THEME.amberBg, color: THEME.amber, whiteSpace: "nowrap", flexShrink: 0 }}>smeta yo'q</span>}
@@ -928,6 +940,15 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
           onAddPayment={onAddPayment}
           onDeletePayment={onDeletePayment}
         />
+      )}
+      {chalaAsk && (
+        <Modal title="Bu buyurtma chala" onClose={() => { chalaAsk.done(false); setChalaAsk(null); }} width={400}>
+          <div data-testid="chala-ask" style={{ fontSize: 14, lineHeight: 1.5, color: THEME.text, marginBottom: 16 }}>{chalaAsk.o.orderNumber}: {chalaBy[chalaAsk.o.id]?.total ? `${chalaBy[chalaAsk.o.id].have} / ${chalaBy[chalaAsk.o.id].total} fayl chop etilgan.` : "hamma fayli chop etilmagan deb belgilangan."} To'liq bo'ldimi?</div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+            <Button variant="ghost" onClick={() => chalaGo(false)} data-testid="chala-keep">Chala qolsin, davom etish</Button>
+            {canChala && <Button onClick={() => chalaGo(true)} data-testid="chala-full">Ha, to'liq bo'ldi</Button>}
+          </div>
+        </Modal>
       )}
       {confirmDel && !directDel && ap && (
         <ApprovalRequestModal kind="order_delete" order={confirmDel} onClose={() => setConfirmDel(null)}

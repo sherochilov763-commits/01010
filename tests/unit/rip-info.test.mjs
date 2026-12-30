@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import os from "node:os";
 const breq = createRequire(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../backend/package.json"));
-const { createRipArchive, withOrders } = breq("./rip-archive.js");
+const { chalaMap, createRipArchive, withOrders } = breq("./rip-archive.js");
 const Database = breq("better-sqlite3");
 const { reportRows } = await import("../../frontend/src/views/rip/ripReportRows.js");
 const make = () => { const db = new Database(":memory:"); const rip = createRipArchive({ db, uploadsDir: os.tmpdir() }); const id = rip.startImport({}).importId; rip.addRows(id, [{ name: "a.prn", at: "2026-12-07T14:36", w: 1007, h: 607, note: "Excel izohi" }]); return { db, rip, id: rip.list()[0].id }; };
@@ -38,4 +38,19 @@ test("Excel: buyurtma summasi bir marta, fayllari yonma-yon", () => {
   const r = reportRows([J(3, "2026-12-09T10:00", o), J(2, "2026-12-08T10:00", { kind: "chat", chatId: "9", client: "Sardor" }, { brak: true, note: "n" }), J(1, "2026-12-07T10:00", o)], [{ id: "o1", agreementUzs: 1850000 }], () => "77");
   assert.deepEqual(r.map((x) => [x.name, x.sum, x.sumText, x.chatId]), [["1.prn", 1850000, "", "77"], ["3.prn", null, "shu buyurtma", "77"], ["2.prn", null, "—", "9"]]);
   assert.equal(r[2].note, "Brak · n"); assert.equal(r[0].at.toISOString(), "2026-12-07T10:00:00.000Z");
+});
+test("chala: ko'p fayl birdan, soni, brak kirmaydi, birinchi sana saqlanadi, zaxira", () => {
+  const { rip } = make(); const i = rip.startImport({}).importId;
+  rip.addRows(i, ["b.prn", "c.prn", "b.prn.bmp"].map((name) => ({ name, at: "2026-12-08T10:00", w: 100, h: 100 })));
+  const ids = rip.list().map((j) => j.id), orders = [{ id: "o1", customer: "Aziz", subcategory: "UVONYX", orderNumber: "ON-1" }];
+  assert.throws(() => rip.setMany([...ids, 9999], { note: "z" })); assert.ok(rip.list().every((j) => j.note !== "z"), "hammasi yoki hech biri");
+  rip.setMany(ids, { link: { kind: "order", orderId: "o1" } });
+  rip.setMark(rip.list().find((j) => j.name === "c.prn").id, { brak: true });
+  rip.setChala("o1", { total: 5 }, "A"); const since = rip.chalaRows()[0].since; rip.setChala("o1", { total: 3 }, "B");
+  const m = chalaMap(rip.chalaRows(), rip.list(), orders);
+  assert.deepEqual([m.o1.have, m.o1.total, m.o1.since, m.o1.by, m.o1.client], [2, 3, since, "A", "Aziz"]);
+  assert.deepEqual(chalaMap(rip.chalaRows(), rip.list(), orders, "UVIXPRINT"), {});
+  assert.deepEqual(chalaMap(rip.chalaRows(), rip.list(), [{ ...orders[0], deletedAt: "x" }]), {});
+  const o = make(); o.rip.restore({ chala: rip.chalaRows() }); assert.equal(o.rip.chalaRows().length, 1); o.rip.restore({}); assert.equal(o.rip.chalaRows().length, 1);
+  rip.setChala("o1", null); assert.equal(rip.chalaRows().length, 0);
 });

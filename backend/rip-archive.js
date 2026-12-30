@@ -71,6 +71,8 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
       done INTEGER NOT NULL DEFAULT 0
     );
   `);
+  // 2026-12-30: «Chala» buyurtma — hamma fayli hali chop etilmagan. total — kutilgan fayllar soni (bilinmasa NULL)
+  db.exec("CREATE TABLE IF NOT EXISTS rip_chala (order_id TEXT PRIMARY KEY, total INTEGER, since TEXT NOT NULL, by TEXT)");
   // 2026-12-20: «Namuna (obrazets)» belgisi — eski bazaga ustun qo'shiladi
   if (!db.prepare("PRAGMA table_info(rip_jobs)").all().some((c) => c.name === "namuna")) db.exec("ALTER TABLE rip_jobs ADD COLUMN namuna INTEGER NOT NULL DEFAULT 0");
   // 2026-12-30: yo'nalish (UVIXPRINT / UVONYX) va CRM'da yozilgan izoh. NULL izoh — Excel'dagi izoh ko'rinadi
@@ -86,6 +88,9 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     link: db.prepare("UPDATE rip_jobs SET link = @link, updated_at = @t WHERE id = @id"),
     info: db.prepare("UPDATE rip_jobs SET line = @line, izoh = @izoh, link = @link, updated_at = @t WHERE id = @id"),
     thumb: db.prepare("UPDATE rip_jobs SET thumb = @thumb, updated_at = @t WHERE id = @id AND (thumb IS NULL OR thumb = '')"),
+    chAll: db.prepare("SELECT * FROM rip_chala ORDER BY since, order_id"),
+    chSet: db.prepare("INSERT INTO rip_chala (order_id, total, since, by) VALUES (?, ?, ?, ?) ON CONFLICT(order_id) DO UPDATE SET total = excluded.total"),
+    chDel: db.prepare("DELETE FROM rip_chala WHERE order_id = ?"),
     impNew: db.prepare("INSERT INTO rip_imports (at, by, file, d_from, d_to, total) VALUES (?, ?, ?, ?, ?, ?)"),
     impGet: db.prepare("SELECT * FROM rip_imports WHERE id = ?"),
     impAdd: db.prepare("UPDATE rip_imports SET added = added + ?, skipped = skipped + ? WHERE id = ?"),
@@ -223,9 +228,22 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return shape(q.byId.get(id));
   }
 
+  // Bir nechta fayl birdan: hammasi yoki hech biri. chala: undefined — tegilmaydi, null — «To'liq bo'ldi», {total} — «Chala»
+  const setMany = db.transaction((ids, patch) => ids.map((id) => {
+    const j = setInfo(id, patch);
+    if (!j) throw Object.assign(new Error("not_found"), { status: 404 });
+    return j;
+  }));
+  function setChala(orderId, v, by) {
+    if (v) q.chSet.run(String(orderId), v.total || null, iso(), clip(by, 80));
+    else q.chDel.run(String(orderId));
+  }
+  const chalaRows = () => q.chAll.all();
+
   // Zaxiradan tiklash: yo'q ishlar qaytadi, borlarining bog'lanishi va belgilari zaxiradagidek bo'ladi.
   // Zaxirada yo'q (keyin yuklangan) ishlar O'CHMAYDI. Chaqiruvchi tranzaksiya ichida.
-  function restore({ jobs = [], imports = [] }) {
+  function restore({ jobs = [], imports = [], chala = null }) {
+    if (chala) { db.prepare("DELETE FROM rip_chala").run(); for (const c of chala) q.chSet.run(c.order_id, c.total, c.since, c.by); }
     const cols = ["ukey", "skey", "name", "at", "w", "h", "m2", "dpi", "note", "thumb", "import_id", "created_at", "qayta", "brak", "namuna", "link", "updated_at", "line", "izoh"];
     const ins = db.prepare(`INSERT INTO rip_jobs (${cols.join(", ")}) VALUES (${cols.map((c) => `@${c}`).join(", ")})
       ON CONFLICT(ukey) DO UPDATE SET qayta = excluded.qayta, brak = excluded.brak, namuna = excluded.namuna, link = excluded.link, line = excluded.line, izoh = excluded.izoh, updated_at = excluded.updated_at`);
@@ -237,7 +255,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return jobs.length;
   }
 
-  return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, setInfo, cleanRow, MAX_ROWS_PER_CALL };
+  return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, setInfo, setMany, setChala, chalaRows, cleanRow, MAX_ROWS_PER_CALL };
 }
 
 // 218: buyurtmaga bog'langan ishda mijoz, ish nomi va raqam doim buyurtmadagidek (keyin o'zgartirilsa ham)
@@ -259,6 +277,20 @@ function byOrder(jobs, orders, scope = null) {
   return out;
 }
 
+// «Chala» buyurtmalar: { [orderId]: { total, since, by, have, client, title, orderNumber } }.
+// have — bog'langan fayllar soni; brak, namuna, Qayta RIP va BMP nusxa kirmaydi. O'chirilgan buyurtma ko'rinmaydi
+function chalaMap(rows, jobs, orders, scope = null) {
+  const by = new Map((orders || []).filter((o) => o && !o.deletedAt && (!scope || orderLine(o) === scope)).map((o) => [String(o.id), o]));
+  const have = new Map();
+  for (const j of jobs) if (j.link?.kind === "order" && j.qayta !== true && !j.brak && !j.namuna && isPrn(j.name)) have.set(String(j.link.orderId), (have.get(String(j.link.orderId)) || 0) + 1);
+  const out = {};
+  for (const r of rows) {
+    const o = by.get(String(r.order_id));
+    if (o) out[r.order_id] = { total: r.total || null, since: r.since, by: r.by || "", have: have.get(String(r.order_id)) || 0, client: clip(o.customer, 120), title: clip(o.title || o.materialType, 120), orderNumber: clip(o.orderNumber, 40) };
+  }
+  return out;
+}
+
 function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) {
   const view = [requireAuth, requirePerm("rip.view")];
   const edit = [requireAuth, requirePerm("rip.edit")];
@@ -266,8 +298,8 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
 
   const full = (job) => withOrders([job], readOrders())[0];
 
-  app.get("/api/rip/jobs", ...view, (req, res) => res.json({ jobs: withOrders(rip.list(), readOrders()), lastImport: rip.lastImport() }));
-  app.get("/api/rip/by-order", requireAuth, requirePerm("orders.view"), (req, res) => res.json({ orders: byOrder(rip.list(), readOrders(), req.lineScope || null) }));
+  app.get("/api/rip/jobs", ...view, (req, res) => { const jobs = rip.list(), orders = readOrders(); res.json({ jobs: withOrders(jobs, orders), chala: chalaMap(rip.chalaRows(), jobs, orders), lastImport: rip.lastImport() }); });
+  app.get("/api/rip/by-order", requireAuth, requirePerm("orders.view"), (req, res) => { const jobs = rip.list(), orders = readOrders(), sc = req.lineScope || null; res.json({ orders: byOrder(jobs, orders, sc), chala: chalaMap(rip.chalaRows(), jobs, orders, sc) }); });
   app.post("/api/rip/import/check", ...edit, (req, res) => {
     const rows = req.body?.rows;
     if (!Array.isArray(rows)) return res.status(400).json({ error: "bad_rows" });
@@ -310,9 +342,17 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
     if (!job) return res.status(404).json({ error: "not_found" });
     res.json({ job: full(job) });
   });
-  // Bitta oynadan: yo'nalish + izoh + (ixtiyoriy) bog'lash. link: null — bog'lash olib tashlanadi, berilmasa — tegilmaydi
-  app.put("/api/rip/jobs/:id/info", ...edit, (req, res) => {
-    const id = idOf(req), b = req.body || {}, p = {};
+  // Bir nechta faylni bitta mijoz yoki buyurtmaga: { ids, line?, note?, link?, chala? }; link: null — bog'lash olib tashlanadi, berilmasa — tegilmaydi
+  const MAX_MANY = 300;
+  function chalaOf(v) { // undefined | null | { total } | false (xato)
+    if (v === undefined || v === null) return v;
+    const t = v.total;
+    return typeof v === "object" && (t === undefined || t === null || (Number.isInteger(t) && t > 0 && t < 10000)) ? { total: t || null } : false;
+  }
+  app.put("/api/rip/jobs-many", ...edit, (req, res) => {
+    const b = req.body || {}, p = {};
+    const ids = Array.isArray(b.ids) ? [...new Set(b.ids)] : [];
+    if (!ids.length || ids.length > MAX_MANY || !ids.every((n) => Number.isInteger(n) && n > 0)) return res.status(400).json({ error: "bad_ids", message: `Birdan ${MAX_MANY} tagacha fayl` });
     if (b.line !== undefined) { if (b.line !== null && !LINES.includes(b.line)) return res.status(400).json({ error: "bad_line" }); p.line = b.line; }
     if (b.note !== undefined) { if (typeof b.note !== "string") return res.status(400).json({ error: "bad_note" }); p.note = b.note; }
     if (b.link !== undefined) {
@@ -320,10 +360,24 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
       if (m.error) return res.status(400).json(m);
       p.link = m.link;
     }
-    if (!id || !Object.keys(p).length) return res.status(400).json({ error: "bad_request" });
-    const job = rip.setInfo(id, p);
-    if (!job) return res.status(404).json({ error: "not_found" });
-    res.json({ job: full(job) });
+    const ch = chalaOf(b.chala);
+    if (ch === false) return res.status(400).json({ error: "bad_total" });
+    if (!Object.keys(p).length && ch === undefined) return res.status(400).json({ error: "bad_request" });
+    try {
+      const jobs = rip.setMany(ids, p);
+      const orderId = jobs[0].link?.kind === "order" ? jobs[0].link.orderId : null;
+      if (ch !== undefined && orderId) rip.setChala(orderId, ch, req.user?.name);
+      res.json({ jobs: withOrders(jobs, readOrders()) });
+    } catch (e) { if (e.status !== 404) throw e; res.status(404).json({ error: "not_found", message: "Fayl topilmadi, sahifani yangilang" }); }
+  });
+  // «Chala» qo'yish / «To'liq bo'ldi»
+  app.put("/api/rip/chala/:orderId", ...edit, (req, res) => {
+    const o = (readOrders() || []).find((x) => x && !x.deletedAt && String(x.id) === String(req.params.orderId));
+    const ch = chalaOf(req.body?.chala === undefined ? false : req.body.chala);
+    if (!o) return res.status(404).json({ error: "no_order", message: "Buyurtma topilmadi" });
+    if (ch === false) return res.status(400).json({ error: "bad_total" });
+    rip.setChala(o.id, ch, req.user?.name);
+    res.json({ ok: true });
   });
   function makeLink(b, req) {
     const base = { by: clip(req.user?.name, 80), at: new Date().toISOString() };
@@ -351,6 +405,6 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
 function readBackup(src) {
   const has = (t) => src.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
   if (!has("rip_jobs")) return null;
-  return { jobs: src.prepare("SELECT * FROM rip_jobs").all(), imports: has("rip_imports") ? src.prepare("SELECT * FROM rip_imports").all() : [] };
+  return { jobs: src.prepare("SELECT * FROM rip_jobs").all(), imports: has("rip_imports") ? src.prepare("SELECT * FROM rip_imports").all() : [], chala: has("rip_chala") ? src.prepare("SELECT * FROM rip_chala").all() : null };
 }
-module.exports = { withOrders, byOrder, readBackup, createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of, isPrn };
+module.exports = { chalaMap, withOrders, byOrder, readBackup, createRipArchive, registerRipArchive, rowKey, sizeKey, m2Of, isPrn };

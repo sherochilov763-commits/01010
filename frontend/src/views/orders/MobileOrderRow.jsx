@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCheck, CreditCard, Phone, Pin, Send } from "lucide-react";
 import { PlaceTag, orderTitle } from "../../components/OrderVisual.jsx";
 import { fmt } from "../../lib/format.js";
-import { WhoDot, WorkThumb } from "./OrderBits.jsx";
+import { ChalaTag, WhoDot, WorkThumb } from "./OrderBits.jsx";
 import { THEME } from "../../theme.js";
 import { PROD_LABEL, prodColors } from "../../lib/production.js";
 
@@ -14,7 +14,7 @@ const AW = 78; // o'ng amallarning har biri
 const TG_SOLID = "#176FA3";
 const CALL_SOLID = "#3F3F46";
 
-export function MobileOrderRow({ order: o, rip, chatId, who, stage, paid, debt, total, open, onOpenChange, onTap, onTouch, onPay, onDeliver, onTelegram, phoneHref, pinned = false, onPin, showStage = true }) {
+export function MobileOrderRow({ order: o, rip, chala, chatId, who, stage, paid, debt, total, open, onOpenChange, onTap, onTouch, onPay, onDeliver, onTelegram, phoneHref, pinned = false, onPin, showStage = true }) {
   const fg = useRef(null);
   const st = useRef(null);
   const suppress = useRef(false);
@@ -138,6 +138,7 @@ export function MobileOrderRow({ order: o, rip, chatId, who, stage, paid, debt, 
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 7 }}>
             {stage && showStage && <span data-stage={stage} style={{ flexShrink: 0, height: 20, padding: "0 8px", borderRadius: 10, fontSize: 11.5, fontWeight: 700, display: "inline-flex", alignItems: "center", color: c.color, background: c.bg }}>{PROD_LABEL[stage]}</span>}
+            <ChalaTag c={chala} />
             {o.place && <PlaceTag place={o.place} small />}
             {o.groupId && o.groupSize > 1 && <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 600, color: THEME.violet, background: THEME.violetSoft, padding: "1px 7px", borderRadius: 8 }}>{o.groupIdx}/{o.groupSize}</span>}
             <span aria-hidden="true" style={{ flex: 1, height: 4, borderRadius: 2, background: THEME.chip, overflow: "hidden" }}>

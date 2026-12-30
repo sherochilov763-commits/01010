@@ -27,7 +27,7 @@ const fmtTime = (iso) => {
 };
 
 // variant="sheet" — telefonda pastki varaq: tutqichdan pastga tortib, fonni bosib yoki «orqaga» bilan yopiladi
-export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, rip = [], canLinkRip = false, onRipChanged, onLinkTelegram = null, tgName = "", who = null, phoneHref, pending, onLabel, canFixStage = false, canSeeProfit = false }) {
+export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, rip = [], chala = null, canLinkRip = false, onRipChanged, onLinkTelegram = null, tgName = "", who = null, phoneHref, pending, onLabel, canFixStage = false, canSeeProfit = false }) {
   const [fixStage, setFixStage] = useState(false);
   const [more, setMore] = useState(false); // 218: «Batafsil» — har buyurtmada yopiq ochiladi
   useEffect(() => { setMore(false); setFixStage(false); }, [order?.id]);
@@ -166,7 +166,7 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
           </div>
         )}
 
-        <RipCard order={order} jobs={rip} canLink={canLinkRip} chatId={chatId} onChanged={onRipChanged} />
+        <RipCard order={order} jobs={rip} chala={chala} canLink={canLinkRip} chatId={chatId} onChanged={onRipChanged} />
         {(order.photos || []).length > 0 && (
           <div style={{ marginTop: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Rasmlar va chizmalar <span style={{ color: THEME.dim, fontWeight: 500 }}>· {order.photos.length} · bosing — kattalashadi</span></div>

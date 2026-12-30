@@ -46,7 +46,7 @@ async def main():
         ok("UVONYX filtri", "zal_oniks" in " ".join(await T("rip-card").all_inner_texts()) and "kovrik" not in " ".join(await T("rip-card").all_inner_texts()) and await T("rip-pill-ln").count() == 1)
         await d.screenshot(path=OUT + "ri_onyx.png")
         await T("rip-pill-ln").click(); await d.wait_for_timeout(300); await d.screenshot(path=OUT + "ri_all.png")
-        api(f"/api/rip/jobs/{jobs()['brak_ish.prn']['id']}/info", {"link": {"kind": "chat", "chatId": "779001", "chatName": "Zarina"}}, adm, "PUT")
+        api("/api/rip/jobs-many", {"ids": [jobs()['brak_ish.prn']['id']], "link": {"kind": "chat", "chatId": "779001", "chatName": "Zarina"}}, adm, "PUT")
         await T("rip-excel").click(); await d.wait_for_timeout(200); await d.screenshot(path=OUT + "ri_menu.png")
         async with d.expect_download() as dl: await d.locator("[data-excel=linked]").click()
         f = OUT + "ri.xlsx"; await (await dl.value).save_as(f)

@@ -3,14 +3,16 @@
 // Davr tugmalari, ko'rsatkichlar, oylik brak, Ishlar / Kalendar / Kunlar / Mijozlar, ish tafsiloti (kompyuterda o'ngda, telefonda pastdan).
 // Bog'lash — qo'lda (buyurtma yoki Telegram chat). Belgilar: Qayta RIP (taklif → tasdiq), Brak (qo'lda). Buyurtma kartasiga hech narsa qo'shilmaydi.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Link2, Upload, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, ChevronLeft, ChevronRight, Download, Link2, Upload, X } from "lucide-react";
 import { THEME } from "../../theme.js";
 import { useIsMobile } from "../../components/ui.jsx";
 import { usePerms } from "../../lib/perms.jsx";
 import { lineColor } from "../../lib/lines.js";
-import { fetchRipJobs, markRipJob, saveRipInfo, unlinkRipJob } from "../../storage.js";
+import { fetchRipJobs, markRipJob, saveRipMany, setRipChala, unlinkRipJob } from "../../storage.js";
 import { RipLinkPicker } from "./RipLinkPicker.jsx";
 import { RipImportModal } from "./RipImportModal.jsx";
+import { ChalaList } from "./ChalaList.jsx";
 import { RipFilterBar, periodLabel } from "./RipFilterBar.jsx";
 import { exportRipReport } from "./ripReport.js";
 import { RipZoom, ZOOM_STEPS } from "./RipZoom.jsx";
@@ -49,7 +51,10 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const [sel, setSel] = useState(initial?.sel || null);
   const [lim, setLim] = useState(STEP);
   const [cal, setCal] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
-  const [pickFor, setPickFor] = useState(null);
+  const [pickFor, setPickFor] = useState(null); // bog'lash oynasi: fayl id'lari
+  const [chala, setChala] = useState(initial?.chala || {}); // hamma fayli hali kelmagan buyurtmalar
+  // Belgilash: bir nechta faylni birdan bog'lash; to — «Fayl qo'shish» bosilgan chala buyurtma; prev — qaytariladigan filtrlar
+  const [ms, setMs] = useState(null); // { ids: Set, to, prev }
   const [importing, setImporting] = useState(false);
   const [dens, setDensRaw] = useState(() => { try { const v = Number(localStorage.getItem(DKEY)); return localStorage.getItem(DKEY) !== null && v >= 0 && v < ZOOM_STEPS ? v : 2; } catch { return 2; } });
   const setDens = useCallback((v) => { const n = Math.max(0, Math.min(ZOOM_STEPS - 1, v)); setDensRaw(n); try { localStorage.setItem(DKEY, String(n)); } catch { /* xotira yopiq */ } }, []);
@@ -73,7 +78,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const today = isoDay(new Date());
   const toast = useCallback((m) => (showToast ? showToast(m) : null), [showToast]);
 
-  const load = useCallback(() => fetchRipJobs().then((d) => { setJobs(d.jobs || []); setLast(d.lastImport || null); setErr(""); }).catch((e) => { setErr(e.message || "Yuklab bo'lmadi"); setJobs((j) => j || []); }), []);
+  const load = useCallback(() => fetchRipJobs().then((d) => { setJobs(d.jobs || []); setChala(d.chala || {}); setLast(d.lastImport || null); setErr(""); }).catch((e) => { setErr(e.message || "Yuklab bo'lmadi"); setJobs((j) => j || []); }), []);
   useEffect(() => { load(); }, [load]);
 
   const all = jobs || [];
@@ -88,7 +93,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const job = sel ? all.find((j) => j.id === sel) || null : null;
 
   // O'zgargan ishni ro'yxatga qo'yish (Qayta RIP taklifi boshqa ishlarga ham ta'sir qilishi mumkin — keyin to'liq yangilanadi)
-  const put = (j) => { setJobs((l) => (l || []).map((x) => (x.id === j.id ? { ...x, ...j } : x))); load(); };
+  const put = (...js) => { const m = new Map(js.map((j) => [j.id, j])); setJobs((l) => (l || []).map((x) => (m.has(x.id) ? { ...x, ...m.get(x.id) } : x))); load(); };
   async function mark(id, patch) {
     try { put(await markRipJob(id, patch)); } catch (e) { toast(e.message || "Saqlab bo'lmadi"); }
   }
@@ -96,9 +101,32 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
     try { put(await unlinkRipJob(id)); toast("Bog'lash bekor qilindi"); } catch (e) { toast(e.message || "Bekor qilib bo'lmadi"); }
   }
   async function link(body) {
-    const j = await saveRipInfo(pickFor, body);
-    put(j); setPickFor(null);
-    toast(j.link ? `Saqlandi: ${j.link.client || ""}${j.link.orderNumber ? ` · #${j.link.orderNumber}` : ""}` : `Saqlandi${j.line ? `: ${lineLabel(j.line)}` : ""}`);
+    const ids = pickFor, list = await saveRipMany(ids, body), j = list[0];
+    put(...list); setPickFor(null); if (ms) stopPick();
+    toast(`${ids.length > 1 ? `${ids.length} ta fayl. ` : ""}` + (j.link ? `Saqlandi: ${j.link.client || ""}${j.link.orderNumber ? ` · #${j.link.orderNumber}` : ""}` : `Saqlandi${j.line ? `: ${lineLabel(j.line)}` : ""}`));
+  }
+  const free = (j) => j.link?.kind !== "order"; // boshqa buyurtmadagi fayl tasodifan ko'chib ketmasin
+  function startPick(orderId = null) {
+    setSel(null); setTab("Ishlar"); setLim(STEP);
+    const prev = ms?.prev || (orderId ? { per, custom, mk, fmt, ln, q } : null);
+    // Chala buyurtmaga qo'shish: birinchi belgilangan kundan 7 kun oldin — bugungacha, faqat bog'lanmaganlar
+    if (orderId) { const f = new Date(chala[orderId].since); f.setDate(f.getDate() - 7); setPer("custom"); setCustom({ from: isoDay(f), to: today }); setMk("nolink"); setFmt("all"); setLn("all"); setQ(""); }
+    setMs({ ids: new Set(), to: orderId, prev });
+  }
+  function stopPick() {
+    const p = ms?.prev;
+    if (p) { setPer(p.per); setCustom(p.custom); setMk(p.mk); setFmt(p.fmt); setLn(p.ln); setQ(p.q); }
+    setMs(null);
+  }
+  const toggle = (list) => setMs((m) => { if (!m) return m; const ids = new Set(m.ids), all = list.every((j) => ids.has(j.id)); list.forEach((j) => (all ? ids.delete(j.id) : ids.add(j.id))); return { ...m, ids }; });
+  const tap = (j) => (!ms ? setSel(j.id) : free(j) ? toggle([j]) : toast("Bu fayl boshqa buyurtmaga bog'langan"));
+  async function addToChala() {
+    const id = ms.to, n = ms.ids.size, c = chala[id];
+    try { put(...(await saveRipMany([...ms.ids], { link: { kind: "order", orderId: id } }))); stopPick(); toast(`${n} ta fayl qo'shildi: ${c?.client || ""} · ${c?.orderNumber || ""}`); }
+    catch (e) { toast(e.message || "Saqlab bo'lmadi"); }
+  }
+  async function fullDone(id) {
+    try { await setRipChala(id, null); await load(); if (ms?.to === id) stopPick(); toast(`To'liq: ${chala[id]?.client || ""} · ${chala[id]?.orderNumber || ""}`); } catch (e) { toast(e.message || "Saqlab bo'lmadi"); }
   }
   // Excel: belgi/format tanlanmagan bo'lsa faqat qilingan ish (brak, namuna, Qayta RIP va BMP nusxa kirmaydi) — jami m² ekrandagidek
   const forExcel = (linked) => cur.filter((j) => (!linked || j.link) && (mk === "q" || mk === "b" || mk === "o" || fmt !== "all" || counted(j)));
@@ -119,6 +147,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   const tags = (j) => (
     <>
       {j.qayta === true ? <span style={tagS(Q_COLOR.bg, Q_COLOR.fg)}>Qayta RIP</span> : j.suggestQayta ? <span style={tagS(THEME.card, Q_COLOR.fg, true)}>Qayta RIP?</span> : null}
+      {j.link?.kind === "order" && chala[j.link.orderId] && <span data-rip-chala style={tagS(THEME.amberBg, THEME.amberText)}>Chala</span>}
       {j.brak && <span style={tagS(THEME.roseBg, THEME.roseText)}>Brak</span>}
       {j.namuna && <span style={tagS(N_COLOR.bg, N_COLOR.fg)}>Namuna</span>}
     </>
@@ -156,9 +185,10 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {groups.map(([d, list]) => (
           <div key={d} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: THEME.muted, marginTop: 4 }}>{dayLabel(d, today)} · {days.get(d).n} ta · {nf(days.get(d).m2)} m²</div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: THEME.muted, marginTop: 4, display: "flex", alignItems: "center", gap: 4 }}>{dayLabel(d, today)} · {days.get(d).n} ta · {nf(days.get(d).m2)} m²{dayPick(d)}</div>
             {list.map((j) => (
-              <button key={j.id} type="button" data-testid="rip-row" onClick={() => setSel(j.id)} style={{ ...card, display: "grid", gridTemplateColumns: `${DROW[dens]}px 1fr auto`, gap: 9, alignItems: "center", padding: 6, textAlign: "left", cursor: "pointer", font: "inherit", color: THEME.text, width: "100%" }}>
+              <button key={j.id} type="button" data-testid="rip-row" aria-pressed={ms ? ms.ids.has(j.id) : undefined} onClick={() => tap(j)} style={{ ...card, ...pickS(j), display: "grid", gridTemplateColumns: `${ms ? "26px " : ""}${DROW[dens]}px 1fr auto`, gap: 9, alignItems: "center", padding: 6, textAlign: "left", cursor: "pointer", font: "inherit", color: THEME.text, width: "100%" }}>
+                {ms && box(j)}
                 <div style={{ width: DROW[dens], height: DROW[dens], borderRadius: 8, background: `${THEME.chip} center/cover no-repeat`, ...img(j) }} />
                 <div style={{ minWidth: 0 }}>
                   <b style={{ fontSize: 12.5, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{j.name}</b>
@@ -177,12 +207,12 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
       <div>
         {groups.map(([d, list]) => (
           <div key={d}>
-            <div style={{ fontSize: 13, fontWeight: 600, margin: "2px 0 8px", display: "flex", gap: 8, color: THEME.text }}>{dayLabel(d, today)} <span style={{ color: THEME.muted, fontWeight: 500 }}>{days.get(d).n} ta ish · {nf(days.get(d).m2)} m²</span></div>
+            <div style={{ fontSize: 13, fontWeight: 600, margin: "2px 0 8px", display: "flex", gap: 8, color: THEME.text }}>{dayLabel(d, today)} <span style={{ color: THEME.muted, fontWeight: 500 }}>{days.get(d).n} ta ish · {nf(days.get(d).m2)} m²</span>{dayPick(d)}</div>
             <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill,minmax(${DCARD[dens]}px,1fr))`, gap: dens <= 1 ? 8 : 10, marginBottom: 14 }}>
               {list.map((j) => (
-                <button key={j.id} type="button" data-testid="rip-card" onClick={() => setSel(j.id)} style={{ ...card, borderColor: sel === j.id ? THEME.violet : THEME.border, overflow: "hidden", padding: 0, textAlign: "left", cursor: "pointer", position: "relative", font: "inherit", color: THEME.text }}>
+                <button key={j.id} type="button" data-testid="rip-card" aria-pressed={ms ? ms.ids.has(j.id) : undefined} onClick={() => tap(j)} style={{ ...card, borderColor: sel === j.id ? THEME.violet : THEME.border, ...pickS(j), overflow: "hidden", padding: 0, textAlign: "left", cursor: "pointer", position: "relative", font: "inherit", color: THEME.text }}>
                   <div style={{ aspectRatio: "4/3", background: `${THEME.chip} center/contain no-repeat`, ...img(j) }} />
-                  <div style={{ position: "absolute", left: 6, top: 6, display: "flex", gap: 4, flexWrap: "wrap" }}>{tags(j)}</div>
+                  <div style={{ position: "absolute", left: 6, top: 6, right: 6, display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>{ms && box(j)}{tags(j)}</div>
                   <div style={{ padding: dens <= 1 ? "5px 7px 6px" : "7px 9px 9px", fontSize: 12, lineHeight: 1.35 }}>
                     <b style={{ display: "block", fontSize: dens <= 1 ? 11.5 : 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{j.name}</b>
                     {dens >= 2 && <><span style={{ color: THEME.muted }}>{j.w ? `${j.w} × ${j.h} mm · ${nf(j.m2)} m²` : "o'lcham yo'q"}</span><br />
@@ -198,6 +228,12 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
         {cur.length > lim && <button type="button" style={{ ...btn, display: "flex", margin: "4px auto 10px" }} onClick={() => setLim((n) => n + STEP)}>Yana ko'rsatish ({cur.length - lim} ta)</button>}
       </div>
     );
+  }
+  const pickS = (j) => (!ms ? {} : ms.ids.has(j.id) ? { borderColor: THEME.violet, boxShadow: `0 0 0 1px ${THEME.violet}` } : free(j) ? {} : { opacity: 0.55 });
+  const box = (j) => { const on = ms.ids.has(j.id); return <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, boxSizing: "border-box", display: "grid", placeItems: "center", visibility: free(j) ? "visible" : "hidden", background: on ? THEME.primarySolid : THEME.card, border: `2px solid ${on ? THEME.primarySolid : THEME.dim}`, color: "#fff" }}>{on && <Check size={15} strokeWidth={3} />}</span>; };
+  function dayPick(d) {
+    const l = ms ? cur.filter((j) => dayOf(j) === d && free(j) && !j.link) : [];
+    return l.length ? <button type="button" data-day-pick={d} onClick={() => { toggle(l); }} style={{ marginLeft: "auto", border: 0, background: "none", color: THEME.violet, font: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", padding: "4px 2px", minHeight: 30 }}>{l.every((j) => ms.ids.has(j.id)) ? "Belgini olish" : "Kunni belgilash"}</button> : null;
   }
   function lineTag(j) {
     if (!j.line) return null;
@@ -323,7 +359,7 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
             {canEdit && <button type="button" data-testid="rip-unlink" onClick={() => unlink(j.id)} style={{ alignSelf: "flex-start", height: 28, border: `1px solid ${THEME.border}`, background: THEME.card, borderRadius: 8, padding: "0 10px", fontSize: 12, fontWeight: 600, color: THEME.greenText, cursor: "pointer" }}>Bekor qilish</button>}
           </div>
         ) : canEdit ? null : <div style={{ fontSize: 12.5, color: THEME.amberText }}>Bog'lanmagan</div>}
-        {canEdit && <button type="button" data-testid="rip-link" style={{ ...(j.link || j.line ? btn : pbtn), justifyContent: "center", height: 36 }} onClick={() => setPickFor(j.id)}><Link2 size={15} /> {j.link || j.line ? "O'zgartirish" : "Bog'lash"}</button>}
+        {canEdit && <button type="button" data-testid="rip-link" style={{ ...(j.link || j.line ? btn : pbtn), justifyContent: "center", height: 36 }} onClick={() => setPickFor([j.id])}><Link2 size={15} /> {j.link || j.line ? "O'zgartirish" : "Bog'lash"}</button>}
         {j.suggestQayta && canEdit && (
           <div data-testid="rip-suggest" style={{ background: "#F7F3FE", border: `1px solid ${Q_COLOR.line}`, borderRadius: 10, padding: "9px 10px", fontSize: 12.5, color: "#4C1D95", display: "flex", flexDirection: "column", gap: 6 }}>
             <span>Shu nom va o'lcham {ddmm(j.firstOf.at.slice(0, 10))} {j.firstOf.at.slice(11, 16)} da ham bor. Qayta RIP deb belgilaymi?</span>
@@ -344,13 +380,14 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
   }
 
   const pane = tab === "Ishlar" ? Ishlar() : tab === "Kalendar" ? Kalendar() : tab === "Kunlar" ? Kunlar() : Mijozlar();
-  const showSide = !phone && !(tab === "Kalendar" && !job);
+  const showSide = !phone && !ms && !(tab === "Kalendar" && !job);
 
   return (
-    <div data-testid="rip-view" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div data-testid="rip-view" style={{ display: "flex", flexDirection: "column", gap: 14, paddingBottom: ms ? 90 : 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         {!phone && <h2 style={{ margin: 0, fontSize: 22, letterSpacing: -0.3, color: THEME.text }}>RIP Arxiv</h2>}
         <span style={{ flex: 1 }} />
+        {canEdit && <button type="button" style={ms ? { ...btn, borderColor: THEME.violet, color: THEME.violet } : btn} data-testid="rip-select" aria-pressed={!!ms} onClick={() => (ms ? stopPick() : startPick())}><Check size={15} /> {ms ? "Bekor qilish" : "Belgilash"}</button>}
         <div style={{ position: "relative" }}>
           <button type="button" style={btn} data-testid="rip-excel" aria-expanded={xl === "open"} onClick={() => setXl(xl ? "" : "open")} disabled={!cur.length || xl === "busy"}><Download size={15} /> {xl === "busy" ? "Tayyorlanmoqda…" : "Excel"}</button>
           {xl === "open" && <>
@@ -368,6 +405,8 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
         {last ? `Oxirgi yuklash: ${ago(last.at)} · ${last.added} ta yangi fayl${last.skipped ? `, ${last.skipped} tasi o'tkazildi` : ""}${last.by ? ` · ${last.by}` : ""}` : "Hali Excel yuklanmagan"}
       </div>
       {err && <div role="alert" style={{ color: THEME.roseText, background: THEME.roseBg, borderRadius: 10, padding: "8px 10px", fontSize: 13 }}>{err}</div>}
+
+      <ChalaList chala={chala} active={ms?.to} canEdit={canEdit} phone={phone} onAdd={startPick} onFull={fullDone} />
 
       <RipFilterBar phone={phone} q={q} onQ={(v) => { setQ(v); setLim(STEP); }} per={per} onPer={(k) => { setPer(k); setLim(STEP); }} custom={custom} onCustom={setCustom}
         mk={mk} onMk={(k) => { setMk(k); setLim(STEP); }} fmt={fmt} onFmt={(k) => { setFmt(k); setLim(STEP); }} ln={ln} onLn={(k) => { setLn(k); setLim(STEP); }} lineCounts={lineCounts} counts={markCounts} resultN={cur.length} resultM2={sumM2(curCounted)} />
@@ -407,7 +446,13 @@ export function RipArchiveView({ orders = [], leads = [], showToast, initial = n
           </div>
         </div>
       )}
-      {pickFor && <RipLinkPicker job={all.find((j) => j.id === pickFor)} orders={orders} leads={leads} onPick={link} onClose={() => setPickFor(null)} />}
+      {ms && !pickFor && createPortal(
+        <div data-testid="rip-bar" style={{ position: "fixed", zIndex: 290, left: phone ? 0 : "50%", right: phone ? 0 : "auto", bottom: phone ? 0 : 18, transform: phone ? "none" : "translateX(-50%)", width: phone ? "auto" : "min(600px, calc(100vw - 40px))", boxSizing: "border-box", background: THEME.card, color: THEME.text, fontFamily: THEME.font, border: `1px solid ${THEME.border2}`, borderRadius: phone ? "16px 16px 0 0" : 14, boxShadow: THEME.shadowLg, padding: phone ? "12px 14px calc(14px + env(safe-area-inset-bottom, 0px))" : "11px 14px", display: "flex", gap: 8, alignItems: "center" }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 13.5 }}><b style={{ display: "block" }}>{ms.ids.size ? `${ms.ids.size} ta fayl · ${nf(sumM2(all.filter((j) => ms.ids.has(j.id))))} m²` : "Fayllarni belgilang"}</b><span style={{ fontSize: 12.5, color: THEME.muted }}>{ms.to ? `${chala[ms.to]?.client || ""} · ${chala[ms.to]?.orderNumber || ""} ga qo'shiladi` : "Boshqa kundagisini ham belgilash mumkin"}</span></span>
+          <button type="button" onClick={stopPick} style={{ ...btn, height: 40 }}>Bekor</button>
+          <button type="button" data-testid="rip-bar-go" disabled={!ms.ids.size} onClick={() => (ms.to ? addToChala() : setPickFor([...ms.ids]))} style={{ ...pbtn, height: 40, opacity: ms.ids.size ? 1 : 0.5 }}>{ms.to ? "Qo'shish" : "Bog'lash"}</button>
+        </div>, document.body)}
+      {pickFor && <RipLinkPicker jobs={all.filter((j) => pickFor.includes(j.id))} chala={chala} orders={orders} leads={leads} onPick={link} onClose={() => setPickFor(null)} />}
       {importing && <RipImportModal onClose={() => setImporting(false)} onDone={(r) => { load(); toast(`Yuklandi: ${r.added} ta yangi fayl`); }} />}
     </div>
   );
