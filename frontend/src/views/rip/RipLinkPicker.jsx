@@ -34,8 +34,8 @@ export function RipLinkPicker({ jobs, chala = {}, orders = [], leads = [], onPic
   const chNow = (oid && ch[oid]) || chWas;
   const setChala = (p) => setCh((m) => ({ ...m, [oid]: { ...chNow, ...p } }));
   const chDirty = !!oid && (chNow.on !== chWas.on || (chNow.on && chNow.total !== chWas.total));
-  // Tanlangan qator yana bosilsa — tanlov olinadi; buyurtma tanlansa yo'nalish o'shaniki bo'ladi (o'zgartirsa bo'ladi)
-  const setPick = (p, l) => { const off = pick && p && pick.kind === p.kind && String(pick.id) === String(p.id); setPickRaw(off ? null : p); if (!off && l) setLine(l); };
+  // Tanlangan qator yana bosilsa — tanlov olinadi; buyurtma tanlansa yo'nalish o'shaniki bo'ladi, bo'lmasa saqlashda so'raladi
+  const setPick = (p, l) => { const off = pick && p && pick.kind === p.kind && String(pick.id) === String(p.id); setPickRaw(off ? null : p); setLine((!off && l) || job.line || null); };
   const [chats, setChats] = useState(null);
   const [active, setActive] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -78,15 +78,18 @@ export function RipLinkPicker({ jobs, chala = {}, orders = [], leads = [], onPic
   // Yo'nalish belgisiz ketmasin: saqlashda so'raladi (aralash belgilangan bir nechta faylda — hammasida bor bo'lsa, so'ralmaydi)
   const [ask, setAsk] = useState(false);
   const noLine = !line && !(many && jobs.every((j) => j.line));
+  const canSave = dirty || noLine;
   async function confirm(l) {
-    if (!dirty || busy) return;
+    if (busy || (!l && !canSave)) return;
     if (!l && noLine) { setAsk(true); return; }
     const ln = l || line;
     if (l) setLine(l);
     setAsk(false);
     setBusy(true); setErr("");
     const link = !linkChanged ? undefined : !pick ? null : pick.kind === "order" ? { kind: "order", orderId: pick.id } : { kind: "chat", chatId: pick.id, chatName: pick.name, username: pick.username };
-    try { await onPick({ ...(ln !== (job.line || null) || (linkChanged && ln) ? { line: ln } : {}), ...(note.trim() !== (job.note || "") ? { note: note.trim() } : {}), ...(link !== undefined ? { link } : {}), ...(chDirty ? { chala: chNow.on ? { total: Number(chNow.total) || null } : null } : {}) }); }
+    const body = { ...(ln !== (job.line || null) || (linkChanged && ln) ? { line: ln } : {}), ...(note.trim() !== (job.note || "") ? { note: note.trim() } : {}), ...(link !== undefined ? { link } : {}), ...(chDirty ? { chala: chNow.on ? { total: Number(chNow.total) || null } : null } : {}) };
+    if (!Object.keys(body).length) return onClose();
+    try { await onPick(body); }
     catch (e) { setErr(e.message || "Saqlab bo'lmadi"); setBusy(false); }
   }
 
@@ -110,12 +113,6 @@ export function RipLinkPicker({ jobs, chala = {}, orders = [], leads = [], onPic
               <b style={{ wordBreak: "break-word", color: THEME.text }}>{many ? `${nf(jobs.reduce((a, j) => a + (Number(j.m2) || 0), 0))} m²` : job.name}</b>
               <div style={{ fontSize: 12.5, color: THEME.muted }}>{many ? `${jobs.length} ta fayl` : <>{job.w ? `${job.w} × ${job.h} mm · ` : ""}{nf(job.m2)} m² · RIP {ddmm(rd)} {hmOf(job)}</>}</div>
             </div>
-          </div>
-          <div role="group" aria-label="Yo'nalish" style={{ display: "flex", gap: 8 }}>
-            {["UVIXPRINT", "UVONYX"].map((l) => {
-              const on = line === l, c = lineColor(l, THEME.isDark);
-              return <button key={l} type="button" data-pick-line={l} aria-pressed={on} onClick={() => setLine(on ? null : l)} style={{ flex: 1, height: phone ? 44 : 38, borderRadius: 10, border: on ? `2px solid ${c}` : `1px solid ${THEME.border}`, background: on ? `${c}1F` : THEME.card, color: on ? c : THEME.muted, font: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>{lineLabel(l)}</button>;
-            })}
           </div>
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} aria-label="Izoh" data-testid="rip-note" placeholder="Izoh (ixtiyoriy), masalan: zal devori"
             style={{ height: phone ? 42 : 36, border: `1px solid ${THEME.border}`, borderRadius: 9, padding: "0 10px", font: "inherit", fontSize: phone ? 16 : 13.5, background: THEME.card, color: THEME.text, width: "100%", boxSizing: "border-box" }} />
@@ -179,7 +176,7 @@ export function RipLinkPicker({ jobs, chala = {}, orders = [], leads = [], onPic
             )}
           </div>
         )}
-        {ask && noLine ? (
+        {ask ? (
           <div role="alertdialog" aria-label="Yo'nalishni tanlang" data-testid="rip-ask-line" style={{ padding: "12px 16px 14px", borderTop: `1px solid ${THEME.border}` }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
               <b style={{ flex: 1, fontSize: 14.5, color: THEME.text }}>{many ? `Bu ${jobs.length} ta fayl` : "Bu ish"} UVIX'nikimi yoki UVONYX'nikimi?</b>
@@ -190,10 +187,10 @@ export function RipLinkPicker({ jobs, chala = {}, orders = [], leads = [], onPic
             </div>
           </div>
         ) : <div style={{ padding: "11px 16px", borderTop: `1px solid ${THEME.border}`, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <p style={{ flex: phone ? "1 1 80px" : "1 1 200px", margin: 0, fontSize: 12.5, color: err ? THEME.roseText : THEME.muted }}>{err || [lineLabel(line), pick?.label].filter(Boolean).join(" · ") || "Yo'nalishni belgilang; buyurtma bo'lmasa, tanlamang"}</p>
+          <p style={{ flex: phone ? "1 1 80px" : "1 1 200px", margin: 0, fontSize: 12.5, color: err ? THEME.roseText : THEME.muted }}>{err || [lineLabel(line), pick?.label].filter(Boolean).join(" · ") || "Buyurtma bo'lmasa, tanlamang"}{!err && !noLine && <> <button type="button" data-testid="rip-line-change" onClick={() => setAsk(true)} style={{ border: 0, background: "none", padding: "6px 4px", color: THEME.violet, font: "inherit", fontWeight: 600, cursor: "pointer" }}>{line ? "yo'nalishni almashtirish" : "yo'nalish"}</button></>}</p>
           <button type="button" onClick={onClose} style={{ height: 36, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 10, padding: "0 12px", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>Bekor qilish</button>
-          <button type="button" data-testid="rip-picker-confirm" disabled={!dirty || busy} onClick={() => confirm()}
-            style={{ height: 36, border: 0, borderRadius: 10, background: dirty ? THEME.primarySolid : THEME.chip, color: dirty ? "#fff" : THEME.muted, fontWeight: 600, fontSize: 13, padding: "0 14px", cursor: dirty ? "pointer" : "default" }}>{busy ? "Saqlanmoqda…" : "Saqlash"}</button>
+          <button type="button" data-testid="rip-picker-confirm" disabled={!canSave || busy} onClick={() => confirm()}
+            style={{ height: 36, border: 0, borderRadius: 10, background: canSave ? THEME.primarySolid : THEME.chip, color: canSave ? "#fff" : THEME.muted, fontWeight: 600, fontSize: 13, padding: "0 14px", cursor: canSave ? "pointer" : "default" }}>{busy ? "Saqlanmoqda…" : "Saqlash"}</button>
         </div>}
       </div>
     </div>
