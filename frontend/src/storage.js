@@ -953,4 +953,5 @@ export const addRipRows = (importId, rows) => apiReq(`/rip/import/${importId}/ro
 export const finishRipImport = (importId) => apiReq(`/rip/import/${importId}/finish`, "POST", {});
 export const markRipJob = (id, patch) => apiReq(`/rip/jobs/${id}/mark`, "PUT", patch).then((d) => d.job);
 export const linkRipJob = (id, body) => apiReq(`/rip/jobs/${id}/link`, "PUT", body).then((d) => d.job);
+export const saveRipInfo = (id, body) => apiReq(`/rip/jobs/${id}/info`, "PUT", body).then((d) => d.job);
 export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").then((d) => d.job);

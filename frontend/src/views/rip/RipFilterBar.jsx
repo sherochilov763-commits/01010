@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import { THEME } from "../../theme.js";
-import { FORMATS, MARKS, PERIODS, ddmm, nf } from "./ripLib.js";
+import { FORMATS, MARKS, PERIODS, RIP_LINES, ddmm, nf } from "./ripLib.js";
 
 const MARK_TONE = { nolink: ["amberBg", "amberText"], q: ["#F1EBFC", "#6D28D9"], b: ["roseBg", "roseText"], o: ["#E6F4F1", "#0F766E"] };
 const tone = (k) => { const t = MARK_TONE[k]; if (!t) return [THEME.chip, THEME.mutedDark]; return t.map((x) => (x.startsWith("#") ? x : THEME[x])); };
@@ -15,7 +15,7 @@ export function periodLabel(per, custom) {
   return PERIODS.find((p) => p[0] === per)?.[1] || "";
 }
 
-export function RipFilterBar({ phone, q, onQ, per, onPer, custom, onCustom, mk, onMk, fmt, onFmt, counts, resultN, resultM2 }) {
+export function RipFilterBar({ phone, q, onQ, per, onPer, custom, onCustom, mk, onMk, fmt, onFmt, ln, onLn, lineCounts, counts, resultN, resultM2 }) {
   const [open, setOpen] = useState(null); // "per" | "fmt" | "sheet"
   const [range, setRange] = useState(custom);
   useEffect(() => { if (open === "per" || open === "sheet") setRange(custom); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -28,7 +28,7 @@ export function RipFilterBar({ phone, q, onQ, per, onPer, custom, onCustom, mk, 
   const pickPer = (k) => { onPer(k); if (open !== "sheet") setOpen(null); };
   const applyRange = () => { onCustom(range); onPer("custom"); if (open !== "sheet") setOpen(null); };
   const fmtLabel = FORMATS.find((f) => f[0] === fmt)?.[1] || "Hammasi";
-  const pills = [mk !== "all" && { k: "mk", t: MARKS.find((m) => m[0] === mk)?.[1], clear: () => onMk("all") }, fmt !== "all" && { k: "fmt", t: `Format: ${fmtLabel}`, clear: () => onFmt("all") }].filter(Boolean);
+  const pills = [ln !== "all" && { k: "ln", t: RIP_LINES.find((l) => l[0] === ln)?.[1], clear: () => onLn("all") }, mk !== "all" && { k: "mk", t: MARKS.find((m) => m[0] === mk)?.[1], clear: () => onMk("all") }, fmt !== "all" && { k: "fmt", t: `Format: ${fmtLabel}`, clear: () => onFmt("all") }].filter(Boolean);
 
   const ctl = { height: 36, display: "inline-flex", alignItems: "center", gap: 8, padding: "0 12px", borderRadius: 8, border: `1px solid ${THEME.border2}`, background: THEME.card, color: THEME.text, fontSize: 13, fontWeight: 600, cursor: "pointer", font: "inherit", whiteSpace: "nowrap" };
   const menu = { position: "absolute", left: 0, top: 42, zIndex: 60, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, boxShadow: THEME.shadowLg, padding: 6, display: "flex", flexDirection: "column" };
@@ -59,13 +59,13 @@ export function RipFilterBar({ phone, q, onQ, per, onPer, custom, onCustom, mk, 
         <button key={p.k} type="button" onClick={p.clear} aria-label={`Olib tashlash: ${p.t}`} data-testid={`rip-pill-${p.k}`}
           style={{ height: 28, display: "inline-flex", alignItems: "center", gap: 6, padding: "0 6px 0 10px", borderRadius: 999, border: 0, background: THEME.violetSoft, color: THEME.violet, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>{p.t}<X size={13} aria-hidden="true" /></button>
       ))}
-      <button type="button" onClick={() => { onMk("all"); onFmt("all"); }} style={{ height: 28, border: 0, background: "none", color: THEME.muted, fontSize: 12.5, fontWeight: 600, textDecoration: "underline", cursor: "pointer" }}>Tozalash</button>
+      <button type="button" onClick={() => { onMk("all"); onFmt("all"); onLn("all"); }} style={{ height: 28, border: 0, background: "none", color: THEME.muted, fontSize: 12.5, fontWeight: 600, textDecoration: "underline", cursor: "pointer" }}>Tozalash</button>
     </div>
   );
   const backdrop = open && <div aria-hidden="true" onClick={() => setOpen(null)} style={{ position: "fixed", inset: 0, zIndex: 55 }} />;
 
   if (phone) {
-    const extra = (mk !== "all" ? 1 : 0) + (fmt !== "all" ? 1 : 0);
+    const extra = (ln !== "all" ? 1 : 0) + (mk !== "all" ? 1 : 0) + (fmt !== "all" ? 1 : 0);
     const chip = (on) => ({ height: 40, borderRadius: 9, border: `1px solid ${on ? THEME.violet : THEME.border}`, background: on ? THEME.violetSoft : THEME.card, color: on ? THEME.violet : THEME.mutedDark, fontSize: 13, fontWeight: 600, cursor: "pointer", font: "inherit" });
     const head = { fontSize: 12, fontWeight: 600, color: THEME.muted };
     return (
@@ -85,7 +85,7 @@ export function RipFilterBar({ phone, q, onQ, per, onPer, custom, onCustom, mk, 
               <div style={{ width: 38, height: 4, borderRadius: 2, background: THEME.border2, margin: "0 auto" }} />
               <div style={{ display: "flex", alignItems: "center" }}>
                 <b style={{ fontSize: 17, flex: 1, color: THEME.text }}>Filtrlar</b>
-                <button type="button" onClick={() => { onPer("week"); onMk("all"); onFmt("all"); }} style={{ border: 0, background: "none", color: THEME.violet, fontSize: 14, fontWeight: 600, height: 44, cursor: "pointer" }}>Tozalash</button>
+                <button type="button" onClick={() => { onPer("week"); onMk("all"); onFmt("all"); onLn("all"); }} style={{ border: 0, background: "none", color: THEME.violet, fontSize: 14, fontWeight: 600, height: 44, cursor: "pointer" }}>Tozalash</button>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <span style={head}>Davr</span>
@@ -93,6 +93,12 @@ export function RipFilterBar({ phone, q, onQ, per, onPer, custom, onCustom, mk, 
                   {PERIODS.filter((p) => p[0] !== "custom").map(([k, t]) => <button key={k} type="button" data-period={k} style={chip(per === k)} onClick={() => pickPer(k)}>{t}</button>)}
                 </div>
                 {rangeBox}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={head}>Yo'nalish</span>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 6 }}>
+                  {RIP_LINES.map(([k, t]) => <button key={k} type="button" data-line={k} style={{ ...chip(ln === k), display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 10px" }} onClick={() => onLn(k)}>{t}<span style={{ fontSize: 12, opacity: 0.8 }}>{lineCounts[k] ?? 0}</span></button>)}
+                </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <span style={head}>Belgi</span>
@@ -141,6 +147,14 @@ export function RipFilterBar({ phone, q, onQ, per, onPer, custom, onCustom, mk, 
               </button>
             );
           })}
+        </div>
+        <div role="group" aria-label="Yo'nalish" data-testid="rip-lines" style={{ display: "flex", gap: 2, padding: 3, borderRadius: 9, background: THEME.chip }}>
+          {RIP_LINES.map(([k, t]) => (
+            <button key={k} type="button" data-line={k} aria-pressed={ln === k} onClick={() => onLn(k)}
+              style={{ height: 30, padding: "0 10px", border: 0, borderRadius: 7, background: ln === k ? THEME.card : "transparent", boxShadow: ln === k ? THEME.shadowSm : "none", fontSize: 13, fontWeight: 600, color: ln === k ? THEME.text : THEME.muted, display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", whiteSpace: "nowrap" }}>
+              {k === "all" ? "Yo'nalish: hammasi" : t}{k !== "all" && <span style={{ fontSize: 11, fontWeight: 700, color: THEME.muted }}>{lineCounts[k] ?? 0}</span>}
+            </button>
+          ))}
         </div>
         <div style={{ position: "relative" }}>
           <button type="button" data-testid="rip-format" aria-expanded={open === "fmt"} onClick={() => setOpen(open === "fmt" ? null : "fmt")} style={{ ...ctl, fontWeight: 500, color: THEME.muted }}>

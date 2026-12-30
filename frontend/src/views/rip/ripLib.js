@@ -35,6 +35,10 @@ export const counted = (j) => printed(j) && !j.brak && !j.namuna;
 export const sumM2 = (list) => list.reduce((s, j) => s + (Number(j.m2) || 0), 0);
 
 export const MARKS = [["all", "Hammasi"], ["nolink", "Bog'lanmagan"], ["q", "Qayta RIP"], ["b", "Brak"], ["o", "Namuna (obrazets)"]];
+// Yo'nalish: ishning o'z belgisi yoki bog'langan buyurtmaniki (server qo'yib beradi)
+export const RIP_LINES = [["all", "Hammasi"], ["UVIXPRINT", "UVIX"], ["UVONYX", "UVONYX"], ["none", "Belgisiz"]];
+export const lineLabel = (l) => (l === "UVONYX" ? "UVONYX" : l === "UVIXPRINT" ? "UVIX" : "");
+export const lineOk = (j, ln) => !ln || ln === "all" || (ln === "none" ? !j.line : j.line === ln);
 export function markOk(j, mk) {
   if (mk === "nolink") return !j.link && printed(j) && !j.namuna;
   if (mk === "q") return j.qayta === true || j.suggestQayta;

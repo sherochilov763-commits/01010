@@ -31,6 +31,8 @@ const sizeKey = (name, w, h) => `${normName(name)}|${w}|${h}`;
 const rowKey = (name, at, w, h) => `${normName(name)}|${at}|${w}|${h}`;
 // PRN'ning «.prn.bmp» nusxasi va rasmlar ham saqlanadi (format filtri uchun), lekin Qayta RIP taklifi faqat PRN uchun
 const isPrn = (name) => !/\.(bmp|tiff?|jpe?g|png|webp)$/i.test(String(name || "").trim());
+const LINES = ["UVIXPRINT", "UVONYX"];
+const orderLine = (o) => (o?.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
 const m2Of = (w, h) => Math.round((w * h) / 1e6 * 10000) / 10000;
 
 function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
@@ -71,6 +73,8 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
   `);
   // 2026-12-20: «Namuna (obrazets)» belgisi — eski bazaga ustun qo'shiladi
   if (!db.prepare("PRAGMA table_info(rip_jobs)").all().some((c) => c.name === "namuna")) db.exec("ALTER TABLE rip_jobs ADD COLUMN namuna INTEGER NOT NULL DEFAULT 0");
+  // 2026-12-30: yo'nalish (UVIXPRINT / UVONYX) va CRM'da yozilgan izoh. NULL izoh — Excel'dagi izoh ko'rinadi
+  for (const c of ["line", "izoh"]) if (!db.prepare("PRAGMA table_info(rip_jobs)").all().some((x) => x.name === c)) db.exec(`ALTER TABLE rip_jobs ADD COLUMN ${c} TEXT`);
   const q = {
     all: db.prepare("SELECT * FROM rip_jobs ORDER BY at DESC, id DESC"),
     byId: db.prepare("SELECT * FROM rip_jobs WHERE id = ?"),
@@ -80,6 +84,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
       VALUES (@ukey, @skey, @name, @at, @w, @h, @m2, @dpi, @note, @thumb, @import_id, @created_at)`),
     mark: db.prepare("UPDATE rip_jobs SET qayta = @qayta, brak = @brak, namuna = @namuna, updated_at = @t WHERE id = @id"),
     link: db.prepare("UPDATE rip_jobs SET link = @link, updated_at = @t WHERE id = @id"),
+    info: db.prepare("UPDATE rip_jobs SET line = @line, izoh = @izoh, link = @link, updated_at = @t WHERE id = @id"),
     thumb: db.prepare("UPDATE rip_jobs SET thumb = @thumb, updated_at = @t WHERE id = @id AND (thumb IS NULL OR thumb = '')"),
     impNew: db.prepare("INSERT INTO rip_imports (at, by, file, d_from, d_to, total) VALUES (?, ?, ?, ?, ?, ?)"),
     impGet: db.prepare("SELECT * FROM rip_imports WHERE id = ?"),
@@ -93,7 +98,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     let link = null;
     try { link = r.link ? JSON.parse(r.link) : null; } catch { link = null; }
     return {
-      id: r.id, name: r.name, at: r.at, w: r.w, h: r.h, m2: r.m2, dpi: r.dpi, note: r.note,
+      id: r.id, name: r.name, at: r.at, w: r.w, h: r.h, m2: r.m2, dpi: r.dpi, note: r.izoh ?? r.note, line: LINES.includes(r.line) ? r.line : null,
       thumb: r.thumb ? `/api/photos/${r.thumb}` : null,
       qayta: r.qayta === null || r.qayta === undefined ? null : !!r.qayta, brak: !!r.brak, namuna: !!r.namuna, link,
       importId: r.import_id || null,
@@ -206,12 +211,24 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return shape(q.byId.get(id));
   }
 
+  // Yo'nalish, izoh va bog'lanish — bitta saqlash; berilmagani (undefined) o'zgarmaydi
+  function setInfo(id, { line, note, link }) {
+    const r = q.byId.get(id);
+    if (!r) return null;
+    q.info.run({
+      line: line === undefined ? r.line : LINES.includes(line) ? line : null,
+      izoh: note === undefined ? r.izoh : clip(note, 300),
+      link: link === undefined ? r.link : link ? JSON.stringify(link) : null, t: iso(), id,
+    });
+    return shape(q.byId.get(id));
+  }
+
   // Zaxiradan tiklash: yo'q ishlar qaytadi, borlarining bog'lanishi va belgilari zaxiradagidek bo'ladi.
   // Zaxirada yo'q (keyin yuklangan) ishlar O'CHMAYDI. Chaqiruvchi tranzaksiya ichida.
   function restore({ jobs = [], imports = [] }) {
-    const cols = ["ukey", "skey", "name", "at", "w", "h", "m2", "dpi", "note", "thumb", "import_id", "created_at", "qayta", "brak", "namuna", "link", "updated_at"];
+    const cols = ["ukey", "skey", "name", "at", "w", "h", "m2", "dpi", "note", "thumb", "import_id", "created_at", "qayta", "brak", "namuna", "link", "updated_at", "line", "izoh"];
     const ins = db.prepare(`INSERT INTO rip_jobs (${cols.join(", ")}) VALUES (${cols.map((c) => `@${c}`).join(", ")})
-      ON CONFLICT(ukey) DO UPDATE SET qayta = excluded.qayta, brak = excluded.brak, namuna = excluded.namuna, link = excluded.link, updated_at = excluded.updated_at`);
+      ON CONFLICT(ukey) DO UPDATE SET qayta = excluded.qayta, brak = excluded.brak, namuna = excluded.namuna, link = excluded.link, line = excluded.line, izoh = excluded.izoh, updated_at = excluded.updated_at`);
     const impSame = db.prepare("SELECT id FROM rip_imports WHERE at = ? AND total = ?");
     const impIns = db.prepare("INSERT INTO rip_imports (at, by, file, d_from, d_to, total, added, skipped, done) VALUES (@at, @by, @file, @d_from, @d_to, @total, @added, @skipped, @done)");
     const impId = new Map();
@@ -220,7 +237,7 @@ function createRipArchive({ db, uploadsDir, now = () => new Date() }) {
     return jobs.length;
   }
 
-  return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, cleanRow, MAX_ROWS_PER_CALL };
+  return { restore, list, lastImport, check, startImport, addRows, finishImport, setMark, setLink, setInfo, cleanRow, MAX_ROWS_PER_CALL };
 }
 
 // 218: buyurtmaga bog'langan ishda mijoz, ish nomi va raqam doim buyurtmadagidek (keyin o'zgartirilsa ham)
@@ -228,7 +245,7 @@ function withOrders(jobs, orders) {
   const by = new Map((orders || []).filter((o) => o && !o.deletedAt).map((o) => [String(o.id), o]));
   return jobs.map((j) => {
     const o = j.link?.kind === "order" ? by.get(String(j.link.orderId)) : null;
-    return o ? { ...j, link: { ...j.link, orderNumber: clip(o.orderNumber, 40), client: clip(o.customer, 120), title: clip(o.title || o.materialType, 120) } } : j;
+    return o ? { ...j, line: j.line || orderLine(o), link: { ...j.link, orderNumber: clip(o.orderNumber, 40), client: clip(o.customer, 120), title: clip(o.title || o.materialType, 120) } } : j;
   });
 }
 // 218: buyurtma kartasi uchun — { [orderId]: [ishlar] }; faqat xodim ko'ra oladigan yo'nalish
@@ -246,6 +263,8 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
   const view = [requireAuth, requirePerm("rip.view")];
   const edit = [requireAuth, requirePerm("rip.edit")];
   const idOf = (req) => { const n = Number(req.params.id); return Number.isInteger(n) && n > 0 ? n : null; };
+
+  const full = (job) => withOrders([job], readOrders())[0];
 
   app.get("/api/rip/jobs", ...view, (req, res) => res.json({ jobs: withOrders(rip.list(), readOrders()), lastImport: rip.lastImport() }));
   app.get("/api/rip/by-order", requireAuth, requirePerm("orders.view"), (req, res) => res.json({ orders: byOrder(rip.list(), readOrders(), req.lineScope || null) }));
@@ -284,22 +303,42 @@ function registerRipArchive(app, { rip, requireAuth, requirePerm, readOrders }) 
   });
   // Bog'lash: buyurtma — server o'zi bazadan topadi (raqam va mijoz brauzerdan olinmaydi); Telegram — chat ID va nomi
   app.put("/api/rip/jobs/:id/link", ...edit, (req, res) => {
-    const id = idOf(req), b = req.body || {};
-    let link = null;
+    const id = idOf(req);
+    const m = makeLink(req.body || {}, req);
+    if (m.error) return res.status(400).json(m);
+    const job = id ? rip.setLink(id, m.link) : null;
+    if (!job) return res.status(404).json({ error: "not_found" });
+    res.json({ job: full(job) });
+  });
+  // Bitta oynadan: yo'nalish + izoh + (ixtiyoriy) bog'lash. link: null — bog'lash olib tashlanadi, berilmasa — tegilmaydi
+  app.put("/api/rip/jobs/:id/info", ...edit, (req, res) => {
+    const id = idOf(req), b = req.body || {}, p = {};
+    if (b.line !== undefined) { if (b.line !== null && !LINES.includes(b.line)) return res.status(400).json({ error: "bad_line" }); p.line = b.line; }
+    if (b.note !== undefined) { if (typeof b.note !== "string") return res.status(400).json({ error: "bad_note" }); p.note = b.note; }
+    if (b.link !== undefined) {
+      const m = b.link === null ? { link: null } : makeLink(b.link, req);
+      if (m.error) return res.status(400).json(m);
+      p.link = m.link;
+    }
+    if (!id || !Object.keys(p).length) return res.status(400).json({ error: "bad_request" });
+    const job = rip.setInfo(id, p);
+    if (!job) return res.status(404).json({ error: "not_found" });
+    res.json({ job: full(job) });
+  });
+  function makeLink(b, req) {
     const base = { by: clip(req.user?.name, 80), at: new Date().toISOString() };
     if (b.kind === "order") {
       const o = (readOrders() || []).find((x) => x && !x.deletedAt && String(x.id) === String(b.orderId || ""));
-      if (!o) return res.status(400).json({ error: "no_order", message: "Buyurtma topilmadi" });
-      link = { kind: "order", orderId: String(o.id), orderNumber: clip(o.orderNumber, 40), client: clip(o.customer, 120), title: clip(o.title || o.materialType, 120), ...base };
-    } else if (b.kind === "chat") {
+      if (!o) return { error: "no_order", message: "Buyurtma topilmadi" };
+      return { link: { kind: "order", orderId: String(o.id), orderNumber: clip(o.orderNumber, 40), client: clip(o.customer, 120), title: clip(o.title || o.materialType, 120), ...base } };
+    }
+    if (b.kind === "chat") {
       const chatId = clip(b.chatId, 60);
-      if (!chatId || !/^[\w:.-]+$/.test(chatId)) return res.status(400).json({ error: "bad_chat" });
-      link = { kind: "chat", chatId, client: clip(b.chatName, 120) || "Telegram", username: clip(b.username, 60).replace(/^@/, ""), ...base };
-    } else return res.status(400).json({ error: "bad_kind" });
-    const job = rip.setLink(id, link);
-    if (!job) return res.status(404).json({ error: "not_found" });
-    res.json({ job });
-  });
+      if (!chatId || !/^[\w:.-]+$/.test(chatId)) return { error: "bad_chat" };
+      return { link: { kind: "chat", chatId, client: clip(b.chatName, 120) || "Telegram", username: clip(b.username, 60).replace(/^@/, ""), ...base } };
+    }
+    return { error: "bad_kind" };
+  }
   app.delete("/api/rip/jobs/:id/link", ...edit, (req, res) => {
     const id = idOf(req);
     const job = id ? rip.setLink(id, null) : null;

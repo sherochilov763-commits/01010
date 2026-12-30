@@ -1,4 +1,5 @@
 // RipLinkPicker.jsx — «Ishni bog'lash» oynasi: RIP ishini buyurtmaga yoki Telegram chatga qo'lda bog'lash.
+// 2026-12-30: yo'nalish (UVIX / UVONYX) va izoh ham shu yerda; buyurtma tanlash shart emas.
 // Yorliqlar: Buyurtmalar · Telegram. RIP sanasidan ±3 kun (±7, Hammasi) va mijoz qidiruvi. Rasm o'xshatish, foiz yo'q.
 import { useEffect, useMemo, useState } from "react";
 import { Send, X } from "lucide-react";
@@ -6,7 +7,8 @@ import { THEME } from "../../theme.js";
 import { Avatar, useIsMobile } from "../../components/ui.jsx";
 import { orderTitle } from "../../components/OrderVisual.jsx";
 import { fetchActiveChats, fetchTelegramChats } from "../../storage.js";
-import { dayDiff, dayOf, ddmm, hmOf, nf } from "./ripLib.js";
+import { lineColor, lineOfOrder } from "../../lib/lines.js";
+import { dayDiff, dayOf, ddmm, hmOf, lineLabel, nf } from "./ripLib.js";
 
 const RANGES = [["3", "RIP sanasi ±3 kun"], ["7", "±7 kun"], ["all", "Hammasi"]];
 const addDays = (k, n) => { const d = new Date(`${k}T00:00:00`); d.setDate(d.getDate() + n); return d; };
@@ -16,7 +18,12 @@ export function RipLinkPicker({ job, orders = [], leads = [], onPick, onClose })
   const [tab, setTab] = useState("o");
   const [rg, setRg] = useState("3");
   const [q, setQ] = useState("");
-  const [pick, setPick] = useState(null);
+  const was = job.link ? { kind: job.link.kind, id: String(job.link.orderId || job.link.chatId), name: job.link.client, username: job.link.username, label: `${job.link.client || "Mijoz"} · ${job.link.orderNumber ? `#${job.link.orderNumber}` : "Telegram"}` } : null;
+  const [pick, setPickRaw] = useState(was);
+  const [line, setLine] = useState(job.line || null);
+  const [note, setNote] = useState(job.note || "");
+  // Tanlangan qator yana bosilsa — tanlov olinadi; buyurtma tanlansa yo'nalish o'shaniki bo'ladi (o'zgartirsa bo'ladi)
+  const setPick = (p, l) => { const off = pick && p && pick.kind === p.kind && String(pick.id) === String(p.id); setPickRaw(off ? null : p); if (!off && l) setLine(l); };
   const [chats, setChats] = useState(null);
   const [active, setActive] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -54,11 +61,14 @@ export function RipLinkPicker({ job, orders = [], leads = [], onPick, onClose })
     return base.filter((c) => !s || `${c.name} ${c.username}`.toLowerCase().includes(s)).slice(0, 80);
   }, [chats, active, rg, s, leadByChat]);
 
+  const linkChanged = (pick ? `${pick.kind}:${pick.id}` : "") !== (was ? `${was.kind}:${was.id}` : "");
+  const dirty = linkChanged || line !== (job.line || null) || note.trim() !== (job.note || "");
   async function confirm() {
-    if (!pick || busy) return;
+    if (!dirty || busy) return;
     setBusy(true); setErr("");
-    try { await onPick(pick.kind === "order" ? { kind: "order", orderId: pick.id } : { kind: "chat", chatId: pick.id, chatName: pick.name, username: pick.username }); }
-    catch (e) { setErr(e.message || "Bog'lab bo'lmadi"); setBusy(false); }
+    const link = !linkChanged ? undefined : !pick ? null : pick.kind === "order" ? { kind: "order", orderId: pick.id } : { kind: "chat", chatId: pick.id, chatName: pick.name, username: pick.username };
+    try { await onPick({ ...(line !== (job.line || null) ? { line } : {}), ...(note.trim() !== (job.note || "") ? { note: note.trim() } : {}), ...(link !== undefined ? { link } : {}) }); }
+    catch (e) { setErr(e.message || "Saqlab bo'lmadi"); setBusy(false); }
   }
 
   const row = (on) => ({ display: "flex", alignItems: "center", gap: 11, width: "100%", padding: "9px 11px", border: `1px solid ${on ? THEME.violet : THEME.border}`, borderRadius: 10, background: on ? THEME.violetSoft : THEME.card, textAlign: "left", cursor: "pointer", color: THEME.text, font: "inherit" });
@@ -82,9 +92,17 @@ export function RipLinkPicker({ job, orders = [], leads = [], onPick, onClose })
               <div style={{ fontSize: 12.5, color: THEME.muted }}>{job.w ? `${job.w} × ${job.h} mm · ` : ""}{nf(job.m2)} m² · RIP {ddmm(rd)} {hmOf(job)}</div>
             </div>
           </div>
+          <div role="group" aria-label="Yo'nalish" style={{ display: "flex", gap: 8 }}>
+            {["UVIXPRINT", "UVONYX"].map((l) => {
+              const on = line === l, c = lineColor(l, THEME.isDark);
+              return <button key={l} type="button" data-pick-line={l} aria-pressed={on} onClick={() => setLine(on ? null : l)} style={{ flex: 1, height: phone ? 44 : 38, borderRadius: 10, border: on ? `2px solid ${c}` : `1px solid ${THEME.border}`, background: on ? `${c}1F` : THEME.card, color: on ? c : THEME.muted, font: "inherit", fontSize: 14, fontWeight: 700, cursor: "pointer" }}>{lineLabel(l)}</button>;
+            })}
+          </div>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} aria-label="Izoh" data-testid="rip-note" placeholder="Izoh (ixtiyoriy), masalan: zal devori"
+            style={{ height: phone ? 42 : 36, border: `1px solid ${THEME.border}`, borderRadius: 9, padding: "0 10px", font: "inherit", fontSize: phone ? 16 : 13.5, background: THEME.card, color: THEME.text, width: "100%", boxSizing: "border-box" }} />
           <div role="tablist" style={{ display: "flex", gap: 4, padding: 3, borderRadius: 9, background: THEME.chip }}>
             {[["o", "Buyurtmalar"], ["t", "Telegram"]].map(([k, t]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`rip-picker-tab-${k}`} onClick={() => { setTab(k); setPick(null); setQ(""); }}
+              <button key={k} type="button" role="tab" aria-selected={tab === k} data-testid={`rip-picker-tab-${k}`} onClick={() => { setTab(k); setQ(""); }}
                 style={{ flex: 1, border: 0, borderRadius: 7, padding: "6px 10px", fontSize: 13, fontWeight: 600, cursor: "pointer", background: tab === k ? THEME.card : "transparent", color: tab === k ? THEME.text : THEME.muted, boxShadow: tab === k ? THEME.shadowSm : "none" }}>{t}</button>
             ))}
           </div>
@@ -99,14 +117,15 @@ export function RipLinkPicker({ job, orders = [], leads = [], onPick, onClose })
           {list === null && <div style={{ padding: 20, textAlign: "center", color: THEME.muted }}>Yuklanmoqda…</div>}
           {list && !list.length && <div style={{ padding: 20, textAlign: "center", color: THEME.muted, border: `1px dashed ${THEME.border}`, borderRadius: 10 }}>Bu oraliqda topilmadi — «Hammasi»ni bosing</div>}
           {tab === "o" && orderRows.map((o) => {
-            const on = pick?.kind === "order" && pick.id === o.id;
+            const on = pick?.kind === "order" && String(pick.id) === String(o.id);
             return (
-              <button key={o.id} type="button" data-testid="rip-pick-order" style={row(on)} onClick={() => setPick({ kind: "order", id: o.id, label: `${o.customer || "Mijoz"} · #${o.orderNumber || ""}` })}>
+              <button key={o.id} type="button" data-testid="rip-pick-order" style={row(on)} onClick={() => setPick({ kind: "order", id: o.id, label: `${o.customer || "Mijoz"} · #${o.orderNumber || ""}` }, lineOfOrder(o))}>
                 {radio(on)}
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <b style={{ display: "block", fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</b>
                   <span style={{ fontSize: 12, color: THEME.muted }}>{o.orderNumber} · {o.customer || "—"}{o.place ? ` · ${o.place}` : ""}</span>
                 </span>
+                <span style={{ fontSize: 11, fontWeight: 700, color: lineColor(lineOfOrder(o), THEME.isDark) }}>{lineLabel(lineOfOrder(o))}</span>
                 <em style={{ fontStyle: "normal", fontSize: 12, color: THEME.dim, whiteSpace: "nowrap" }}>{o.date ? ddmm(String(o.date).slice(0, 10)) : ""}</em>
               </button>
             );
@@ -127,10 +146,10 @@ export function RipLinkPicker({ job, orders = [], leads = [], onPick, onClose })
           })}
         </div>
         <div style={{ padding: "11px 16px", borderTop: `1px solid ${THEME.border}`, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <p style={{ flex: "1 1 200px", margin: 0, fontSize: 12.5, color: err ? THEME.roseText : THEME.muted }}>{err || (pick ? `Bog'lanadi: ${pick.label}` : "Buyurtma yoki Telegram chatni tanlang")}</p>
+          <p style={{ flex: phone ? "1 1 80px" : "1 1 200px", margin: 0, fontSize: 12.5, color: err ? THEME.roseText : THEME.muted }}>{err || [lineLabel(line), pick?.label].filter(Boolean).join(" · ") || "Yo'nalishni belgilang; buyurtma bo'lmasa, tanlamang"}</p>
           <button type="button" onClick={onClose} style={{ height: 36, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 10, padding: "0 12px", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>Bekor qilish</button>
-          <button type="button" data-testid="rip-picker-confirm" disabled={!pick || busy} onClick={confirm}
-            style={{ height: 36, border: 0, borderRadius: 10, background: pick ? THEME.primarySolid : THEME.chip, color: pick ? "#fff" : THEME.muted, fontWeight: 600, fontSize: 13, padding: "0 14px", cursor: pick ? "pointer" : "default" }}>{busy ? "Bog'lanmoqda…" : "Bog'lash"}</button>
+          <button type="button" data-testid="rip-picker-confirm" disabled={!dirty || busy} onClick={confirm}
+            style={{ height: 36, border: 0, borderRadius: 10, background: dirty ? THEME.primarySolid : THEME.chip, color: dirty ? "#fff" : THEME.muted, fontWeight: 600, fontSize: 13, padding: "0 14px", cursor: dirty ? "pointer" : "default" }}>{busy ? "Saqlanmoqda…" : "Saqlash"}</button>
         </div>
       </div>
     </div>
