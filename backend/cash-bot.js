@@ -466,22 +466,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       for (const p of parts) {
         let orderId = p.orderId, created = false;
         if (p.kind === "new") {
-          const x = quotes.createBareOrder({ customer: p.customer, telegramUsername: p.tg.telegramUsername, price: p.price, paid: 0, line, user: emp, comment: "Taqsimlash" });
-          const os = list("uvix:orders");
-          const o = os.find((y) => y && y.id === x.order.id);
-          // 194: chatdan ochilgan — mavjud lidga ulanadi (yangi lid o'chiriladi) yoki yangi lidga chat yoziladi
-          const leads = list("uvix:leads");
-          const old = p.tg.leadId && leads.find((l) => l && l.id === p.tg.leadId && !l.deletedAt);
-          const fresh = leads.find((l) => l && l.id === x.lead?.id);
-          if (o) {
-            o.date = p.date; o.title = p.title; o.source = "split";
-            if (p.tg.telegramChatId) o.telegramChatId = p.tg.telegramChatId;
-            if (old) { o.leadId = old.id; o.customer = old.customer || o.customer; old.orderIds = [...new Set([...(old.orderIds || []), o.id])]; if (!old.orderId) old.orderId = o.id; }
-            write("uvix:orders", os);
-          }
-          if (old && fresh) write("uvix:leads", leads.filter((l) => l !== fresh));
-          else if (fresh) { if (p.tg.telegramChatId) fresh.telegramChatId = p.tg.telegramChatId; if (p.tg.phone) fresh.phone = p.tg.phone; fresh.orderId = x.order.id; write("uvix:leads", leads); }
-          orderId = x.order.id; created = true;
+          orderId = quotes.openSplitOrder({ customer: p.customer, title: p.title, price: p.price, line, date: p.date, user: emp, comment: "Taqsimlash", ...p.tg }).id; created = true;
         }
         const y = quotes.payOrderCash(orderId, p.amount, emp, `Naqd · taqsimlangan (${String(r.note || "Boshqa kirim").slice(0, 40)})`, r.date, "split");
         done.push({ orderId, orderNumber: y.order.orderNumber, customer: y.order.customer, paymentId: y.payment.id, amount: p.amount, ...(created ? { created: true } : {}), ...(p.chatId ? { chatId: p.chatId } : {}) });

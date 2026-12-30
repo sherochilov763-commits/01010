@@ -744,6 +744,8 @@ const chatLink = require("./chat-link").createChatLink({
   },
 });
 require("./chat-link").registerChatLink(app, { chatLink, requireAuth, requireStaff, chatAllowed });
+// Kartaga tushgan bitta kirimni bir nechta buyurtmaga taqsimlash
+require("./card-split")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi });
 require("./cash-bot")(app, { atomic, getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, webAppUrl: () => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null), onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
 
 // ==================== KV kirish huquqlari ====================

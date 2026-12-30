@@ -1,0 +1,109 @@
+// card-split.js — kartaga tushgan BITTA kirimni bir nechta buyurtmaga taqsimlash (tasdiqlangan chizma, 2026-12-30).
+//   PUT /api/card-tx/:id/split { parts: [{ orderId, amount } | { new: { customer, title, price, line, leadId? }, amount }] }
+// Bank yozuvi (summa, sana) o'zgarmaydi. Har ulush — buyurtmaning karta to'lovi (fakt: shu karta xabari).
+// Kartada: split: [{ orderId, orderNumber, customer, title, paymentId, amount, prevDate? }]; orderId = birinchi ulush —
+// shuning uchun eski yo'llar (bitta buyurtmaga bog'lash, Sverka, taklif) uni bog'langan deb biladi va to'liq summasini qayta yozmaydi.
+// Qolgani: amount − ulushlar. Qayta yuborilsa — o'zgarmagan ulush joyida qoladi, qolgani almashtiriladi; [] — hammasi yechiladi.
+const KEY = "uvix:cardTx", MAX = 40;
+const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("ru-RU").replace(/[\s\u00a0\u202f,]/g, " ");
+const day = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+const isKarta = (p) => p.paymentType === "karta";
+
+// Buyurtmada to'lov o'chirilgan bo'lsa — ulush ham yo'q (buyurtma topilmasa — tegilmaydi)
+function liveParts(split, orders) {
+  return (Array.isArray(split) ? split : []).filter((s) => {
+    const o = orders.find((x) => x && x.id === s.orderId);
+    return !o || (o.payments || []).some((p) => p && p.id === s.paymentId && !p.deletedAt);
+  });
+}
+
+module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes }) {
+  const read = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
+  const write = (k, v) => upsertStmt.run(k, JSON.stringify(v));
+  const orders = () => { const v = read("uvix:orders", []); return Array.isArray(v) ? v : []; };
+
+  function drop(s, user) {
+    if (!s.prevDate) return quotes.undoCashPayment(s.orderId, s.paymentId, user);
+    // CRM'dagi kutilayotgan to'lov tasdiqlangan edi — o'chmaydi, yana «kutilmoqda» bo'ladi
+    const os = orders();
+    const p = (os.find((o) => o && o.id === s.orderId)?.payments || []).find((x) => x && x.id === s.paymentId);
+    if (p) { delete p.fact; p.date = s.prevDate; write("uvix:orders", os); }
+  }
+  function put(orderId, amount, it, user) {
+    const date = day(it.at), at = new Date().toISOString();
+    const fact = { by: "card", ref: it.id, card: it.card || "", at, who: user.name, split: true };
+    const os = orders();
+    const o = os.find((x) => x && x.id === orderId && !x.deletedAt);
+    if (!o) throw Object.assign(new Error("Buyurtma topilmadi"), { status: 404 });
+    const pend = (o.payments || []).find((p) => p && !p.deletedAt && !p.fact && isKarta(p) && Math.round(Number(p.amount)) === amount);
+    const base = { orderId, orderNumber: o.orderNumber || "", customer: o.customer || "", title: String(o.title || o.materialType || "").slice(0, 80), amount };
+    if (pend) {
+      const prevDate = pend.date || date;
+      pend.fact = fact; pend.date = date;
+      write("uvix:orders", os);
+      return { ...base, paymentId: pend.id, prevDate };
+    }
+    const x = quotes.payOrderCash(orderId, amount, user, `Karta${it.card ? ` ••${it.card}` : ""} · taqsimlangan`, date, "split", fact);
+    return { ...base, paymentId: x.payment.id };
+  }
+
+  app.put("/api/card-tx/:id/split", requireAuth, requireAdmin, atomic.route((req, res) => {
+    const bad = (code, message, status = 400) => res.status(status).json({ error: code, message });
+    const user = { id: req.user.id, name: req.user.name || "Rahbar", role: "admin" };
+    const state = read(KEY, null);
+    const it = (Array.isArray(state?.items) ? state.items : []).find((x) => x && x.id === req.params.id);
+    if (!it) return bad("not_found", "Yozuv topilmadi", 404);
+    if (it.dir !== "in") return bad("not_income", "Faqat kirim taqsimlanadi");
+    if (it.currency && it.currency !== "UZS") return bad("currency", "Faqat so'mdagi kirim taqsimlanadi");
+    if (it.txId || it.personal) return bad("busy", "Bu yozuv boshqa joyga belgilangan — avval belgini oling", 409);
+    const had = Array.isArray(it.split) && it.split.length;
+    if (it.orderId && !had) return bad("linked", "Bu kirim bitta buyurtmaga bog'langan — avval bog'lanishni oling", 409);
+    const raw = req.body?.parts;
+    if (!Array.isArray(raw) || raw.length > MAX) return bad("bad_parts", `Ko'pi bilan ${MAX} ta buyurtma`);
+    const total = Math.round(Number(it.amount) || 0);
+    const want = [], seen = new Set();
+    for (const [i, p] of raw.entries()) {
+      const amount = Math.round(Number(p?.amount) || 0);
+      if (!(amount > 0)) return bad("bad_amount", `${i + 1}-qator: summani kiriting`);
+      if (p.new) {
+        const n = p.new, price = Math.round(Number(n.price) || 0);
+        const customer = String(n.customer || "").trim().slice(0, 120), title = String(n.title || "").trim().slice(0, 160);
+        if (!customer || !title) return bad("bad_new", `${i + 1}-qator: mijoz va ish nomini yozing`);
+        if (!["UVIXPRINT", "UVONYX"].includes(n.line)) return bad("bad_new", `${i + 1}-qator: UVIX yoki UVONYX tanlang`);
+        if (!(price > 0) || amount > price) return bad("bad_new", `${i + 1}-qator: narx to'lovdan (${fmt(amount)}) kam bo'lmasin`);
+        want.push({ amount, open: { customer, title, price, line: n.line, leadId: String(n.leadId || "").slice(0, 60) } });
+      } else {
+        const orderId = String(p?.orderId || "");
+        if (!orderId || seen.has(orderId)) return bad("bad_order", `${i + 1}-qator: buyurtma ${orderId ? "ikki marta yozilgan" : "tanlanmagan"}`);
+        seen.add(orderId); want.push({ amount, orderId });
+      }
+    }
+    const sum = want.reduce((a, p) => a + p.amount, 0);
+    if (sum > total) return bad("over_total", `Taqsimlangan (${fmt(sum)}) kirimdan (${fmt(total)}) ko'p`);
+    const old = liveParts(it.split, orders());
+    const touched = new Set(old.map((s) => s.orderId));
+    const out = [];
+    try {
+      const keep = new Map();
+      for (const s of old) {
+        const w = want.find((x) => x.orderId === s.orderId);
+        if (w && w.amount === s.amount) keep.set(s.orderId, s); else drop(s, user);
+      }
+      for (const w of want) {
+        if (w.orderId && keep.has(w.orderId)) { out.push(keep.get(w.orderId)); continue; }
+        const orderId = w.orderId || quotes.openSplitOrder({ ...w.open, date: day(it.at), user, comment: "Karta taqsimoti" }).id;
+        out.push({ ...put(orderId, w.amount, it, user), ...(w.open ? { created: true } : {}) });
+        touched.add(orderId);
+      }
+    } catch (e) { return bad("bad_request", e.message, e.status || 400); }
+    it.split = out.length ? out : null;
+    it.orderId = out[0]?.orderId || null;
+    it.paymentId = out[0]?.paymentId || null;
+    it.label = !out.length ? null : out.length === 1 ? `${out[0].orderNumber} · ${out[0].customer}` : `${out.length} ta buyurtmaga bo'lindi`;
+    it.updatedAt = new Date().toISOString(); it.updatedBy = user.name;
+    write(KEY, state);
+    const { sig, ...item } = it; // eslint-disable-line no-unused-vars
+    res.json({ ok: true, item, rest: total - sum, orders: orders().filter((o) => o && touched.has(o.id)) });
+  }));
+};
+module.exports.liveParts = liveParts;

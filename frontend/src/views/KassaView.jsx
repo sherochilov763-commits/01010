@@ -5,9 +5,11 @@ import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, ChevronDown, C
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
-import { bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, fetchPaySuggest, linkCashIncome, unlinkCashIncome, markCardTx, restoreIncome, saveCashCount } from "../storage.js";
+import { bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, fetchPaySuggest, linkCashIncome, unlinkCashIncome, markCardTx, restoreIncome, saveCashCount, splitCardTx, splitCashIncome } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
 import { BindChatModal } from "./pul/BindChatModal.jsx";
+import { SplitModal } from "./pul/SplitModal.jsx";
+import { liveSplit, splitRest } from "../lib/cardSplit.js";
 import { QuickEntry } from "./pul/QuickEntry.jsx";
 import { AnalysisView, IncomeDeleteModal, IncomeEditModal, LinkOrderModal } from "./pul/AnalysisView.jsx";
 import { TransactionForm } from "./expenses/TransactionForm.jsx";
@@ -248,7 +250,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   };
   // ---- Hamyonlar qatori: kartalar (CardXabar, yashirilmagan) + Naqd / Bank har korxona ----
   const cardsCfg = cardData?.cards || {};
-  const cardItems = (cardData?.items || []).filter((t) => !t.card || !cardsCfg[t.card]?.hidden);
+  const cardAll = useMemo(() => liveSplit(cardData?.items || [], orders), [cardData, orders]);
+  const cardItems = cardAll.filter((t) => !t.card || !cardsCfg[t.card]?.hidden);
   const cardNums = [...new Set(cardItems.map((t) => t.card).filter(Boolean))];
   const SH = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
   const strip = [
@@ -259,7 +262,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   ];
   const curW = strip.find((x) => x.key === (section === "card" && cardNums.length && !wsel.startsWith("card:") ? `card:${cardNums[0]}` : wsel)) || strip.find((x) => x.kind === "cash");
   const curMonth = todayStr().slice(0, 7);
-  const inFlag = isAdmin ? cardItems.filter((t) => t.dir === "in" && !t.personal && !t.orderId && !t.txId && localDateStr(new Date(t.at)).startsWith(curMonth)).length : 0;
+  const inFlag = isAdmin ? cardItems.filter((t) => t.dir === "in" && !t.personal && ((!t.orderId && !t.txId) || splitRest(t) > 0) && localDateStr(new Date(t.at)).startsWith(curMonth)).length : 0;
   // 174: Pul — haqiqat manbai. Boshlang'ich qoldiq sanasi; fakti yo'q to'lovlar (Sverka); karta bilan tasdiqlash
   const start = pulStart(active);
   const pendN = isAdmin ? orders.reduce((s, o) => s + (o.deletedAt ? 0 : (o.payments || []).filter((p) => p && !p.deletedAt && !p.fact).length), 0) : 0;
@@ -314,6 +317,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const openBind = (dir, item0, day, mode = "one") => { const q = openCard(dir); const item = item0?.id ? q.find((x) => x.id === item0.id) || item0 : item0; if (q.length) setBind({ dir, id: item?.id || null, day: day || (item?.at ? localDateStr(new Date(item.at)) : null), mode }); };
 
   // 214 (P-6): bitta «qator amallari» — Hamyonlar (naqd, karta), Kirimlar, Rasxodlar, Harakatlar
+  const [splitFor, setSplitFor] = useState(null); // taqsimlash oynasi: { cash: incomeId } | { card, onItems? }
   const [rowEdit, setRowEdit] = useState(null); // { kind: "inc-edit"|"inc-del"|"tx-edit"|"tx-link"|"tx-del"|"pay-del"|"tr-del", ... }
   const canTxEdit = isAdmin || !!canCash;
   // 216: mos buyurtma taklifi — bog'lanmagan kirim yoki buyurtmalar o'zgarsa qayta so'raladi
@@ -361,7 +365,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     ...(isAdmin ? {
       suggestions, acceptSuggest,
       bindIncome: (rec) => openBind("in", { id: `cash:${rec.id}` }),
-      splitIncome: (rec) => openBind("in", { id: `cash:${rec.id}` }, null, "split"),
+      splitIncome: (rec) => setSplitFor({ cash: rec.id }),
+      splitCard: (c, onItems) => setSplitFor({ card: c, onItems }),
       editIncome: (rec) => setRowEdit({ kind: "inc-edit", rec }),
       delIncome: (rec) => setRowEdit({ kind: "inc-del", rec }),
       bindCard: (c) => openBind(c.dir === "out" ? "out" : "in", { id: c.id }),
@@ -514,15 +519,39 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           {seg(inSub === "sv", <>Sverka{pendN ? <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, background: THEME.amberBg, color: THEME.amber, borderRadius: 6, padding: "0 6px" }}>{pendN}</span> : null}</>, "sv", () => setInSub("sv"))}
         </div>
       )}
-      {cur === "in" && isAdmin && inSub === "sv" && <SverkaView orders={orders} cardItems={cardData?.items || []} cardsCfg={cardsCfg} start={start} currentUser={currentUser}
+      {cur === "in" && isAdmin && inSub === "sv" && <SverkaView orders={orders} cardItems={cardAll} cardsCfg={cardsCfg} start={start} currentUser={currentUser}
         onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={confirmCard} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
         onLinkCard={linkCards} onBindChat={(t) => openBind("in", t)} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
-      {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
-        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => openBind("in", { id: `cash:${inc.id}` }, null, "split") : null}
+      {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardAll : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
+        onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => setSplitFor({ cash: inc.id }) : null}
         removed={isAdmin ? removedInc : []} incomeApi={isAdmin ? incomeApi : null} rowApi={rowApi} />}
       {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} openCards={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} rowApi={rowApi} />}
       {rowModals}
+      {splitFor && (() => {
+        const inc = splitFor.cash ? cashIn.find((x) => x.cashId === splitFor.cash) : null;
+        const c = splitFor.card ? cardAll.find((x) => x.id === splitFor.card.id) || splitFor.card : null;
+        const item = inc ? { src: "cash", id: inc.cashId, amount: inc.amount, at: inc.at, line: inc.line, label: `Naqd ${SH[inc.line] || ""} · ${inc.merchant}` }
+          : c ? { src: "card", id: c.id, amount: Math.round(Number(c.amount) || 0), at: c.at, line: cardsCfg[c.card]?.line || "", label: cardsCfg[c.card]?.name || `Karta ••${c.card || ""}`, parts: c.split || [] } : null;
+        if (!item) return null;
+        const hint = suggestions[inc ? `cash:${inc.cashId}` : c.id]?.[0]?.customer || "";
+        return <SplitModal key={item.id} item={item} orders={orders} hint={hint} onClose={() => setSplitFor(null)}
+          onChat={item.parts?.length ? null : () => { setSplitFor(null); openBind("in", { id: inc ? `cash:${inc.cashId}` : c.id }, null, inc ? "split" : "one"); }}
+          onSave={async (parts) => {
+            if (inc) {
+              const r = await splitCashIncome(inc.cashId, parts);
+              const apply = (x) => { if (x.orders) onServerChange?.({ orders: x.orders }); if (x.transfers) setTransfersLocal(x.transfers); };
+              apply(r); setSplitFor(null);
+              showToast?.(`${r.split.length} ta buyurtmaga bo'lindi${r.rest ? ` · qoldi ${fmt(r.rest.amount)}` : ""}`, async () => { try { apply(await unlinkCashIncome(inc.cashId)); } catch (e) { showToast?.(e.message); } });
+              return;
+            }
+            const put = (r) => { mergeCard([r.item]); splitFor.onItems?.([r.item]); onServerChange?.({ orders: r.orders }); };
+            const before = (c.split || []).map((s) => ({ orderId: s.orderId, amount: s.amount }));
+            const r = await splitCardTx(c.id, parts);
+            put(r); setSplitFor(null);
+            showToast?.(parts.length ? `${r.item.split.length} ta buyurtmaga bo'lindi${r.rest ? ` · qoldi ${fmt(r.rest)}` : ""}` : "Taqsimot olib tashlandi", async () => { try { put(await splitCardTx(c.id, before)); } catch (e) { showToast?.(e.message); } });
+          }} />;
+      })()}
       {bind && <BindChatModal items={openCard(bind.dir)} startId={bind.id} startDay={bind.day} startMode={bind.mode} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions} currentUser={currentUser}
         onLinkPay={(oid, pays) => onAddPayment?.(oid, pays)} onConfirmCard={confirmCard} onSaveTx={(tx) => onSaveTx?.(tx)} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)} onDeleteTxIds={(ids) => onDeleteTxIds?.(ids)}
         onConfirmPayments={(items) => onConfirmPayments?.(items)} onCardItems={mergeCard} onTransfers={(list) => setTransfersLocal(list)} onOrdersFromServer={(os) => onOrdersFromServer?.(os)} onClose={() => setBind(null)} />}

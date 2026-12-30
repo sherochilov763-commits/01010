@@ -113,7 +113,9 @@ async def split_part():
         await d.evaluate("localStorage.setItem('uvix:pulTab','in'); localStorage.setItem('uvix:pulInSub','an')")
         await nav(d, "Pul"); await d.wait_for_timeout(1500)
         await d.locator("[data-an-row='i:e2e-inc3'] [data-testid=an-row-bind]").click(); await d.wait_for_timeout(300)
-        await d.locator("[data-testid=an-bind-menu] [data-bind-opt=split]").click(); await d.wait_for_timeout(1800)
+        await d.locator("[data-testid=an-bind-menu] [data-bind-opt=split]").click(); await d.wait_for_timeout(500)
+        ok("sodda taqsimlash oynasi, faqat shu kassa buyurtmalari", "3 000 000" in await d.locator("[data-testid=split-modal]").inner_text())
+        await d.locator("[data-testid=split-chat]").click(); await d.wait_for_timeout(1800)  # «Suhbatni ko'rish» — chatli oyna
         m = d.locator("[data-testid=bind-chat]")
         # 195: Telegram papkasi («Dekabr» mijozlari) — chatlar ro'yxatida chip
         ok("📁 papkalar ustuni (Telegram'dagidek): Barchasi, Dekabr", await m.locator("[data-testid=bind-folders] [data-folder]").count() == 2 and "Dekabr" in await m.locator("[data-testid=bind-folders] [data-folder='5']").inner_text())

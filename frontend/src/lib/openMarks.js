@@ -3,6 +3,7 @@
 //   out — rasxodga yozilmagan chiqim: karta chiqimi (rasxodga yozilmagan, shaxsiy/ko'rildi emas)
 // old — 3 kundan oshgan (ramka bilan ko'rsatiladi).
 import { localDateStr } from "./format.js";
+import { splitRest } from "./cardSplit.js";
 
 export const OLD_DAYS = 3;
 const dayOf = (t) => (t.at ? localDateStr(new Date(t.at)) : String(t.date || "").slice(0, 10));
@@ -25,11 +26,12 @@ export function openMarks({ transfers = [], cardItems = [], cardsCfg = {}, line 
   }
   if (cards) {
     for (const t of cardItems || []) {
-      if (!isOpenCard(t) || !dirs.includes(t.dir)) continue;
+      const rest = splitRest(t); // qisman taqsimlangan kirim — faqat qolgani ochiq
+      if (!t || !(isOpenCard(t) || rest) || !dirs.includes(t.dir)) continue;
       if (card && t.card !== card) continue;
       if (!card && t.card && cardsCfg[t.card]?.hidden) continue;
       if (line && !card && (cardsCfg[t.card]?.line || "UVIXPRINT") !== line) continue;
-      add(dayOf(t), t.dir === "out" ? "out" : "in", Number(t.amount) || 0);
+      add(dayOf(t), t.dir === "out" ? "out" : "in", rest || Number(t.amount) || 0);
     }
   }
   return m;

@@ -549,7 +549,7 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
   }
   // Mavjud buyurtmaga naqd to'lov (qarzdan ko'p bo'lmasin)
   // date — 187: kalendardan o'tgan kunga yozish (YYYY-MM-DD); bo'lmasa bugun
-  function payOrderCash(orderId, amount, user, comment, date, via = "bot") {
+  function payOrderCash(orderId, amount, user, comment, date, via = "bot", cardFact = null) {
     amount = Math.round(Number(amount) || 0);
     if (!(amount > 0)) throw new Bad("Summani kiriting");
     const ordersRaw = raw("uvix:orders");
@@ -559,12 +559,31 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
     const due = dueOf(o);
     if (amount > due) throw new Bad(`${o.orderNumber}: summa qarzdan (${money(due)}) ko'p`);
     const at = now().toISOString();
-    o.payments = [...(o.payments || []), { id: rid(), amount, date: /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? date : localDate(now()), paymentType: "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid(), fact: { by: "cash", via, at, who: user.name } }];
+    o.payments = [...(o.payments || []), { id: rid(), amount, date: /^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? date : localDate(now()), paymentType: cardFact ? "karta" : "naqd", comment: str(comment, 120) || "Kassa boti", createdBy: user.name, createdAt: at, batchId: rid(), fact: cardFact || { by: "cash", via, at, who: user.name } }];
     const nextOrders = write("uvix:orders", orders);
-    audit(user.name, `Kassa boti: to'lov ${money(amount)} naqd — ${o.customer} (${o.orderNumber})`, at);
+    audit(user.name, `${cardFact ? "Karta taqsimoti" : "Kassa boti"}: to'lov ${money(amount)} ${cardFact ? "karta" : "naqd"} — ${o.customer} (${o.orderNumber})`, at);
     try { onOrdersWritten(ordersRaw, nextOrders); } catch (e) { console.error("To'lov xabarnomasi:", e.message); }
     syncLeadOf(o, orders, at);
     return { order: o, due: due - amount, payment: o.payments[o.payments.length - 1] };
+  }
+
+  // Kirimni taqsimlashda (naqd ham, karta ham) eslab ochilgan yangi buyurtma: to'lovsiz ochiladi, sana — pul kelgan kun.
+  // leadId berilsa — mavjud lidga ulanadi (yangi lid ochilmaydi)
+  function openSplitOrder({ customer, title, price, line, date, user, comment, telegramChatId = "", telegramUsername = "", leadId = "", phone = "" }) {
+    const x = createBareOrder({ customer, telegramUsername, price, paid: 0, line, user, comment });
+    const os = readJson("uvix:orders", []), leads = readJson("uvix:leads", []);
+    const o = os.find((y) => y && y.id === x.order.id);
+    const old = leadId && leads.find((l) => l && l.id === leadId && !l.deletedAt);
+    const fresh = leads.find((l) => l && l.id === x.lead?.id);
+    if (o) {
+      o.date = date; o.title = title; o.source = "split";
+      if (telegramChatId) o.telegramChatId = telegramChatId;
+      if (old) { o.leadId = old.id; o.customer = old.customer || o.customer; old.orderIds = [...new Set([...(old.orderIds || []), o.id])]; if (!old.orderId) old.orderId = o.id; }
+      write("uvix:orders", os);
+    }
+    if (old && fresh) write("uvix:leads", leads.filter((l) => l !== fresh));
+    else if (fresh) { if (telegramChatId) fresh.telegramChatId = telegramChatId; if (phone) fresh.phone = phone; fresh.orderId = x.order.id; write("uvix:leads", leads); }
+    return { id: x.order.id };
   }
 
   // 183: kassa botidagi «↩ Bekor» — bot yozgan naqd to'lovni (5 daqiqa ichida) o'chiradi
@@ -583,7 +602,7 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
     return { order: o, due: dueOf(o) };
   }
 
-  return { salesConfig, createBareOrder, payOrderCash, undoCashPayment };
+  return { salesConfig, createBareOrder, openSplitOrder, payOrderCash, undoCashPayment };
 };
 module.exports.Bad = Bad;
 module.exports.dueOf = dueOf;

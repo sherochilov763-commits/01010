@@ -18,6 +18,7 @@ import { RowActions } from "./RowActions.jsx";
 import { PaySuggest } from "./PaySuggest.jsx";
 import { THEME } from "../../theme.js";
 import { openMarks, isOpenCard } from "../../lib/openMarks.js";
+import { splitRest } from "../../lib/cardSplit.js";
 import { DayMarks, DayClean } from "../../components/OpenMarks.jsx";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
@@ -41,21 +42,24 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
     });
   }
   const out = [];
+  // Taqsimlangan karta kirimi: ulushlari ro'yxatda bitta sarlavha ostida turadi (summa ikki marta sanalmaydi — sarlavha qator emas)
+  const splitBy = new Map(cardItems.filter((t) => t?.split?.length).flatMap((t) => t.split.map((s) => [s.paymentId, t])));
   for (const o of orders) {
     if (!o || o.deletedAt) continue;
     const l = lineOfOrder(o);
     // 174: kirim — faqat fakt (karta xabari / sanalgan naqd / bank / rahbar tasdig'i); fakti yo'qlari — «Sverka»da
-    for (const p of activePayments(o).filter((x) => x.fact)) out.push({ id: `p:${p.id}`, kind: "pay", orderId: o.id, paymentId: p.id, date: p.date, amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), cat: "Buyurtma to'lovi", customer: o.customer || "", korxona: l, wallet: `${PAY_LABEL[PAY(p.paymentType)]} ${SHORT[l]}`, who: p.createdBy || "" });
+    for (const p of activePayments(o).filter((x) => x.fact)) out.push({ ...(splitBy.has(p.id) ? { split: splitBy.get(p.id) } : {}), id: `p:${p.id}`, kind: "pay", orderId: o.id, paymentId: p.id, date: p.date, amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), cat: "Buyurtma to'lovi", customer: o.customer || "", korxona: l, wallet: `${PAY_LABEL[PAY(p.paymentType)]} ${SHORT[l]}`, who: p.createdBy || "" });
   }
   for (const r of transfers) {
     if (!r || r.deletedAt || r.kind !== "income") continue;
     out.push({ id: `i:${r.id}`, kind: "income", src: r, cashBind: PAY(r.to?.type) === "naqd", date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "Boshqa kirim", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.createdBy || "" });
   }
   for (const t of cardItems) {
-    if (!t || t.dir !== "in" || t.personal || t.orderId || t.txId) continue;
+    const rest = splitRest(t);
+    if (!t || t.dir !== "in" || t.personal || ((t.orderId || t.txId) && !rest)) continue;
     if (t.card && cardsCfg[t.card]?.hidden) continue;
     const cfg = cardsCfg[t.card] || {};
-    out.push({ id: `c:${t.id}`, kind: "card", date: localDateStr(new Date(t.at)), amount: Number(t.amount) || 0, title: t.merchant || t.kind || "Karta kirimi", cat: UNLINKED, korxona: cfg.line || "UVIXPRINT", wallet: cfg.name || `Karta ••${t.card || ""}`, who: "CardXabar", card: t });
+    out.push({ id: `c:${t.id}`, kind: "card", date: localDateStr(new Date(t.at)), amount: rest || Number(t.amount) || 0, title: rest ? "Qolgani — hali bog'lanmagan" : t.merchant || t.kind || "Karta kirimi", ...(rest ? { split: t } : {}), cat: UNLINKED, korxona: cfg.line || "UVIXPRINT", wallet: cfg.name || `Karta ••${t.card || ""}`, who: "CardXabar", card: t });
   }
   return out;
 }
@@ -120,7 +124,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   const base = inMonth.filter((r) => inK(r.korxona) && (!fCat || (r.cat || UNCAT) === fCat) && (!fW || r.wallet === fW) && (!uncatOn || isUncat(r)) && (!only || !isIn || openIds.has(r.id)) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql) || (!!qn && String(Math.round(r.amount)).includes(qn))));
   const remRows = useMemo(() => (isIn && incomeApi ? (removed || []).filter((r) => String(r.date).startsWith(month)).map((r) => ({ id: `x:${r.id}`, kind: "removed", src: r, date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "O'chirilgan", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.removed?.by || "" })) : []), [isIn, incomeApi, removed, month]);
   const remOn = showRem && remRows.length > 0;
-  const shown = remOn ? remRows : (day ? base.filter((r) => r.date === day) : base).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const shown = remOn ? remRows : (day ? base.filter((r) => r.date === day) : base).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.split?.id || "").localeCompare(String(a.split?.id || "")));
   const total = shown.reduce((s, r) => s + r.amount, 0);
   const cats = [...new Set(inMonth.map((r) => r.cat || UNCAT))].sort();
   const wallets = [...new Set(inMonth.map((r) => r.wallet))].sort();
@@ -148,7 +152,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
 
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const selRows = shown.filter((r) => sel.has(r.id));
-  const editable = isIn ? selRows.filter((r) => r.kind === "card") : selRows.filter((r) => r.kind === "tx");
+  const editable = isIn ? selRows.filter((r) => r.kind === "card" && !r.split) : selRows.filter((r) => r.kind === "tx");
   function bulkSet(patch) {
     const list = editable.map((r) => ({ ...r.src, ...patch(r.src), editedBy: currentUser?.name || "", editedAt: new Date().toISOString() }));
     if (list.length) onUpdateTxs(list);
@@ -345,11 +349,17 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
             </div>
           )}
           {shown.length === 0 && <div style={{ padding: 22, textAlign: "center", color: THEME.muted, fontSize: 13 }}>{day ? "Bu kunda yozuv yo'q" : "Bu filtrda yozuv yo'q"}</div>}
-          {shown.slice(0, 400).map((r) => {
-            const can = isIn ? r.kind === "card" : r.kind === "tx";
+          {shown.slice(0, 400).map((r, ix) => {
+            const head = r.split && shown[ix - 1]?.split?.id !== r.split.id ? r.split : null;
+            const can = isIn ? r.kind === "card" && !r.split : r.kind === "tx";
             const warn = isIn ? r.cat === UNLINKED : isUncat(r);
             return (
-              <Fragment key={r.id}><label data-an-row={r.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, ...(isMobile ? { flexWrap: "wrap", justifyContent: "flex-end", rowGap: 6 } : {}), padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
+              <Fragment key={r.id}>{head && (
+                <div data-split-head={head.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, background: THEME.chip }}>
+                  <span style={{ flex: "1 1 180px", minWidth: 0, fontSize: 13 }}><b>{[...new Set(head.split.map((s) => s.customer))].slice(0, 2).join(", ")} · {head.split.length} ta buyurtmaga bo'lindi</b>
+                    <span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>Karta{head.card ? ` ••${head.card}` : ""} · bitta kirim {fmt(head.amount)}</span></span>
+                  {rowApi?.splitCard && <button type="button" data-testid="split-edit" onClick={() => rowApi.splitCard(head)} style={{ ...miniBtn(), padding: "5px 11px" }}>O'zgartirish</button>}
+                </div>)}<label data-an-row={r.id} data-split-of={r.split?.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, ...(isMobile ? { flexWrap: "wrap", justifyContent: "flex-end", rowGap: 6 } : {}), padding: r.split ? "9px 14px 9px 26px" : "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
                 <input type="checkbox" checked={sel.has(r.id)} disabled={!can} onChange={() => toggle(r.id)} style={{ width: 16, height: 16, flexShrink: 0, opacity: can ? 1 : 0.3 }} aria-label="Tanlash" />
                 <span style={{ width: 46, fontSize: 12, color: THEME.muted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Number(String(r.date).slice(8))}-{MONTHS[Number(String(r.date).slice(5, 7)) - 1]?.slice(0, 3).toLowerCase()}</span>
                 <span style={{ flex: isMobile ? "1 1 200px" : 1, minWidth: 0 }}>
@@ -365,7 +375,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                   style={{ fontSize: 15, textDecoration: "none", lineHeight: 1 }}>🧾</a>}
                 <b style={{ color: r.kind === "removed" ? THEME.muted : amtColor, textDecoration: r.kind === "removed" ? "line-through" : "none", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
                 {r.kind === "removed" && <button type="button" data-testid="an-restore" onClick={(e) => { e.preventDefault(); e.stopPropagation(); incomeApi.restore(r.src.id); }} style={miniBtn()}><RotateCcw size={12} /> Tiklash</button>}
-                {rowApi && r.kind !== "removed" && <RowActions row={r} api={rowApi} />}
+                {rowApi && r.kind !== "removed" && !(r.split && r.kind === "card") && <RowActions row={r} api={rowApi} />}
                 {!rowApi && onBindChat && (r.kind === "card" || (r.kind === "income" && r.cashBind)) && <button type="button" data-testid="an-row-bind" data-an-menu-btn="" data-bind-kind={r.kind} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (r.kind === "card") onBindChat(r.card); else if (onSplitCash) { place(e.currentTarget); setMore(null); setBindMenu(bindMenu === r.id ? null : r.id); } else onBindChat({ id: `cash:${r.src.id}` }); }}
                   style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}
                 {bindMenu === r.id && createPortal(

@@ -29,10 +29,11 @@ export function rowActions(row, api = {}) {
     const c = row.card || s;
     const open = !c.personal && !c.orderId && !c.txId;
     if (open && api.bindCard) bind = () => api.bindCard(c);
-    if (bind) items.push({ k: "bind", label: c.dir === "out" ? "Bog'lash / rasxodga yozish" : "Bog'lash — chat orqali", Icon: Link2, fn: bind });
+    if (c.dir === "in" && api.splitCard) { if (open && bind) split = () => api.splitCard(c); else if (c.split?.length) bind = () => api.splitCard(c); }
+    if (bind) items.push({ k: "bind", label: c.split?.length ? "Taqsimotni o'zgartirish" : c.dir === "out" ? "Bog'lash / rasxodga yozish" : split ? "Bog'lash / taqsimlash" : "Bog'lash — chat orqali", Icon: Link2, fn: split ? "bind" : bind });
     if (open && api.personal) items.push({ k: "personal", label: "Shaxsiy", Icon: User, fn: () => api.personal(c) });
     if (open && !c.seen && api.seen) items.push({ k: "seen", label: "Ko'rildi", Icon: Eye, fn: () => api.seen(c) });
-    if (c.orderId && api.openOrder) items.push({ k: "order", label: "Buyurtmani ochish", Icon: ExternalLink, fn: () => api.openOrder(c.orderId) });
+    if (c.orderId && !c.split?.length && api.openOrder) items.push({ k: "order", label: "Buyurtmani ochish", Icon: ExternalLink, fn: () => api.openOrder(c.orderId) });
     items.push({ k: "lock", label: "Bankdan kelgan — o'chirilmaydi", Icon: Lock, fn: null, note: true });
   } else if (row.kind === "pay") {
     const oid = row.orderId || s.orderId;
@@ -70,7 +71,7 @@ export function RowActions({ row, api, compact = false }) {
   return (
     <span data-row-actions={row.kind} style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }} onClick={stop}>
       {bind && <button type="button" data-testid="an-row-bind" data-an-menu-btn="" data-bind-kind={row.kind} onClick={doBind}
-        style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: compact ? "3px 8px" : "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}
+        style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: compact ? "3px 8px" : "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{row.kind === "card" && (row.card || row.src)?.split?.length ? "Taqsimot" : "Bog'lash"}</button>}
       {real.length > 0 && <button type="button" data-testid="an-row-more" data-an-menu-btn="" aria-label="Amallar" onClick={(e) => { stop(e); place(e.currentTarget); setOpen(open === "more" ? null : "more"); }} style={{ ...miniBtn, padding: compact ? "3px 7px" : "4px 8px" }}><MoreHorizontal size={15} /></button>}
       {open === "bind" && split && createPortal(
         <span data-testid="an-bind-menu" data-an-menu="" onClick={stop} style={{ ...box, width: 270 }}>

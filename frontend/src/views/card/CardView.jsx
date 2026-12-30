@@ -12,6 +12,7 @@ import { CardInbox, normMerchant } from "./CardInbox.jsx";
 import { LINE_META } from "../../lib/lines.js";
 import { TelegramLoginModal } from "../settings/TelegramAccountSection.jsx";
 import { fmt, localDateStr, money, uid } from "../../lib/format.js";
+import { liveSplit, splitRest } from "../../lib/cardSplit.js";
 import { orderDebt } from "../../lib/finance.js";
 import { exportRows } from "../../lib/excel.js";
 import { TransactionForm } from "../expenses/TransactionForm.jsx";
@@ -78,6 +79,7 @@ function StatusTag({ t }) {
   );
   if (t.personal) return tag("Shaxsiy", THEME.muted, THEME.chip, User);
   if (t.txId) return tag(`Rasxod: ${t.label || "yozilgan"}`, THEME.greenText, THEME.greenBg, Check);
+  if (t.split?.length) return tag(`${t.label}${splitRest(t) ? ` · qoldi ${fmt(splitRest(t))}` : ""}`, splitRest(t) ? THEME.amberText : THEME.blueText, splitRest(t) ? THEME.amberBg : THEME.blueBg, Link2);
   if (t.orderId) return tag(`Buyurtma ${t.label || ""}`, THEME.blueText, THEME.blueBg, Link2);
   return t.dir === "in" ? tag("Buyurtmaga bog'lash", THEME.blueText, THEME.blueBg) : tag("Rasxodga yozish", THEME.amberText, THEME.amberBg);
 }
@@ -139,7 +141,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
 
   // 171: «Kartalar»da yashirilgan kartalar hech qayerda ko'rinmaydi
   const hiddenCards = useMemo(() => new Set(Object.entries(data?.cards || {}).filter(([, c]) => c?.hidden).map(([k]) => k)), [data?.cards]);
-  const items = useMemo(() => (data?.items || []).filter((t) => !t.card || !hiddenCards.has(t.card)), [data?.items, hiddenCards]);
+  const items = useMemo(() => liveSplit(data?.items || [], orders).filter((t) => !t.card || !hiddenCards.has(t.card)), [data?.items, hiddenCards, orders]);
   useEffect(() => { if (data) onData?.(data); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ilova bo'ylab chiqadigan «Kartaga pul tushdi» oynasidan kelgan amal: shu yozuvni tegishli oynada ochamiz
   useEffect(() => {
@@ -162,7 +164,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
     return items.filter((t) => (card === "all" || t.card === card) && (!from || new Date(t.at) >= from));
   }, [items, period, card, view, calYm[0], calYm[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   const monthBal = useMemo(() => (view === "cal" ? monthBalance(items, calFrom, calTo, card === "all" ? null : card) : null), [items, view, card, calYm[0], calYm[1]]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = inPeriod.filter((t) => filter === "all" || (filter === "open" ? isOpen(t) : t.dir === filter));
+  const shown = inPeriod.filter((t) => filter === "all" || (filter === "open" ? isOpen(t) || splitRest(t) > 0 : t.dir === filter));
   const totIn = inPeriod.filter((t) => t.dir === "in").reduce((s, t) => s + t.amount, 0);
   const totOut = inPeriod.filter((t) => t.dir === "out").reduce((s, t) => s + t.amount, 0);
   const latest = items.find((t) => (card === "all" || t.card === card) && t.balance != null);
@@ -264,6 +266,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
   }, [shown, view, selDay]);
 
   // 216: mos buyurtma taklifi — ro'yxatda ham, «Belgilash kerak» navbatida ham bir xil
+  const openSplit = (c) => rowApi.splitCard(c, (list) => { const m = new Map((list || []).map((y) => [y.id, y])); setData((d) => ({ ...d, items: d.items.map((y) => m.get(y.id) || y) })); });
   const suggestStrip = (t) => (rowApi?.acceptSuggest ? <PaySuggest row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard,
     acceptSuggest: (r, x) => rowApi.acceptSuggest(r, x, (list) => { const m = new Map((list || []).map((y) => [y.id, y])); setData((d) => ({ ...d, items: d.items.map((y) => m.get(y.id) || y) })); }) }} /> : null);
   const inbox = showQueue || (queue.length === 0 && items.length > 0 && !narrow)
@@ -352,7 +355,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
                     <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", fontFamily: THEME.fontNum, color: t.dir === "in" ? THEME.greenText : THEME.roseText }}>
                       {t.dir === "in" ? "+" : "−"}{sum(t.amount)}
                     </span>
-                    {rowApi && <RowActions row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard, personal: (c) => mark(c, { personal: true }), seen: (c) => mark(c, { seen: true }) }} compact />}
+                    {rowApi && <RowActions row={{ kind: "card", card: t }} api={{ ...rowApi, ...(rowApi.splitCard ? { splitCard: openSplit } : {}), bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard, personal: (c) => mark(c, { personal: true }), seen: (c) => mark(c, { seen: true }) }} compact />}
                   </div>
                   {suggestStrip(t)}</Fragment>
                 ))}
@@ -379,7 +382,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
           onDone={() => { load(); setTimeout(() => { sync(); }, 2500); }} />
       )}
 
-      {sel && sheet && <ActionSheet t={sel} onClose={closeAll} onMode={chooseMode} onMark={async (p) => { await mark(sel, p); closeAll(); }} />}
+      {sel && sheet && <ActionSheet t={sel} onSplit={rowApi?.splitCard && sel.dir === "in" ? () => { const c = sel; closeAll(); setTimeout(() => openSplit(c), 60); } : null} onClose={closeAll} onMode={chooseMode} onMark={async (p) => { await mark(sel, p); closeAll(); }} />}
       {sel && mode === "expense" && (
         <TransactionForm currentUser={currentUser} categories={categories} orders={orders} employees={employees} allowSplit
           preset={{ amount: Math.round(sel.amount), date: dayKey(sel.at), paymentType: "karta", note: `${titleOf(sel)}${sel.card ? ` · karta ••${sel.card}` : ""}`, ...(lastCatOf(sel) || {}) }}
@@ -409,7 +412,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
   );
 }
 
-function ActionSheet({ t, onClose, onMode, onMark }) {
+function ActionSheet({ t, onSplit = null, onClose, onMode, onMark }) {
   const [note, setNote] = useState(t.note || "");
   const [busy, setBusy] = useState(false);
   const run = async (p) => { setBusy(true); try { await onMark(p); } finally { setBusy(false); } };
@@ -432,7 +435,8 @@ function ActionSheet({ t, onClose, onMode, onMark }) {
         {!linked && !t.personal && t.dir === "in" && <Button onClick={() => onMode("order")} disabled={busy}>Buyurtmaga bog'lash</Button>}
         {!linked && !t.personal && t.dir === "in" && <Button variant="ghost" onClick={() => onMode("new")} disabled={busy} data-testid="sheet-new">Yangi buyurtma (shu to'lovdan)</Button>}
         {!linked && <Button variant="ghost" disabled={busy} onClick={() => run({ personal: !t.personal })}>{t.personal ? "Shaxsiy emas" : "Shaxsiy (biznesga aloqasi yo'q)"}</Button>}
-        {linked && (
+        {onSplit && !t.personal && (!linked || t.split?.length) && <Button variant="ghost" onClick={onSplit} disabled={busy} data-testid="sheet-split">{t.split?.length ? "Taqsimotni o'zgartirish" : "Bir nechta buyurtmaga taqsimlash"}</Button>}
+        {linked && !t.split?.length && (
           <>
             <div style={{ fontSize: 12.5, color: THEME.muted, lineHeight: 1.5 }}>
               Bog'lanishni olib tashlash {t.txId ? "rasxodni" : "to'lovni"} o'chirmaydi — kerak bo'lsa {t.txId ? "Rasxod" : "Buyurtmalar"} bo'limidan o'chiring.
