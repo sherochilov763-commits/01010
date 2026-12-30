@@ -8,7 +8,7 @@ import { GeoTracker } from "./views/jobs/GeoTracker.jsx";
 import { PermsContext, usePermsState } from "./lib/perms.jsx";
 import { ViewAsBanner } from "./components/ViewAsBanner.jsx";
 import { overHeld } from "./lib/cardSplit.js";
-import { bulkMarkCardTx, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
+import { bulkMarkCardTx, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
 import { LineChip, LineSelector, LineStrip } from "./components/LineSelector.jsx";
 import { LineContext, WorkStatsContext, applyLineProfiles, scopeByLine, useLineState } from "./lib/lines.js";
 import { ExpenseRulesContext, rulesFrom } from "./lib/expenseRules.js";
@@ -45,7 +45,7 @@ import { TelegramOnboard } from "./components/TelegramOnboard.jsx";
 import { resetAttendance } from "./lib/attendanceStore.js";
 import { StorageWarning } from "./components/StorageWarning.jsx";
 import { DEFAULT_CATEGORIES, DEFAULT_SETTINGS, LEAD_STAGES, NAV, isWorkerRole } from "./constants.js";
-import { generateOrderNumber, orderDebt } from "./lib/finance.js";
+import { generateOrderNumber, orderDebt, setPaidSince } from "./lib/finance.js";
 import { localDateStr, money, paymentTypeLabel, todayStr, uid } from "./lib/format.js";
 import { resumePending, storageGet, storageRefresh, storageSet, subscribeRemote } from "./lib/kv.js";
 import { refreshTransfers } from "./lib/transfers.js";
@@ -338,6 +338,7 @@ function AppInner() {
         await storageSet("uvix:settings", true, sett);
       }
       const [company, mine] = await Promise.all([storageGet("uvix:appearance", false, null), fetchMyAppearance().catch(() => null)]);
+      await fetchPulStart().then(setPaidSince).catch(() => {}); // qarz qoidasi: tasdiqlanmagan to'lov ayrilmaydi
       setTransactions(tx);
       setOrders(ords);
       setDataFor(currentUser.id);
@@ -369,6 +370,8 @@ function AppInner() {
         if (Array.isArray(fresh)) setters[key](fresh);
       }
       await refreshTransfers();
+      const since = await fetchPulStart().catch(() => null);
+      if (since != null && setPaidSince(since)) setOrders((o) => [...o]); // sana o'zgarsa — hamma qarz qayta hisoblanadi
     };
     const t = setInterval(tick, 20000);
     const onFocus = () => tick();
@@ -1466,7 +1469,7 @@ function AppInner() {
             </>}
             {view === "customers" && (
               <CustomersView currentUser={currentUser} isAdmin={isAdmin} employees={employees} orders={lOrders} leads={leads} profiles={customers} transactions={scope.txList}
-                onSaveCustomer={saveCustomer} onAddPayment={addPayment} onDeletePayment={deletePayment}
+                onServerChange={onServerChange} onSaveCustomer={saveCustomer} onAddPayment={addPayment} onDeletePayment={deletePayment}
                 onOpenChat={(lead) => { setOpenChatId(lead.telegramChatId); setView("chats"); }}
                 onOpenOrders={(name) => { setNavFilter({ search: name }); setView("orders"); }}
                 onLeadLinked={(lead) => setLeads((prev) => (prev.some((l) => l.id === lead.id) ? prev.map((l) => (l.id === lead.id ? lead : l)) : [lead, ...prev]))} />

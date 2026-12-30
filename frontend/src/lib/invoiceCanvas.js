@@ -2,7 +2,7 @@
 // Serverda brauzer kerak emas: tayyor rasm userbot orqali mijozga yuboriladi.
 // Eslatma: buyurtmadagi $ narxlar ichki (kraska) hisob-kitobi uchun — mijozga ko'rsatilmaydi;
 // rasmda faqat ish/material, hajm va kelishilgan umumiy summa bo'ladi.
-import { orderTotalPaid } from "./finance.js";
+import { orderTotalPaid, orderWaiting, isWaitingPay } from "./finance.js";
 import { todayStr } from "./format.js";
 
 const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
@@ -52,7 +52,7 @@ export function drawInvoice({ order, customer, cfg }) {
   const total = order.agreementUzs || 0;
   const due = Math.max(0, total - paid);
   const over = Math.max(0, paid - total); // ortiqcha to'langan — mijozga aniq ko'rsatiladi
-  const pays = (order.payments || []).filter((p) => !p.deletedAt);
+  const pays = (order.payments || []).filter((p) => !p.deletedAt && !isWaitingPay(p));
   const hasPay = !!(cfg.cardNumber || cfg.managerPhone);
   const rowH = (l) => (l.sub ? 104 : 80);
   const H = 84 + 90 + 150 + 130 + 20 + lines.reduce((s, l) => s + rowH(l), 0) + 40 + (paid ? 100 : 50) + 120 + (hasPay ? 150 : 0) + 110 + 22;
@@ -153,6 +153,7 @@ export function invoiceCaption(order, cfg) {
   return [
     `Assalomu alaykum! Buyurtmangiz bo'yicha hisob-faktura ${order.orderNumber || ""}.`.replace(" .", "."),
     due > 0 ? `To'lash kerak: ${som(due)}` : `Buyurtma to'liq to'langan — rahmat!`,
+    due > 0 && orderWaiting(order) > 0 ? `${som(orderWaiting(order))} to'lovingiz tekshirilmoqda, tasdiqlansa shu summadan ayriladi.` : null,
     due > 0 && cfg.cardNumber ? `Karta: ${cfg.cardNumber}${cfg.cardHolder ? ` (${cfg.cardHolder})` : ""}` : null,
   ].filter(Boolean).join("\n");
 }

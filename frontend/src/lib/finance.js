@@ -5,12 +5,19 @@ import { localDateStr, monthKey, todayStr } from "./format.js";
 /* ---------------- ORDER / PAYMENT HELPERS (bitta joyda — source of truth) ---------------- */
 // O'chirilgan (savatdagi) to'lovlar hech qayerda hisoblanmaydi
 export const activePayments = (order) => (order?.payments || []).filter((p) => p && !p.deletedAt);
-export function orderTotalPaid(order) {
-  return activePayments(order).reduce((s, p) => s + (p.amount || 0), 0);
-}
-export function orderDebt(order) {
-  return Math.max(0, (order.agreementUzs || 0) - orderTotalPaid(order));
-}
+// Qarz qoidasi (31.12.2026, server nusxasi: backend/paid.js): tasdiqlanmagan to'lov qarzdan AYRILMAYDI.
+//   tasdiqlangan — fakti bor yoki Pul hisobi boshlanishidan oldingi (belgisi yo'q, qoldiq ichida); qolgani — kutilmoqda.
+// Sana serverdan keladi (/api/pul-start) — hamma xodimga bir xil; hali kelmagan bo'lsa hamma to'lov tasdiqlangan hisoblanadi.
+let paidSince = "";
+export function setPaidSince(v) { const n = String(v || ""), ch = n !== paidSince; paidSince = n; return ch; }
+export const isWaitingPay = (p) => !!p && !p.deletedAt && !p.fact && !!paidSince && String(p.date || "") >= paidSince;
+const sumPays = (l) => l.reduce((s, p) => s + (p.amount || 0), 0);
+export const orderTotalPaid = (order) => sumPays(activePayments(order).filter((p) => !isWaitingPay(p)));
+export const orderWaiting = (order) => sumPays(activePayments(order).filter(isWaitingPay));
+export const orderDebt = (order) => Math.max(0, (order.agreementUzs || 0) - orderTotalPaid(order));
+// Yangi to'lov YOZISH chegarasi: yozilgan hamma to'lovdan keyin qolgani (bitta pul ikki marta yozilmasin)
+export const orderRecorded = (order) => sumPays(activePayments(order));
+export const orderRoom = (order) => Math.max(0, (order.agreementUzs || 0) - orderRecorded(order));
 // Kelishuvdan ortiq to'langan summa (mijozga qaytariladi yoki keyingi ishga o'tadi)
 export function orderOverpaid(order) {
   return Math.max(0, orderTotalPaid(order) - (order.agreementUzs || 0));

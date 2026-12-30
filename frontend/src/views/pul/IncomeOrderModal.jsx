@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
 import { fmt, uid } from "../../lib/format.js";
-import { orderDebt } from "../../lib/finance.js";
+import { orderRoom } from "../../lib/finance.js";
 import { convertQuote, fetchSalesConfig } from "../../storage.js";
 
 const WALLETS = [["naqd", "Naqd so'm"], ["usd", "Naqd $"], ["karta", "Karta"], ["bank", "Bank"]];
@@ -47,11 +47,11 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
   const totalUsd = cur === "usd" ? r2(area * pr) : 0;
   const totalUzs = cur === "usd" ? Math.round((area * pr * rt) / 1000) * 1000 : Math.round(area * pr);
 
-  const lineOrders = useMemo(() => (orders || []).filter((o) => !o.deletedAt && lineOf(o) === line && orderDebt(o) > 0)
+  const lineOrders = useMemo(() => (orders || []).filter((o) => !o.deletedAt && lineOf(o) === line && orderRoom(o) > 0)
     .filter((o) => !q.trim() || `${o.orderNumber} ${o.customer} ${o.title || ""}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 40), [orders, line, q]);
   const sel = fixedOrder || (orders || []).find((o) => o.id === orderId) || null;
-  const due = mode === "old" ? (sel ? orderDebt(sel) : 0) : totalUzs;
-  useEffect(() => { if (mode === "old" && sel) { setW((x) => (x === "usd" ? "naqd" : x)); setPaid(fmt(orderDebt(sel))); } }, [mode, sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const due = mode === "old" ? (sel ? orderRoom(sel) : 0) : totalUzs;
+  useEffect(() => { if (mode === "old" && sel) { setW((x) => (x === "usd" ? "naqd" : x)); setPaid(fmt(orderRoom(sel))); } }, [mode, sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isUsdW = w === "usd";
   const p = isUsdW ? Math.round(num(paid) * rt) : num(paid); // kassaga — so'mdagi qiymati (qarz uchun); $ — alohida hamyonda
@@ -69,7 +69,7 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
       if (mode === "old") {
         if (!sel) throw new Error("Buyurtmani tanlang");
         if (!(p > 0)) throw new Error("Summani kiriting");
-        const amt = Math.min(p, orderDebt(sel));
+        const amt = Math.min(p, orderRoom(sel));
         if (isUsdW && !(rt > 0)) throw new Error("Kursni kiriting");
         await onPay(sel, amt, isUsdW ? "naqd" : w, canDiff && closeDiff && diff > 0 ? diff : 0, usdExtra);
         showToast?.(`Kirim: ${fmt(p)} so'm → ${sel.orderNumber}`);
@@ -204,13 +204,13 @@ export function IncomeOrderModal({ line = "UVIXPRINT", wallet = "naqd", order: f
               <button key={o.id} type="button" onClick={() => setOrderId(o.id)} data-io-order={o.orderNumber}
                 style={{ width: "100%", display: "flex", justifyContent: "space-between", gap: 8, padding: "8px 12px", border: 0, borderTop: `1px solid ${THEME.border}`, background: o.id === orderId ? THEME.navActiveBg : "transparent", color: THEME.text, cursor: "pointer", fontFamily: "inherit", fontSize: 13, textAlign: "left" }}>
                 <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b style={{ fontWeight: 600 }}>{o.customer}</b> <span style={{ color: THEME.muted }}>· {o.orderNumber}</span></span>
-                <span style={{ color: THEME.rose, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(orderDebt(o))}</span>
+                <span style={{ color: THEME.rose, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(orderRoom(o))}</span>
               </button>
             ))}
           </div>
         </>}
 
-        <div style={lbl}>OLINGAN PUL {mode === "old" && sel && <span style={{ letterSpacing: 0, fontWeight: 500 }}>qarz {fmt(orderDebt(sel))}</span>}</div>
+        <div style={lbl}>OLINGAN PUL {mode === "old" && sel && <span style={{ letterSpacing: 0, fontWeight: 500 }}>qarz {fmt(orderRoom(sel))}</span>}</div>
         <input value={paid} onChange={(e) => { if (isUsdW) { setPaid(e.target.value.replace(/[^\d.,]/g, "")); return; } const x = e.target.value.replace(/\D/g, ""); setPaid(x ? fmt(Number(x)) : ""); }} inputMode={isUsdW ? "decimal" : "numeric"} placeholder={isUsdW ? "$0" : "0"} data-testid="io-paid"
           style={{ ...getInputStyle(), fontSize: 20, fontWeight: 800, textAlign: "right", fontVariantNumeric: "tabular-nums" }} />
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>

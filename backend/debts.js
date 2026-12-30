@@ -1,11 +1,12 @@
 // debts.js — qarz eslatmalari: har ish kuni belgilangan vaqtda adminning shaxsiy Telegram'iga
 // bitta xulosa (jami qarz, eng katta qarzdorlar, kecha to'langan va kecha qo'shilgan qarz).
-// Qarz = buyurtma summasi − to'lovlar (o'chirilmaganlari). Har qanday qarz darhol hisobga olinadi.
+// Qarz = buyurtma summasi − tasdiqlangan to'lovlar (paid.js). Har qanday qarz darhol hisobga olinadi.
 // Mijoz nomi mijozlar bazasidagi (uvix:customers) nom va birlashtirilgan nomlar bo'yicha guruhlanadi.
 //
 // Saqlash (ichki kalitlar): uvix:debtConfig — { enabled, at, days }, uvix:debtSent — { date }
 // fs/Buffer yo'q — demo ham shu kod bilan ishlaydi.
 
+const { debtOf, startFrom } = require("./paid");
 const TZ = "Asia/Tashkent";
 const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
 const DEFAULT_CONFIG = { enabled: true, at: "10:00", days: [1, 2, 3, 4, 5, 6], top: 10, appUrl: "" };
@@ -35,14 +36,13 @@ module.exports = function registerDebts(app, { getStmt, upsertStmt, requireAuth,
     // Telefon: mijozlar bazasidan, bo'lmasa — shu nomdagi CRM lididan
     const leadPhone = new Map();
     for (const l of readJson("uvix:leads", []) || []) if (l && !l.deletedAt && l.phone) { const k = custKey(l.customer); if (k && !leadPhone.has(k)) leadPhone.set(k, l.phone); }
-    const groups = new Map();
+    const groups = new Map(), start = startFrom(getStmt);
     const yesterday = addDays(today, -1);
     let paidYesterday = 0, paidCount = 0, newDebt = 0;
     for (const o of orders) {
       const pays = (o.payments || []).filter((p) => !p.deletedAt);
-      const paid = pays.reduce((s, p) => s + (p.amount || 0), 0);
       pays.filter((p) => p.date === yesterday).forEach((p) => { paidYesterday += p.amount || 0; paidCount++; });
-      const debt = Math.max(0, (o.agreementUzs || 0) - paid);
+      const debt = debtOf(o, start); // tasdiqlanmagan to'lov ayrilmaydi
       if (debt <= 0) continue;
       if (String(o.date).slice(0, 10) === yesterday) newDebt += debt;
       const k = custKey(o.customer) || "noma'lum";

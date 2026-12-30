@@ -2,6 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const paidRule = require("./paid");
 const express = require("express");
 const compression = require("compression");
 const cors = require("cors");
@@ -746,6 +747,8 @@ const chatLink = require("./chat-link").createChatLink({
 });
 require("./chat-link").registerChatLink(app, { chatLink, requireAuth, requireStaff, chatAllowed });
 // Kartaga tushgan bitta kirimni bir nechta buyurtmaga taqsimlash
+// Pul hisobi qaysi sanadan (tasdiqlanmagan to'lov qoidasi) — hamma xodimga bir xil, kassani ko'rmasa ham (faqat sana)
+app.get("/api/pul-start", requireAuth, (req, res) => res.json({ start: paidRule.startFrom(getStmt) }));
 require("./card-split")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi });
 require("./expense-link")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
 require("./cash-bot")(app, { atomic, getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, webAppUrl: () => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null), onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
@@ -956,9 +959,10 @@ async function buildDailyExcelBuffer() {
   const lineOf = (o) => (o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
   const linkedMat = new Map();
   for (const t of transactions) if (t.category === "Material" && t.relatedOrderId) linkedMat.set(t.relatedOrderId, (linkedMat.get(t.relatedOrderId) || 0) + (t.amount || 0));
+  const pulFrom = paidRule.startFrom(getStmt);
   const grouped = (rows, key) => ["UVIXPRINT", "UVONYX"].flatMap((l) => { const x = rows.filter((r) => r[key] === l); return x.length ? [{ __group: l }, ...x] : []; });
   const orderRows = grouped(orders.slice().sort((a, b) => String(b.date).localeCompare(String(a.date))).map((o) => {
-    const paid = (o.payments || []).filter((p) => !p.deletedAt).reduce((s, p) => s + (p.amount || 0), 0);
+    const paid = paidRule.paidOf(o, pulFrom);
     return { line: lineOf(o), no: o.orderNumber, date: o.date, customer: o.customer, sum: o.agreementUzs || 0, paid, debt: Math.max(0, (o.agreementUzs || 0) - paid), kraska: o.kraskaSum || 0, material: linkedMat.has(o.id) ? linkedMat.get(o.id) : o.materialSum || 0 };
   }), "line");
   const payRows = [];

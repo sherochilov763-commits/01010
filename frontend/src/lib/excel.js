@@ -3,7 +3,7 @@
 // xlsx (SheetJS) faqat Buyurtmalar importi (Excel'dan yuklash) uchun qoladi.
 export const loadXLSX = () => import("xlsx");
 import { lineOfOrder, txLine } from "./lines.js";
-import { activePayments, orderAddedValue, orderDebt, orderMaterialSum, orderTotalPaid } from "./finance.js";
+import { activePayments, orderAddedValue, orderDebt, orderMaterialSum, orderTotalPaid, orderWaiting } from "./finance.js";
 import { paymentTypeLabel } from "./format.js";
 
 const pro = () => import("./exportPro.js");
@@ -57,7 +57,7 @@ export async function exportWorkbook(orders, expenses, categories, label, filena
     "Buyurtma raqami": o.orderNumber || "", Sana: o.date, Mijoz: o.customer || "", "Yo'nalish": o.subcategory || "",
     "Material turi": o.materialType || "", "Mas'ul": o.manager || "", "Kv/m": o.area != null ? o.area : "",
     "Summa (so'm)": o.agreementUzs || 0, "Kraska (so'm)": o.kraskaSum || 0, "Material (so'm)": orderMaterialSum(o, exp) || 0,
-    "Qo'shilgan qiymat": orderAddedValue(o, exp), "To'langan (so'm)": orderTotalPaid(o), "Qarz (so'm)": orderDebt(o),
+    "Qo'shilgan qiymat": orderAddedValue(o, exp), "To'langan (so'm)": orderTotalPaid(o), "Qarz (so'm)": orderDebt(o), "Tasdiqlanmagan (so'm)": orderWaiting(o),
     Izoh: o.note || "",
   }));
   const paymentRows = [];

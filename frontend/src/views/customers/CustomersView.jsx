@@ -9,15 +9,18 @@ import { AlertTriangle, ChevronDown, ChevronRight, Download, FileText, MessageCi
 import { Button, Card, EmptyState, Field, Incremental, Modal, getInputStyle, useIsMobile } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
 import { LEAD_STAGES } from "../../constants.js";
-import { money, moneyCompact, shortDateUz, todayStr, uid } from "../../lib/format.js";
+import { fmt, money, moneyCompact, shortDateUz, todayStr, uid } from "../../lib/format.js";
 import { buildCustomers, custKey, telLink, tgLink } from "../../lib/customers.js";
 import { exportRows } from "../../lib/excel.js";
+import { BatchPayModal } from "../orders/BatchPayModal.jsx";
 import { PaymentsModal } from "../orders/PaymentsModal.jsx";
 import { TG_BLUE } from "../../components/LeadSource.jsx";
 import { TelegramLinkCard } from "../../components/TelegramLinkCard.jsx";
 import { CustMsgQueuePanel, useCustMsgQueue } from "../../components/CustMsgQueue.jsx";
 import { fetchCustMsgConfig, fetchCustMsgLog, fetchDebtConfig, fetchRemindPreview, saveCustMsgConfig, saveDebtConfig, sendDebtDigest } from "../../storage.js";
 import { InvoiceModal } from "../../components/InvoiceModal.jsx";
+import { WaitTag, WorkMoney } from "./WorkMoney.jsx";
+import { orderWaiting } from "../../lib/finance.js";
 import { orderCosts } from "../../lib/ordersView.js";
 import { takeOpenTab } from "../../lib/deeplink.js";
 
@@ -51,7 +54,7 @@ function ContactButtons({ c, onOpenChat }) {
   );
 }
 
-export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, transactions, employees, onSaveCustomer, onAddPayment, onDeletePayment, onOpenChat, onOpenOrders, onLeadLinked }) {
+export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, transactions, employees, onSaveCustomer, onAddPayment, onDeletePayment, onOpenChat, onOpenOrders, onLeadLinked, onServerChange = null }) {
   const today = todayStr();
   // Mas'ul menejer: operator boshqa menejerga biriktirilgan mijozni ko'rmaydi; rahbar va katta menejer — hammasini
   const { can } = usePerms();
@@ -66,6 +69,7 @@ export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, t
   const [openId, setOpenId] = useState(null);
   const [edit, setEdit] = useState(null); // customer | {} (yangi)
   const [payFor, setPayFor] = useState(null);
+  const [batch, setBatch] = useState(null); // umumiy to'lov: qarzi bir nechta ishda bo'lgan mijoz
   const [invoiceFor, setInvoiceFor] = useState(null); // { order, customer }
   const open = openId ? all.find((c) => c.id === openId) || all.find((c) => c.keys.some((k) => openId === `k:${k}`)) : null;
   const totalDebt = debtors.reduce((s, c) => s + c.debt, 0);
@@ -90,9 +94,10 @@ export function CustomersView({ currentUser, isAdmin, orders, leads, profiles, t
       {tab === "queue" && canSendMsg && <CustMsgQueuePanel q={queue} />}
       {tab === "msg" && canMsg && <MessagesTab />}
       {invoiceFor && <InvoiceModal order={invoiceFor.order} customer={invoiceFor.customer} isAdmin={isAdmin} onClose={() => setInvoiceFor(null)} />}
-      {open && <CustomerCard c={open} managerName={empName(open.managerId)} onClose={() => setOpenId(null)} onEdit={() => setEdit(open)} onPay={setPayFor} onInvoice={(order) => setInvoiceFor({ order, customer: open })} onOpenChat={onOpenChat} onOpenOrders={onOpenOrders} orders={orders} leads={leads} profiles={profiles} onLeadLinked={onLeadLinked} transactions={transactions} canProfit={isAdmin || can("orders.profit")} />}
+      {open && <CustomerCard c={open} managerName={empName(open.managerId)} onClose={() => setOpenId(null)} onEdit={() => setEdit(open)} onPay={setPayFor} onBatch={onServerChange ? setBatch : null} onInvoice={(order) => setInvoiceFor({ order, customer: open })} onOpenChat={onOpenChat} onOpenOrders={onOpenOrders} orders={orders} leads={leads} profiles={profiles} onLeadLinked={onLeadLinked} transactions={transactions} canProfit={isAdmin || can("orders.profit")} />}
       {edit && <EditCustomer c={edit.id ? edit : null} all={all} managers={canAssign ? (employees || []).filter((e) => ["admin", "manager", "operator"].includes(e.role)) : null} onClose={() => setEdit(null)}
         onSave={(profile, merged) => { onSaveCustomer(profile, merged); setEdit(null); setOpenId(profile.id); }} />}
+      {batch && <BatchPayModal customerName={batch.name} orders={batch.orders} onClose={() => setBatch(null)} onDone={(r) => { setBatch(null); onServerChange({ orders: r.orders }); }} />}
       {payFor && (
         <PaymentsModal order={orders.find((o) => o.id === payFor.id) || payFor} transactions={transactions} currentUser={currentUser} isAdmin={isAdmin}
           onClose={() => setPayFor(null)} onAddPayment={onAddPayment} onDeletePayment={onDeletePayment} />
@@ -207,7 +212,7 @@ function DebtTab({ debtors, totalDebt, isAdmin, onOpen, onPay, onInvoice, onOpen
   const [expanded, setExpanded] = useState(() => new Set());
   const toggle = (id) => setExpanded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   function exportExcel(kind = "xlsx") {
-    const rows = debtors.flatMap((c) => c.debtOrders.map((d) => ({ Mijoz: c.name, Telefon: c.phone, "Buyurtma №": d.order.orderNumber, Sana: d.order.date, "Summa (so'm)": d.order.agreementUzs || 0, "Qarz (so'm)": d.debt, "Necha kun": d.days })));
+    const rows = debtors.flatMap((c) => c.debtOrders.map((d) => ({ Mijoz: c.name, Telefon: c.phone, "Buyurtma №": d.order.orderNumber, Sana: d.order.date, "Summa (so'm)": d.order.agreementUzs || 0, "Qarz (so'm)": d.debt, "Tasdiqlanmagan (so'm)": orderWaiting(d.order), "Necha kun": d.days })));
     return exportRows(rows, "Qarzdorlar", `UVIX_qarzdorlar_${todayStr()}.xlsx`, { kind });
   }
   return (
@@ -229,7 +234,7 @@ function DebtTab({ debtors, totalDebt, isAdmin, onOpen, onPay, onInvoice, onOpen
                     <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(c); }} style={{ border: 0, background: "none", padding: 0, color: THEME.text, fontWeight: 700, fontSize: 14.5, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>{c.name}</button>
                     <div style={{ fontSize: 12, color: THEME.muted, marginTop: 2 }}>
                       {c.debtOrders.length} ta buyurtma · <span style={{ color: ageColor(c.oldestDebtDays), fontWeight: 700 }}>eng eskisi {c.oldestDebtDays} kun</span>
-                      {c.lastPayment ? ` · oxirgi to'lov ${shortDateUz(c.lastPayment.date)}` : " · to'lov yo'q"}
+                      {c.waiting > 0 && <> · <WaitTag>{fmt(c.waiting)} tasdiqlanmagan</WaitTag></>}{c.lastPayment ? ` · oxirgi to'lov ${shortDateUz(c.lastPayment.date)}` : " · to'lov yo'q"}
                     </div>
                   </div>
                   <div style={{ fontWeight: 700, color: THEME.rose, fontSize: 15, whiteSpace: "nowrap" }}>{money(c.debt)}</div>
@@ -255,7 +260,7 @@ function DebtOrderRow({ d, onPay, onInvoice }) {
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px 10px 42px", borderTop: `1px solid ${THEME.borderSoft}`, flexWrap: "wrap", fontSize: 13 }}>
       <div style={{ flex: "1 1 200px", minWidth: 0 }}>
         <b>{o.orderNumber || "—"}</b> <span style={{ color: THEME.muted }}>· {shortDateUz(o.date)} · <span style={{ color: ageColor(d.days) }}>{d.days} kun</span></span>
-        <div style={{ fontSize: 12, color: THEME.muted }}>Summa {money(o.agreementUzs || 0)} · to'langan {money((o.agreementUzs || 0) - d.debt)}</div>
+        <div style={{ fontSize: 12, color: THEME.muted }}>Summa {money(o.agreementUzs || 0)} · to'langan {money((o.agreementUzs || 0) - d.debt)}{orderWaiting(o) > 0 && <> · <WaitTag>{fmt(orderWaiting(o))} tasdiqlanmagan</WaitTag></>}</div>
       </div>
       <div style={{ fontWeight: 700, color: THEME.rose, whiteSpace: "nowrap" }}>{money(d.debt)}</div>
       <Button variant="ghost" onClick={() => onInvoice(o)} style={{ padding: "7px 10px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5 }}><FileText size={13} /> Hisob-faktura</Button>
@@ -297,20 +302,16 @@ function DigestSettings() {
 }
 
 // ---------------- Mijoz kartasi ----------------
-function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpenChat, onOpenOrders, orders, leads, profiles, onLeadLinked, transactions = [], canProfit = false }) {
+function CustomerCard({ c, managerName, onClose, onEdit, onPay, onBatch, onInvoice, onOpenChat, onOpenOrders, orders, leads, profiles, onLeadLinked, transactions = [], canProfit = false }) {
   const [showP, setShowP] = useState(false);
   useEffect(() => { if (!showP) return undefined; const t = setTimeout(() => setShowP(false), 30000); return () => clearTimeout(t); }, [showP]);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkErr, setLinkErr] = useState("");
-  const [tab, setTab] = useState(c.count ? "orders" : "leads");
-  const stats = [
-    ["Buyurtmalar", c.count], ["Aylanma", moneyCompact(c.total)], ["O'rtacha chek", c.count ? moneyCompact(c.avg) : "—"],
-    ["To'langan", moneyCompact(c.paid)], ["Qarz", c.debt ? money(c.debt) : "—", c.debt ? THEME.rose : null],
-    ["Mijoz bo'lgan", c.firstDate ? shortDateUz(c.firstDate) : "—"],
-  ];
+  const [showLeads, setShowLeads] = useState(!c.count);
+  const over = Math.max(0, c.paid - (c.total - c.debt)); // boshqa ishda ortiqcha to'langan
   return (
     <>
-    <Modal title="Mijoz" onClose={onClose} width={680}>
+    <Modal title="Mijoz" onClose={onClose} width={860}>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="customer-card">
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <Avatar name={c.name} size={48} chatId={c.chatLead?.telegramChatId} />
@@ -331,18 +332,26 @@ function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpe
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <ContactButtons c={c} onOpenChat={(l) => { onClose(); onOpenChat(l); }} />
+            {c.debtOrders.length > 0 && <Button data-testid="cust-pay" onClick={() => (c.debtOrders.length > 1 && onBatch ? onBatch(c) : onPay(c.debtOrders[0].order))} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 14px" }}><Wallet size={14} /> To'lov olish</Button>}
             <Button variant="ghost" onClick={onEdit} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 12px" }}><Pencil size={14} /> Tahrirlash</Button>
           </div>
         </div>
         {c.note && <div style={{ fontSize: 13, background: THEME.chip, padding: "10px 12px", borderRadius: 12, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>{c.note}</div>}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>
-          {stats.map(([l, v, color]) => (
-            <div key={l} style={{ background: THEME.surface, borderRadius: 12, padding: "10px 12px" }}>
-              <div style={{ fontSize: 11.5, color: THEME.muted }}>{l}</div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: color || THEME.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div>
+        {c.count > 0 && (
+          <div data-testid="cust-sum" style={{ border: `1px solid ${THEME.border}`, borderRadius: 12, overflow: "hidden" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", background: THEME.surface }}>
+              {[["debt", "Qarzi", c.debt, c.debt ? THEME.rose : THEME.green], ["total", "Jami ish", c.total, THEME.text], ["paid", "To'langan", c.paid, THEME.green]].map(([k, l, v, col]) => (
+                <div key={k} data-sum={k} style={{ flex: k === "debt" ? "2 1 220px" : "1 1 120px", padding: "11px 16px" }}>
+                  <div style={{ fontSize: 13, color: THEME.muted }}>{l}</div>
+                  <div style={{ fontSize: k === "debt" ? 24 : 18, lineHeight: 1.25, fontWeight: 700, color: col, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{fmt(v)}</div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+            {c.waiting > 0 && <div data-testid="cust-waiting" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "2px 12px", padding: "9px 16px", background: THEME.amberBg, color: THEME.amberText || THEME.amber, fontSize: 13.5 }}><span><b>{fmt(c.waiting)}</b> tasdiqlanmagan, qarzdan ayrilmagan</span><span>Pul → Kirimlar → Sverka'da tasdiqlanadi</span></div>}
+            {over > 0 && <div style={{ padding: "9px 16px", borderTop: `1px solid ${THEME.border}`, fontSize: 13.5, color: THEME.muted }}>Shundan {fmt(over)} narxdan ortiqcha to'langan</div>}
+          </div>
+        )}
+        {c.count > 0 && <WorkMoney c={c} onPay={onPay} onInvoice={onInvoice} />}
         {canProfit && c.orders.length > 0 && (() => {
           // 213 (M-5): mijoz bo'yicha — tushum, xarajat (Pul'dan bog'langan), foyda; xira, 👁 bilan
           const t = c.orders.reduce((a, o) => { const x = orderCosts(o, transactions); a.rev += o.agreementUzs || 0; a.cost += x.total; a.mat += x.by.Material || 0; return a; }, { rev: 0, cost: 0, mat: 0 });
@@ -359,31 +368,9 @@ function CustomerCard({ c, managerName, onClose, onEdit, onPay, onInvoice, onOpe
             </div>
           );
         })()}
-        <Tabs tabs={[["orders", `Buyurtmalar (${c.count})`], ["payments", `To'lovlar (${c.payments.length})`], ["leads", `Lidlar (${c.leads.length})`]]} tab={tab} setTab={setTab} />
-        <div style={{ maxHeight: 340, overflowY: "auto" }} className="uvix-scroll">
-          {tab === "orders" && (c.orders.length ? c.orders.map((o) => {
-            const d = c.debtOrders.find((x) => x.order.id === o.id);
-            return (
-              <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 4px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13, flexWrap: "wrap" }}>
-                <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-                  <b>{o.orderNumber || "—"}</b> <span style={{ color: THEME.muted }}>· {shortDateUz(o.date)}{o.subcategory ? ` · ${o.subcategory}` : ""}{o.area ? ` · ${o.area} m²` : ""}</span>
-                </div>
-                <div style={{ whiteSpace: "nowrap" }}>{money(o.agreementUzs || 0)}</div>
-                <button type="button" onClick={() => onInvoice(o)} title="Hisob-faktura" aria-label="Hisob-faktura" style={{ border: 0, background: THEME.chip, color: THEME.text, borderRadius: 8, width: 30, height: 30, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><FileText size={14} /></button>
-                {d ? <>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: THEME.rose, background: THEME.roseBg, padding: "3px 8px", borderRadius: 20, whiteSpace: "nowrap" }}>qarz {money(d.debt)}</span>
-                  <Button onClick={() => onPay(o)} style={{ padding: "6px 11px", fontSize: 12 }}>To'lov</Button>
-                </> : <span style={{ fontSize: 12, fontWeight: 700, color: THEME.green, background: THEME.greenBg, padding: "3px 8px", borderRadius: 20 }}>to'langan</span>}
-              </div>
-            );
-          }) : <EmptyState text="Buyurtma yo'q" />)}
-          {tab === "payments" && (c.payments.length ? c.payments.map((p) => (
-            <div key={p.id} style={{ display: "flex", gap: 10, padding: "9px 4px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 }}>
-              <div style={{ flex: 1, color: THEME.muted }}>{shortDateUz(p.date)} · {p.order.orderNumber}{p.comment ? ` · ${p.comment}` : ""}</div>
-              <div style={{ fontWeight: 700, color: THEME.green, whiteSpace: "nowrap" }}>+{money(p.amount)}</div>
-            </div>
-          )) : <EmptyState text="To'lov yo'q" />)}
-          {tab === "leads" && (c.leads.length ? c.leads.map((l) => {
+        {(c.leads.length > 0 || !c.count) && <button type="button" data-testid="cust-leads" aria-expanded={showLeads} onClick={() => setShowLeads((v) => !v)} style={{ display: "flex", alignItems: "center", gap: 6, alignSelf: "flex-start", minHeight: 40, border: 0, background: "none", padding: 0, color: THEME.text, fontFamily: "inherit", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>{showLeads ? <ChevronDown size={16} /> : <ChevronRight size={16} />} Lidlar ({c.leads.length})</button>}
+        <div>
+          {showLeads && (c.leads.length ? c.leads.map((l) => {
             const st = LEAD_STAGES.find((s) => s.key === l.stage);
             return (
               <div key={l.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "9px 4px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13, flexWrap: "wrap" }}>

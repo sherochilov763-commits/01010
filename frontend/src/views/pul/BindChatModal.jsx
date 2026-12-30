@@ -9,7 +9,7 @@ import { C } from "../crm/chatPalette.js";
 import { FolderRail } from "../crm/TgFolders.jsx";
 import { PeriodPicker, useChatPeriod } from "../crm/ChatPeriod.jsx";
 import { buildCustomers, custKey } from "../../lib/customers.js";
-import { orderDebt } from "../../lib/finance.js";
+import { orderRoom, orderWaiting } from "../../lib/finance.js";
 import { THEME } from "../../theme.js";
 import { sameClient, similarOrders } from "../../lib/dupOrders.js";
 import { lineOfOrder } from "../../lib/lines.js";
@@ -158,7 +158,7 @@ export function BindChatModal({ items, startDir = "in", startId, startDay, order
   const byId = useMemo(() => new Map((orders || []).filter((o) => o && !o.deletedAt).map((o) => [o.id, o])), [orders]);
   // CRM'da qo'lda yozilgan, hali tasdiqlanmagan to'lov: xuddi shu summa tanlansa yangisi yozilmaydi, o'sha tasdiqlanadi
   const pendOf = (o) => Math.round(Number((o.payments || []).find((p) => p && !p.deletedAt && !p.fact && p.paymentType === kind)?.amount) || 0);
-  const debtOf = (o) => Math.round(orderDebt(o)) + (was.get(o.id) || 0);
+  const debtOf = (o) => Math.round(orderRoom(o)) + (was.get(o.id) || 0);
   const capOf = (o) => (isIn ? Math.max(debtOf(o), pendOf(o)) : t?.amount || 0);
   const lineOk = (o) => !isIn || t?.src !== "cash" || lineOfOrder(o) === t.line;
   // Chat tanlansa — shu mijozning qarzdorlari (keyin ismi o'xshashlari); chatsiz — hamma qarzdorlar, summasi mosi tepada
@@ -253,7 +253,7 @@ export function BindChatModal({ items, startDir = "in", startId, startDay, order
   // Qatorlar: belgilanganlar tepada, keyin mijozning qarzdorlari, «Boshqa…» qidiruvi topganlari
   const found = searching && otherQ.trim().length > 1 ? [...byId.values()].filter((o) => lineOk(o) && capOf(o) > 0 && `${o.orderNumber} ${o.customer} ${o.title || ""} ${o.phone || ""}`.toLowerCase().includes(otherQ.trim().toLowerCase())).slice(0, 8) : null;
   const sug = (found || (isIn ? debtOrders.slice(0, sel ? 6 : 4) : outOrders)).filter((o) => !parts.some((p) => p.id === o.id));
-  const rowOf = (o) => { const p = pendOf(o), d = debtOf(o); return { id: o.id, title: o.title || o.materialType || o.orderNumber || "Buyurtma", sub: [o.title || o.materialType ? o.orderNumber : "", !cust || !custOrders0.includes(o) ? o.customer : "", isIn ? (d > 0 ? `qarzi ${fmt(d)}` : `kutilayotgan to'lov ${fmt(p)}`) : "", isIn && p && p === amtOf(o.id) ? "CRM'dagi to'lovni tasdiqlaydi" : "", isIn && t?.src !== "cash" ? LINE[lineOfOrder(o)] : ""].filter(Boolean).join(" · ") }; };
+  const rowOf = (o) => { const p = pendOf(o), d = debtOf(o); return { id: o.id, title: o.title || o.materialType || o.orderNumber || "Buyurtma", sub: [o.title || o.materialType ? o.orderNumber : "", !cust || !custOrders0.includes(o) ? o.customer : "", isIn ? (d > 0 ? `qarzi ${fmt(d)}${orderWaiting(o) > 0 ? ` (yana ${fmt(orderWaiting(o))} tasdiqlanmagan)` : ""}` : `kutilayotgan to'lov ${fmt(p)}`) : "", isIn && p && p === amtOf(o.id) ? "CRM'dagi to'lovni tasdiqlaydi" : "", isIn && t?.src !== "cash" ? LINE[lineOfOrder(o)] : ""].filter(Boolean).join(" · ") }; };
   const rows = [...parts.map((p) => (p.isNew ? { id: p.id, isNew: true, title: p.title, sub: `${p.customer} · yangi buyurtma · narxi ${fmt(p.price)} · ${LINE[p.line]}` } : byId.get(p.id) ? rowOf(byId.get(p.id)) : { id: p.id, title: "Buyurtma", sub: "" })), ...sug.map(rowOf)];
   const same = !!t?.linked && parts.length === was.size && parts.every((p) => was.get(p.id) === p.amount) && (isIn || (cat === t.linked.cat && (proof || null) === (t.linked.proof || null)));
   const pendNew = newOpen && isIn && rest > 0 && t ? formPart() : null; // forma to'ldirilgan bo'lsa «Qo'shish»siz ham ketadi

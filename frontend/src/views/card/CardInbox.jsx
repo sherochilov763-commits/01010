@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Check, Link2, Package, Receipt, Trash2, User, X, Zap } from "lucide-react";
 import { Button, Modal, getInputStyle } from "../../components/ui.jsx";
 import { THEME } from "../../theme.js";
-import { orderDebt } from "../../lib/finance.js";
+import { orderRoom } from "../../lib/finance.js";
 import { LINE_META } from "../../lib/lines.js";
 
 const sum = (n) => (Number(n) || 0).toLocaleString("ru-RU", { maximumFractionDigits: 2 }).replace(/,/g, ".");
@@ -29,8 +29,8 @@ export function suggestFor(t, items, transactions, orders, opts = {}) {
   // 201: «Bog'lash» — chat oynasi orqali (kirim ham, chiqim ham); ochiladigan ro'yxat o'rniga
   const bind = opts.bind ? { kind: "bind", label: "Bog'lash — chat orqali", hint: t.dir === "in" ? "mijoz chatidan buyurtmaga" : "buyurtma xarajatiga (material, yetkazish)", icon: Link2 } : null;
   if (t.dir === "in") {
-    (orders || []).filter((o) => !o.deletedAt && Math.round(orderDebt(o)) === Math.round(t.amount)).slice(0, 2)
-      .forEach((o) => out.push({ kind: "link", order: o, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), hint: `qarz ${sum(orderDebt(o))} — aynan teng`, icon: Link2 }));
+    (orders || []).filter((o) => !o.deletedAt && Math.round(orderRoom(o)) === Math.round(t.amount)).slice(0, 2)
+      .forEach((o) => out.push({ kind: "link", order: o, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), hint: `qarz ${sum(orderRoom(o))} — aynan teng`, icon: Link2 }));
     out.push(bind || { kind: "linkPick", label: "Buyurtmaga bog'lash…", hint: "buyurtmani tanlash", icon: Link2 });
     out.push({ kind: "new", label: "Yangi buyurtma", hint: "smeta oynasi, summa avans bo'ladi", icon: Package });
     return out.slice(0, 3);

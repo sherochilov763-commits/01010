@@ -13,7 +13,7 @@ import { LINE_META } from "../../lib/lines.js";
 import { TelegramLoginModal } from "../settings/TelegramAccountSection.jsx";
 import { fmt, localDateStr, money, uid } from "../../lib/format.js";
 import { liveSplit, splitRest } from "../../lib/cardSplit.js";
-import { orderDebt } from "../../lib/finance.js";
+import { orderRoom } from "../../lib/finance.js";
 import { exportRows } from "../../lib/excel.js";
 import { TransactionForm } from "../expenses/TransactionForm.jsx";
 import { openMarks, openTotals } from "../../lib/openMarks.js";
@@ -459,9 +459,9 @@ function OrderPicker({ t, orders, onClose, onPick }) {
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
     const base = (orders || []).filter((o) => !o.deletedAt);
-    const hits = s ? base.filter((o) => `${o.customer || ""} ${o.orderNumber || ""} ${o.phone || ""}`.toLowerCase().includes(s)) : base.filter((o) => orderDebt(o) > 0);
+    const hits = s ? base.filter((o) => `${o.customer || ""} ${o.orderNumber || ""} ${o.phone || ""}`.toLowerCase().includes(s)) : base.filter((o) => orderRoom(o) > 0);
     // Eng yangi buyurtmalar tepada
-    return hits.map((o) => ({ o, debt: orderDebt(o) })).sort((a, b) => String(b.o.date || "").localeCompare(String(a.o.date || ""))).slice(0, 30);
+    return hits.map((o) => ({ o, debt: orderRoom(o) })).sort((a, b) => String(b.o.date || "").localeCompare(String(a.o.date || ""))).slice(0, 30);
   }, [orders, q]);
   return (
     <Modal title={`Buyurtmaga bog'lash · +${fmt(amt)}`} onClose={onClose} width={460}>

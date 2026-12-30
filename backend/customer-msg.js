@@ -42,13 +42,17 @@ const custKey = (name) => String(name || "").toLowerCase().replace(/[‘’ʻʼ`
 const phoneKey = (p) => { const d = String(p || "").replace(/\D/g, ""); return d.length >= 7 ? d.slice(-9) : ""; };
 const tgUser = (u) => String(u || "").replace(/^@/, "").trim();
 const paidOf = (o) => (o.payments || []).filter((p) => !p.deletedAt).reduce((s, p) => s + (p.amount || 0), 0);
-const debtOf = (o) => Math.max(0, (o.agreementUzs || 0) - paidOf(o));
+const paidRule = require("./paid"); // paidOf (yuqorida) — yozilgan hamma to'lov: faqat «ortiqcha to'langan» ogohlantirishi uchun
 const PAY_LABEL = { naqd: "naqd", karta: "karta", bank: "bank o'tkazma", perechisleniye: "bank o'tkazma" };
 const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
 
 module.exports = function registerCustomerMsg(app, { getStmt, upsertStmt, requireAuth, requireAdmin, sender, nowFn = () => new Date(), pauseMs = 3000 }) {
   const readJson = (key, fb) => { try { const r = getStmt.get(key); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const config = () => { const c = { ...DEFAULT_CONFIG, ...readJson("uvix:custMsgConfig", {}) }; c.auto = { ...DEFAULT_CONFIG.auto, ...(c.auto || {}) }; return c; };
+  let st = ""; // Pul hisobi boshlangan sana — har hisobdan oldin yangilanadi
+  const startNow = () => (st = paidRule.startFrom(getStmt));
+  const debtOf = (o) => paidRule.debtOf(o, st), waitOf = (o) => paidRule.waitOf(o, st);
+  const waitFlag = (n) => `Tasdiqlanmagan to'lovi bor: ${money(n)}. Avval Pul → Kirimlar → Sverka'da tekshiring`;
   const isWorker = (u) => u?.role === "designer" || u?.role === "printer";
 
   function log(entry) {
@@ -114,7 +118,9 @@ module.exports = function registerCustomerMsg(app, { getStmt, upsertStmt, requir
     if (!list.length || !pays.length) return { cancel: "To'lov o'chirildi yoki buyurtma topilmadi" };
     const sum = pays.reduce((s, p) => s + (p.amount || 0), 0);
     const types = [...new Set(pays.map((p) => PAY_LABEL[p.paymentType] || p.paymentType).filter(Boolean))].join(", ");
-    const debt = list.reduce((s, o) => s + debtOf(o), 0);
+    // Shu kvitansiyadagi to'lovning o'zi hisobga olinadi (mijoz hozirgina berdi), boshqa tasdiqlanmaganlari — yo'q
+    const own = new Set(item.payIds);
+    const debt = list.reduce((s, o) => s + Math.max(0, debtOf(o) - (o.payments || []).filter((p) => own.has(p.id) && paidRule.isWaiting(p, st)).reduce((a, p) => a + (p.amount || 0), 0)), 0);
     const many = list.length > 1;
     const text = [
       many ? `✅ To'lov qabul qilindi: ${money(sum)}${types ? ` (${types})` : ""}` : `✅ To'lov qabul qilindi`,
@@ -144,6 +150,7 @@ module.exports = function registerCustomerMsg(app, { getStmt, upsertStmt, requir
       lc.managerPhone ? `Savollar bo'yicha: ${lc.managerPhone}${lc.managerName ? ` (${lc.managerName})` : ""}` : "",
     ].filter(Boolean).join("\n");
     const flags = list.filter((o) => !(o.agreementUzs > 0)).map((o) => `${o.orderNumber}: kelishuv summasi 0`);
+    const w = list.reduce((s, o) => s + waitOf(o), 0); if (w > 0) flags.push(waitFlag(w));
     return { text, amount: debt, flags, orderNumbers: list.map((o) => o.orderNumber).join(", "), customer: list[0].customer, line: lineOfOrder(list[0]) };
   }
   function debtOfGroup(item, orders, today) {
@@ -151,11 +158,13 @@ module.exports = function registerCustomerMsg(app, { getStmt, upsertStmt, requir
     if (!g || !g.orders.length) return { cancel: "Mijozda qarz qolmadi" };
     const cfg = config();
     const flags = [];
+    if (g.waiting > 0) flags.push(waitFlag(g.waiting)); // tasdiqlanmagan puli bor mijozga o'zi ketmaydi — navbatda rahbarni kutadi
     if (g.lastPaid && daysBetween(g.lastPaid, today) <= 3) flags.push(`Yaqinda to'lagan (${dayLabel(g.lastPaid)})`);
     if (g.overpaid > 0) flags.push(`Boshqa buyurtmada ortiqcha to'lov bor: ${money(g.overpaid)}`);
     return { text: remindText(g, cfg), amount: g.debt, flags, orderNumbers: g.orders.map((o) => o.orderNumber).join(", "), customer: g.name, line: lineOfOrder(g.orders[0]) };
   }
   function build(item, orders = ordersNow(), today = local(nowFn()).date) {
+    startNow();
     return item.type === "receipt" ? receiptOf(item, orders) : item.type === "ready" ? readyOf(item, orders) : debtOfGroup(item, orders, today);
   }
   // Navbatga qo'shish (yoki avtomatik yoqilgan bo'lsa — shubhasiz xabarni darhol yuborish)
@@ -252,9 +261,10 @@ module.exports = function registerCustomerMsg(app, { getStmt, upsertStmt, requir
     const debtors = mine.filter((o) => o.agreementUzs > 0 && debtOf(o) > 0);
     const lastPaid = mine.flatMap((o) => (o.payments || []).filter((p) => !p.deletedAt).map((p) => String(p.date || "").slice(0, 10))).filter(Boolean).sort().pop() || null;
     const overpaid = mine.reduce((s, o) => s + Math.max(0, paidOf(o) - (o.agreementUzs || 0)), 0);
-    return { key: groupKey, name: mine[0].customer, orders: debtors, debt: debtors.reduce((s, o) => s + debtOf(o), 0), lastPaid, overpaid, oldest: debtors.length ? Math.max(...debtors.map((o) => daysBetween(o.date, today))) : 0 };
+    return { key: groupKey, name: mine[0].customer, orders: debtors, waiting: mine.reduce((s, o) => s + waitOf(o), 0), debt: debtors.reduce((s, o) => s + debtOf(o), 0), lastPaid, overpaid, oldest: debtors.length ? Math.max(...debtors.map((o) => daysBetween(o.date, today))) : 0 };
   }
   function remindCandidates(today) {
+    startNow();
     const cfg = config();
     const orders = (readJson("uvix:orders", []) || []).filter((o) => o && !o.deletedAt && o.agreementUzs > 0 && debtOf(o) > 0);
     const profiles = (readJson("uvix:customers", []) || []).filter((p) => p && !p.deletedAt);
@@ -358,7 +368,7 @@ module.exports = function registerCustomerMsg(app, { getStmt, upsertStmt, requir
     const rcp = recipientFor(o.customer, o.id);
     if (!rcp) return res.status(400).json({ error: "no_recipient", message: "Mijozning Telegrami topilmadi — mijoz kartasida @username kiriting yoki CRM'da chatini bog'lang" });
     const text = String(caption || "").slice(0, 1000);
-    const r = await deliver("invoice", rcp, () => sender.sendImage(rcp.peer, m[2], text, m[1]), { orderNumber: o.orderNumber, amount: debtOf(o), by: req.user.name });
+    startNow(); const r = await deliver("invoice", rcp, () => sender.sendImage(rcp.peer, m[2], text, m[1]), { orderNumber: o.orderNumber, amount: debtOf(o), by: req.user.name });
     if (!r.ok) return res.status(502).json({ error: "send_failed", message: r.error });
     res.json({ ok: true, to: rcp.label });
   });

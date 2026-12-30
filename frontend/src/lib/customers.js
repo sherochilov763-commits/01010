@@ -4,7 +4,7 @@
 // Bog'lash qoidasi: buyurtma — mijoz nomi bo'yicha (katta-kichik harf, ortiqcha bo'shliq farqi yo'q);
 // lid — avval bog'langan buyurtma (lead.orderId), so'ng nom, telefon (oxirgi 9 raqam) yoki Telegram nik bo'yicha.
 import { ORDER_READY_STAGES } from "../constants.js";
-import { orderDebt, orderTotalPaid } from "./finance.js";
+import { orderDebt, orderTotalPaid, orderWaiting } from "./finance.js";
 import { localDateStr } from "./format.js";
 
 export const custKey = (name) => String(name || "").toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").replace(/\s+/g, " ").trim();
@@ -64,7 +64,7 @@ export function buildCustomers(orders, leads, profiles, today = localDateStr(new
     const debt = debtOrders.reduce((s, x) => s + x.debt, 0);
     const payments = c.orders.flatMap((o) => (o.payments || []).filter((x) => !x.deletedAt).map((x) => ({ ...x, order: o }))).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     Object.assign(c, {
-      count: c.orders.length, total, paid, debt, debtOrders, payments,
+      count: c.orders.length, total, paid, debt, debtOrders, payments, waiting: c.orders.reduce((s, o) => s + orderWaiting(o), 0),
       avg: c.orders.length ? Math.round(total / c.orders.length) : 0,
       firstDate: c.orders.length ? c.orders[c.orders.length - 1].date : null,
       lastDate: c.orders.length ? c.orders[0].date : null,

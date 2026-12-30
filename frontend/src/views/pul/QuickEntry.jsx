@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Link2, Search, X } from "lucide-react";
 import { THEME } from "../../theme.js";
 import { fmt } from "../../lib/format.js";
-import { orderDebt } from "../../lib/finance.js";
+import { orderRoom } from "../../lib/finance.js";
 import { recentCats } from "./QuickExpense.jsx";
 
 const SH = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
@@ -46,14 +46,14 @@ export function QuickEntry({ mode: mode0 = "out", line: line0, lines = ["UVIXPRI
 
   // Buyurtmalar: kirimda — shu kassaning qarzdorlari (summasi aynan teng — tepada); rasxodda — qidiruv bo'yicha
   const pool = useMemo(() => (orders || []).filter((o) => o && !o.deletedAt && lineOf(o) === line), [orders, line]);
-  const debtors = useMemo(() => pool.map((o) => ({ o, due: Math.round(orderDebt(o)) })).filter((x) => x.due > 0), [pool]);
+  const debtors = useMemo(() => pool.map((o) => ({ o, due: Math.round(orderRoom(o)) })).filter((x) => x.due > 0), [pool]);
   const ql = q.trim().toLowerCase();
   const match = (o) => !ql || `${o.orderNumber || ""} ${o.customer || ""} ${o.title || ""}`.toLowerCase().includes(ql);
   const inList = useMemo(() => debtors.filter((x) => match(x.o))
     .sort((a, b) => (n && (a.due === n) !== (b.due === n) ? (a.due === n ? -1 : 1) : String(b.o.date || "").localeCompare(String(a.o.date || "")))).slice(0, 6), [debtors, ql, n]); // eslint-disable-line react-hooks/exhaustive-deps
   const outList = useMemo(() => (ql ? pool.filter(match).slice(0, 5) : []), [pool, ql]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = orderId ? pool.find((o) => o.id === orderId) : null;
-  const chosenDue = chosen ? Math.round(orderDebt(chosen)) : 0;
+  const chosenDue = chosen ? Math.round(orderRoom(chosen)) : 0;
 
   const canSave = n > 0 && !busy && (isOut ? !!cat : true) && !(mode === "in" && chosen && n > chosenDue);
   async function save() {

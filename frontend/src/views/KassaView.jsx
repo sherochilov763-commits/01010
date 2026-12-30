@@ -22,7 +22,7 @@ import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
 import { monthsBetween } from "../lib/pnl.js";
 import { LINE_META, LINES, lineColor, useLine } from "../lib/lines.js";
 import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport, pulStart } from "../lib/kassa.js";
-import { orderDebt } from "../lib/finance.js";
+import { orderRoom } from "../lib/finance.js";
 import { fmt, localDateStr, money, shortDateUz, todayStr, uid } from "../lib/format.js";
 import { THEME } from "../theme.js";
 import { usePerms } from "../lib/perms.jsx";
@@ -356,7 +356,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         onConfirmPayments?.([{ orderId: o.id, paymentId: pend.id, fact }]);
         showToast?.(`Bog'landi: ${name}`, async () => { onConfirmPayments?.([{ orderId: o.id, paymentId: pend.id, fact: null }]); put(await bulkMarkCardTx([{ id: c.id, patch: free }])); });
       } else {
-        if (Math.round(Number(c.amount) || 0) > orderDebt(o)) { showToast?.("Buyurtma qarzi o'zgargan — «Boshqa» orqali bog'lang"); return; }
+        if (Math.round(Number(c.amount) || 0) > orderRoom(o)) { showToast?.("Buyurtma qarzi o'zgargan — «Boshqa» orqali bog'lang"); return; }
         const p = { id: uid(), amount: Math.round(c.amount), date: localDateStr(new Date(c.at)), paymentType: "karta", comment: `Karta${c.card ? ` ••${c.card}` : ""} · ${c.merchant || c.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact };
         put(await mark(p.id));
         onAddPayment?.(o.id, [p]);

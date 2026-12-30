@@ -4,7 +4,7 @@ import { usePerms } from "../../lib/perms.jsx";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Plus, Upload, X } from "lucide-react";
 import { Button, Field, Modal, MultiPaymentLines, PaymentTypeSelector, getIconBtn, getInputStyle } from "../../components/ui.jsx";
-import { generateOrderNumber, orderBrakSum, orderTotalPaid } from "../../lib/finance.js";
+import { generateOrderNumber, orderBrakSum, orderRecorded } from "../../lib/finance.js";
 import { useLine } from "../../lib/lines.js";
 import { fmt, money, todayStr, uid, usd } from "../../lib/format.js";
 import { isWorkerRole } from "../../constants.js";
@@ -126,7 +126,7 @@ export function OrderForm({ initial, currentUser, categories, employees, setting
   const brakSumForCalc = isEdit ? orderBrakSum(initial, transactions) : 0;
   const addedValueUzs = agreementUzs - materialSumForCalc - brakSumForCalc;
   const initPaymentNum = initPaymentLines.reduce((s, l) => s + (parseInt((l.amountStr || "").replace(/\s/g, ""), 10) || 0), 0);
-  const alreadyPaidUzs = isEdit ? orderTotalPaid(initial) : (addInitialPayment ? initPaymentNum : 0);
+  const alreadyPaidUzs = isEdit ? orderRecorded(initial) : (addInitialPayment ? initPaymentNum : 0);
   const debtUzs = Math.max(0, agreementUzs - alreadyPaidUzs);
 
   useEffect(() => {
@@ -389,7 +389,7 @@ export function OrderForm({ initial, currentUser, categories, employees, setting
             <div style={{ fontSize: 12, fontWeight: 700, color: THEME.mutedDark, marginBottom: 8 }}>To'lovlar (avans)</div>
             <div style={{ padding: 12, background: THEME.surface, borderRadius: 11, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
               <div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: THEME.green }}>{money(orderTotalPaid(initial))}</div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: THEME.green }}>{money(orderRecorded(initial))}</div>
                 <div style={{ fontSize: 11.5, color: THEME.muted, marginTop: 2 }}>
                   {(initial.payments || []).filter((p) => !p.deletedAt).length} ta to'lov qayd etilgan — bu joyda o'chirilmagan, faqat forma ichida ko'rinmaydi
                 </div>
