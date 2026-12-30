@@ -23,8 +23,8 @@ async def main():
         items = await d.evaluate("[...document.querySelectorAll('[data-testid=an-more-menu] [data-more]')].map(x=>x.dataset.more).join()")
         ok("rasxod menyusi: Tahrirlash · Buyurtmaga bog'lash · O'chirish", items == "edit,bind,del", items)
         await d.locator("[data-testid=an-more-menu] [data-more=bind]").click(); await d.wait_for_timeout(500)
-        ok("Buyurtmaga bog'lash oynasi ochildi", await d.locator(".uvix-modal-panel").count() == 1)
-        await close_modal(d); await d.wait_for_timeout(300)
+        ok("Buyurtmaga bog'lash oynasi ochildi", await d.locator("[data-testid=bind-chat] [data-dir=out][aria-pressed=true]").count() == 1 and "e2e rowact rasxod" in await d.locator("[data-testid=bind-pays] [aria-pressed=true]").inner_text())
+        await d.keyboard.press("Escape"); await d.wait_for_timeout(300)
         # Rasxodlar sahifasi — xuddi shu amallar
         await d.locator("[role=tab][data-tab=rx]").first.click(); await d.wait_for_timeout(900)
         rr = d.locator("[data-kind=tx]", has_text="e2e rowact rasxod").first

@@ -64,19 +64,18 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   return out;
 }
 
-export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, onSplitCash = null, removed = [], incomeApi = null, rowApi = null, openCards = null }) {
-  const [bindMenu, setBindMenu] = useState(null);
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, removed = [], incomeApi = null, rowApi = null, openCards = null }) {
   const [more, setMore] = useState(null); // 198: «Boshqa kirim» ⋯ menyusi
   // Menyular ro'yxat kartasi (overflow: hidden) ichida qirqilmasin — ekranga nisbatan (fixed), pastda joy bo'lmasa tepaga ochiladi
   const [anchor, setAnchor] = useState(null);
   const place = (el) => { const b = el.getBoundingClientRect(); const up = window.innerHeight - b.bottom < 240; setAnchor({ right: Math.max(8, window.innerWidth - b.right), ...(up ? { bottom: window.innerHeight - b.top + 4 } : { top: b.bottom + 4 }) }); };
   useEffect(() => {
-    if (!more && !bindMenu) return undefined;
-    const close = () => { setMore(null); setBindMenu(null); };
+    if (!more) return undefined;
+    const close = () => { setMore(null); };
     const down = (e) => { if (!e.target.closest?.("[data-an-menu], [data-an-menu-btn]")) close(); };
     window.addEventListener("scroll", close, true); window.addEventListener("resize", close); document.addEventListener("mousedown", down);
     return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); document.removeEventListener("mousedown", down); };
-  }, [more, bindMenu]);
+  }, [more]);
   const [editInc, setEditInc] = useState(null);
   const [delInc, setDelInc] = useState(null);
   const [showRem, setShowRem] = useState(false); // 193: naqd kirim — «Bitta buyurtmaga» / «Taqsimlash»
@@ -358,7 +357,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                 <div data-split-head={head.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "9px 14px", borderTop: `1px solid ${THEME.border}`, background: THEME.chip }}>
                   <span style={{ flex: "1 1 180px", minWidth: 0, fontSize: 13 }}><b>{[...new Set(head.split.map((s) => s.customer))].slice(0, 2).join(", ")} · {head.split.length} ta buyurtmaga bo'lindi</b>
                     <span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>Karta{head.card ? ` ••${head.card}` : ""} · bitta kirim {fmt(head.amount)}</span></span>
-                  {rowApi?.splitCard && <button type="button" data-testid="split-edit" onClick={() => rowApi.splitCard(head)} style={{ ...miniBtn(), padding: "5px 11px" }}>O'zgartirish</button>}
+                  {rowApi?.bindCard && <button type="button" data-testid="split-edit" onClick={() => rowApi.bindCard(head)} style={{ ...miniBtn(), padding: "5px 11px" }}>O'zgartirish</button>}
                 </div>)}<label data-an-row={r.id} data-split-of={r.split?.id} data-kind={r.kind} style={{ position: "relative", display: "flex", alignItems: "center", gap: 10, ...(isMobile ? { flexWrap: "wrap", justifyContent: "flex-end", rowGap: 6 } : {}), padding: r.split ? "9px 14px 9px 26px" : "9px 14px", borderTop: `1px solid ${THEME.border}`, cursor: can ? "pointer" : "default", background: sel.has(r.id) ? THEME.blueBg : "transparent" }}>
                 <input type="checkbox" checked={sel.has(r.id)} disabled={!can} onChange={() => toggle(r.id)} style={{ width: 16, height: 16, flexShrink: 0, opacity: can ? 1 : 0.3 }} aria-label="Tanlash" />
                 <span style={{ width: 46, fontSize: 12, color: THEME.muted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{Number(String(r.date).slice(8))}-{MONTHS[Number(String(r.date).slice(5, 7)) - 1]?.slice(0, 3).toLowerCase()}</span>
@@ -376,19 +375,13 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
                 <b style={{ color: r.kind === "removed" ? THEME.muted : amtColor, textDecoration: r.kind === "removed" ? "line-through" : "none", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{sign}{fmt(r.amount)}</b>
                 {r.kind === "removed" && <button type="button" data-testid="an-restore" onClick={(e) => { e.preventDefault(); e.stopPropagation(); incomeApi.restore(r.src.id); }} style={miniBtn()}><RotateCcw size={12} /> Tiklash</button>}
                 {rowApi && r.kind !== "removed" && !(r.split && r.kind === "card") && <RowActions row={r} api={rowApi} />}
-                {!rowApi && onBindChat && (r.kind === "card" || (r.kind === "income" && r.cashBind)) && <button type="button" data-testid="an-row-bind" data-an-menu-btn="" data-bind-kind={r.kind} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (r.kind === "card") onBindChat(r.card); else if (onSplitCash) { place(e.currentTarget); setMore(null); setBindMenu(bindMenu === r.id ? null : r.id); } else onBindChat({ id: `cash:${r.src.id}` }); }}
+                {!rowApi && onBindChat && (r.kind === "card" || (r.kind === "income" && r.cashBind)) && <button type="button" data-testid="an-row-bind" data-an-menu-btn="" data-bind-kind={r.kind} onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (r.kind === "card") onBindChat(r.card); else onBindChat({ id: `cash:${r.src.id}` }); }}
                   style={{ border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 8, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>Bog'lash</button>}
-                {bindMenu === r.id && createPortal(
-                  <span data-testid="an-bind-menu" data-an-menu="" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} style={{ position: "fixed", ...anchor, zIndex: 60, fontFamily: THEME.font, color: THEME.text, width: 270, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 5, boxShadow: "0 16px 36px rgba(0,0,0,.28)" }}>
-                    <button type="button" data-bind-opt="one" onClick={() => { setBindMenu(null); onBindChat({ id: `cash:${r.src.id}` }); }} style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit" }}><b style={{ fontSize: 13 }}>🔗 Bitta buyurtmaga</b><span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>chat orqali, mos qarzdor yoki yangi buyurtma</span></button>
-                    <button type="button" data-bind-opt="split" onClick={() => { setBindMenu(null); onSplitCash(r.src); }} style={{ display: "block", width: "100%", textAlign: "left", border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit" }}><b style={{ fontSize: 13 }}>➗ Bir nechta buyurtmaga taqsimlash</b><span style={{ display: "block", fontSize: 11.5, color: THEME.muted }}>bor buyurtmalar yoki eslab yangi ochib</span></button>
-                  </span>, document.body
-                )}
-                {!rowApi && incomeApi && r.kind === "income" && <button type="button" data-testid="an-row-more" data-an-menu-btn="" aria-label="Kirim amallari" onClick={(e) => { e.preventDefault(); e.stopPropagation(); place(e.currentTarget); setBindMenu(null); setMore(more === r.id ? null : r.id); }} style={{ ...miniBtn(), padding: "4px 8px" }}><MoreHorizontal size={15} /></button>}
+                {!rowApi && incomeApi && r.kind === "income" && <button type="button" data-testid="an-row-more" data-an-menu-btn="" aria-label="Kirim amallari" onClick={(e) => { e.preventDefault(); e.stopPropagation(); place(e.currentTarget); setMore(more === r.id ? null : r.id); }} style={{ ...miniBtn(), padding: "4px 8px" }}><MoreHorizontal size={15} /></button>}
                 {more === r.id && createPortal(
                   <span data-testid="an-more-menu" data-an-menu="" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} style={{ position: "fixed", ...anchor, zIndex: 60, fontFamily: THEME.font, color: THEME.text, width: 220, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 5, boxShadow: "0 16px 36px rgba(0,0,0,.28)" }}>
                     <button type="button" data-more="edit" onClick={() => { setMore(null); setEditInc(r.src); }} style={menuItem()}><Pencil size={14} /> Tahrirlash</button>
-                    {onBindChat && r.cashBind && <button type="button" data-more="bind" onClick={() => { setMore(null); if (onSplitCash) setBindMenu(r.id); else onBindChat({ id: `cash:${r.src.id}` }); }} style={menuItem()}><Link2 size={14} /> Bog'lash / taqsimlash</button>}
+                    {onBindChat && r.cashBind && <button type="button" data-more="bind" onClick={() => { setMore(null); onBindChat({ id: `cash:${r.src.id}` }); }} style={menuItem()}><Link2 size={14} /> Bog'lash / taqsimlash</button>}
                     <span style={{ display: "block", borderTop: `1px solid ${THEME.border}`, margin: "4px 0" }} />
                     <button type="button" data-more="del" onClick={() => { setMore(null); setDelInc(r.src); }} style={{ ...menuItem(), color: THEME.rose }}><Trash2 size={14} /> O'chirish…</button>
                   </span>, document.body

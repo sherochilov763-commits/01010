@@ -662,7 +662,8 @@ export const linkCashIncome = (incomeId, orderId) => apiReq("/kassa/income/link"
 export const unlinkCashIncome = (incomeId) => apiReq("/kassa/income/unlink", "POST", { incomeId });
 // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash
 export const splitCardTx = (id, parts) => apiReq(`/card-tx/${encodeURIComponent(id)}/split`, "PUT", { parts });
-export const splitCashIncome = (incomeId, parts) => apiReq("/kassa/income/split", "POST", { incomeId, parts });
+export const splitCashIncome = (incomeId, parts, relink = false) => apiReq("/kassa/income/split", "POST", { incomeId, parts, relink });
+export const bindExpense = (body) => apiReq("/expense-bind", "PUT", body);
 // 198: «Boshqa kirim»ni tuzatish (faqat rahbar)
 export const editIncome = (id, patch, reason) => apiReq("/kassa/income/edit", "POST", { id, ...patch, reason });
 export const deleteIncome = (id, reason) => apiReq("/kassa/income/delete", "POST", { id, reason });

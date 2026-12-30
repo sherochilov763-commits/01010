@@ -1,18 +1,22 @@
-// BindChatModal.jsx — 180: Pul → Kirimlar (kalendar kuni yoki «Bog'lash») → kun bo'yicha bog'lash oynasi.
-// Chapda — shu kunning bog'lanmagan pullari; o'rtada — shu kuni yozishgan chatlar (tanlangan pul summasini yozganlar tepada —
-// faqat TAKLIF); o'ngda — tanlangan chatning o'sha kungi suhbati, kunning pullari xabarlar orasida belgilangan.
-// Pastda: buyurtmani tanlash (eng mosi oldindan) yoki «＋ Yangi buyurtma (shu puldan)» → «✓ Bog'lash». «Bekor qilish» 7 soniya.
-// Chiqim uchun ham shu oyna: buyurtma yoki «Umumiy» + kategoriya → «✓ Bog'lash».
+// BindChatModal.jsx — Pul: kirim va rasxodni bog'lashning YAGONA oynasi (30.12.2026: taqsimlash va «buyurtmaga bog'lash» oynalari shunga birlashdi).
+// Chapda — shu kunning pullari (bog'langani ham: bossa o'zgartirsa, yechsa bo'ladi); o'rtada — shu kuni yozishgan chatlar (faqat TAKLIF);
+// o'ngda — tanlangan chatning suhbati; pastda — BindPanel: bitta buyurtma belgilansa bog'lash, bir nechtasi — taqsimot.
+// Tepadagi «Kirim / Rasxod» — bitta oynaning ikki tomoni. Hech narsa o'zi bog'lanmaydi: doim tugma bosiladi. «Bekor qilish» 7 soniya.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { C } from "../crm/chatPalette.js";
 import { FolderRail } from "../crm/TgFolders.jsx";
 import { PeriodPicker, useChatPeriod } from "../crm/ChatPeriod.jsx";
 import { buildCustomers, custKey } from "../../lib/customers.js";
 import { orderDebt } from "../../lib/finance.js";
+import { THEME } from "../../theme.js";
+import { sameClient, similarOrders } from "../../lib/dupOrders.js";
 import { lineOfOrder } from "../../lib/lines.js";
-import { fmt, localDateStr, uid } from "../../lib/format.js";
-import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, fetchTelegramFolders, fetchTgMedia, linkCashIncome, searchChatMessages, splitCardTx, splitCashIncome, unlinkCashIncome } from "../../storage.js";
+import { fmt, localDateStr } from "../../lib/format.js";
+import { bindExpense, bulkMarkCardTx, fetchChatAround, fetchPayCandidates, fetchTelegramChats, fetchTelegramFolders, fetchTgMedia, searchChatMessages, splitCardTx, splitCashIncome, unlinkCashIncome } from "../../storage.js";
+import { useIsMobile } from "../../components/ui.jsx";
+import { BindPanel } from "./BindPanel.jsx";
 import Avatar from "../../components/Avatar.jsx";
 import { Lightbox } from "../crm/ChatConversation.jsx";
 import { recentCats } from "./QuickExpense.jsx";
@@ -30,20 +34,23 @@ const chatCatKey = (chatId) => `uvix:chatCat:${chatId}`;
 const ROLE = () => ({ supplier: ["Ta'minotchi", C.noteBg, C.noteHead], employee: ["Usta", `${C.green}26`, C.green], customer: ["Mijoz", C.selected, C.link] });
 const RoleTag = ({ role, extra }) => { const r = ROLE()[role]; return r ? <span data-role={role} style={{ fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, background: r[1], color: r[2], whiteSpace: "nowrap", flexShrink: 0 }}>{r[0]}{extra || ""}</span> : null; };
 
-export function BindChatModal({ items: itemsProp, startId, startDay, startMode = "one", orders, leads, customerProfiles, categories = {}, transactions = [], currentUser,
-  onLinkPay, onConfirmCard, onSaveTx, onDeletePayment, onDeleteTxIds, onConfirmPayments, onCardItems, onTransfers, onServerChange, onClose }) {
-  // Oyna ochilgandagi ro'yxat saqlanadi — bog'langan pul chiziladi (yo'qolmaydi); yangi kelganlar qo'shiladi
-  const [snap, setSnap] = useState(itemsProp);
-  useEffect(() => { setSnap((cur) => { const have = new Set(cur.map((x) => x.id)); const add = itemsProp.filter((x) => !have.has(x.id)); return add.length ? [...cur, ...add] : cur; }); }, [itemsProp]);
-  const itemsIn = snap;
-  const [day, setDay] = useState(() => startDay || (itemsIn.find((t) => t.id === startId) ? dayOf(itemsIn.find((t) => t.id === startId)) : itemsIn[0] ? dayOf(itemsIn[0]) : localDateStr(new Date())));
-  const [done, setDone] = useState(() => new Set());
-  const dayItems = useMemo(() => itemsIn.filter((t) => dayOf(t) === day).sort((a, b) => String(a.at).localeCompare(String(b.at))), [itemsIn, day]);
+const LINE = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
+const num = (v) => Number(String(v ?? "").replace(/\D/g, "")) || 0;
+
+export function BindChatModal({ items, startDir = "in", startId, startDay, orders, leads, customerProfiles, categories = {}, transactions = [],
+  onCardItems, onTransfers, onTransactions, onServerChange, onClose }) {
+  const phone = useIsMobile();
+  const [dir, setDir] = useState(startDir);
+  const isIn = dir === "in";
+  const itemsIn = useMemo(() => items.filter((x) => x.dir === dir), [items, dir]);
+  const isOpen = (x) => !x.linked || x.rest > 0;
+  const [day, setDay] = useState(() => { const x = items.find((y) => y.id === startId), o = items.filter((y) => y.dir === startDir && isOpen(y)).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0]; return x ? dayOf(x) : startDay || (o ? dayOf(o) : localDateStr(new Date())); });
+  const dayItems = useMemo(() => itemsIn.filter((t) => dayOf(t) === day).sort((a, b) => isOpen(b) - isOpen(a) || String(a.at).localeCompare(String(b.at))), [itemsIn, day]);
   const [payId, setPayId] = useState(startId || null);
-  const t = dayItems.find((x) => x.id === payId) || dayItems.find((x) => !done.has(x.id)) || dayItems[0] || null;
-  const isIn = (t?.dir || itemsIn[0]?.dir) !== "out";
+  const t = dayItems.find((x) => x.id === payId) || dayItems.find(isOpen) || dayItems[0] || null;
+  const openOnes = dayItems.filter(isOpen);
   const range = useMemo(() => ({ from: new Date(`${day}T00:00:00`).toISOString(), to: new Date(`${addDay(day, 1)}T00:00:00`).toISOString() }), [day]);
-  const daysWith = useMemo(() => [...new Set(itemsIn.filter((x) => !done.has(x.id)).map(dayOf))].sort(), [itemsIn, done]);
+  const daysWith = useMemo(() => [...new Set(itemsIn.filter(isOpen).map(dayOf))].sort(), [itemsIn]);
   const [chats, setChats] = useState([]);
   const [cands, setCands] = useState(null);
   // 195: Telegram papkalari (masalan «Dekabr» mijozlari) — oxirgi tanlangan papka eslab qolinadi
@@ -56,18 +63,18 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   const [sel, setSel] = useState(null);
   const [msgs, setMsgs] = useState(null);
   const [lightbox, setLightbox] = useState(null);
-  const [orderSel, setOrderSel] = useState(null); // order.id | "new" | "common"
-  const [other, setOther] = useState(null); // «Boshqa…» qidiruvidan tanlangan buyurtma
+  const [parts, setParts] = useState([]); // belgilangan buyurtmalar: { id, amount, chatId, isNew?, … }
+  const touched = useRef(false); // foydalanuvchi belgilagan bo'lsa, chat almashganda o'zi o'zgarmaydi (bir pulni bir nechta chatdan taqsimlash)
+  const [searching, setSearching] = useState(false);
   const [otherQ, setOtherQ] = useState("");
-  const [nf, setNf] = useState({ title: "", price: "", line: "UVIXPRINT" });
+  const [newOpen, setNewOpen] = useState(false);
+  const NF = { customer: "", title: "", price: "", line: "UVIXPRINT" };
+  const [nf, setNf] = useState(NF);
+  const [pane, setPane] = useState(startId && items.find((x) => x.id === startId)?.linked ? "chat" : "list"); // telefon: ro'yxat → chat
   const [cat, setCat] = useState("");
   const [proof, setProof] = useState(null); // 182: dalil — chatdagi faktura / chek rasmi (url)
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState(null);
-  // 194: naqd kirimni chat asosida taqsimlash — ulushlar ro'yxati, suhbat kuni (‹ ›)
-  const [mode, setMode] = useState(startMode === "split" ? "split" : "one");
-  const [alloc, setAlloc] = useState([]);
-  const [splitAmt, setSplitAmt] = useState("");
   const [convDay, setConvDay] = useState(null);
   const [err, setErr] = useState("");
   const convRef = useRef(null);
@@ -99,11 +106,13 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   useEffect(() => {
     if (!t) { setCands([]); return; }
     setCands(null); setErr("");
+    const own = t.linked && (t.linked.chatId || t.linked.parts.find((x) => x.chatId)?.chatId);
+    if (own) setSel(String(own));
     const r = filter === "amount" ? { from: new Date(Date.parse(range.from) - 2 * 86400000).toISOString(), to: new Date(Date.parse(range.to) + 86400000).toISOString() } : range;
     fetchPayCandidates(t.at, t.amount, 2, r, t.dir === "out" ? "out" : "in").then((list) => {
       setCands(list);
       const best = list[0];
-      setSel((cur) => (best && best.amountHit ? String(best.chatId) : cur && list.some((c) => String(c.chatId) === cur) ? cur : null));
+      setSel((cur) => (own ? String(own) : best && best.amountHit ? String(best.chatId) : cur && list.some((c) => String(c.chatId) === cur) ? cur : null));
     }).catch((e) => { setCands([]); setErr(e.message); });
   }, [t?.id, filter, day]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -118,10 +127,10 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   useEffect(() => {
     if (!sel) { setMsgs(null); return; }
     setMsgs(null);
-    const cd = convDay && t?.src === "cash" && mode === "split" ? convDay : null;
+    const cd = convDay;
     const rg = cd ? { from: new Date(`${cd}T00:00:00`).toISOString(), to: new Date(`${addDay(cd, 1)}T00:00:00`).toISOString() } : range;
     fetchChatAround(sel, cd ? rg.from : t?.at || range.from, rg).then((m) => { setMsgs(m); setTimeout(() => { const el = convRef.current?.querySelector("[data-paymark='on']"); if (el) el.scrollIntoView({ block: "center" }); }, 40); }).catch(() => setMsgs([]));
-  }, [sel, day, convDay, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sel, day, convDay]); // eslint-disable-line react-hooks/exhaustive-deps
   // 181: serverga hali yuklanmagan rasmlar — oyna ochilganda o'zi yuklanadi (bittadan, ko'pi bilan 20 ta)
   useEffect(() => {
     if (!sel || !msgs) return undefined;
@@ -144,17 +153,25 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   const info = sel ? chatInfo(sel) : null;
   const cust = customerOf(info);
   const custOrders0 = useMemo(() => (cust?.orders || []).filter((o) => !o.deletedAt).sort((a, b) => String(b.date).localeCompare(String(a.date))), [cust]);
-  // 191: naqd — chat tanlanmasa ham bo'ladi: shu kassaning barcha qarzdor buyurtmalari (summasi mosi tepada)
-  const cashNoChat = t?.src === "cash" && !sel;
-  const custOrders = useMemo(() => (cashNoChat ? (orders || []).filter((o) => o && !o.deletedAt).sort((a, b) => String(b.date).localeCompare(String(a.date))) : custOrders0), [cashNoChat, orders, custOrders0]);
-  const pendingSame = (o) => t && (o.payments || []).find((p) => p && !p.deletedAt && !p.fact && p.paymentType === (t.src === "cash" ? "naqd" : "karta") && Math.round(Number(p.amount)) === Math.round(t.amount));
+  const kind = t?.src === "cash" ? "naqd" : "karta";
+  const was = useMemo(() => new Map((t?.linked?.parts || []).map((p) => [p.orderId, p.amount])), [t]);
+  const byId = useMemo(() => new Map((orders || []).filter((o) => o && !o.deletedAt).map((o) => [o.id, o])), [orders]);
+  // CRM'da qo'lda yozilgan, hali tasdiqlanmagan to'lov: xuddi shu summa tanlansa yangisi yozilmaydi, o'sha tasdiqlanadi
+  const pendOf = (o) => Math.round(Number((o.payments || []).find((p) => p && !p.deletedAt && !p.fact && p.paymentType === kind)?.amount) || 0);
+  const debtOf = (o) => Math.round(orderDebt(o)) + (was.get(o.id) || 0);
+  const capOf = (o) => (isIn ? Math.max(debtOf(o), pendOf(o)) : t?.amount || 0);
+  const lineOk = (o) => !isIn || t?.src !== "cash" || lineOfOrder(o) === t.line;
+  // Chat tanlansa — shu mijozning qarzdorlari (keyin ismi o'xshashlari); chatsiz — hamma qarzdorlar, summasi mosi tepada
   const debtOrders = useMemo(() => {
     if (!t) return [];
-    const amt = Math.round(t.amount);
-    const rank = (o) => (pendingSame(o) ? 0 : Math.round(orderDebt(o)) === amt ? 1 : orderDebt(o) >= amt ? 2 : 3);
-    return custOrders.filter((o) => (orderDebt(o) > 0 || pendingSame(o)) && (t?.src !== "cash" || lineOfOrder(o) === t.line)).sort((a, b) => rank(a) - rank(b) || String(b.date).localeCompare(String(a.date)));
-  }, [custOrders, t?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const outOrders = custOrders.slice(0, 6);
+    const amt = t.amount;
+    const rank = (o) => (pendOf(o) === amt ? 0 : debtOf(o) === amt ? 1 : debtOf(o) >= amt ? 2 : 3);
+    const sort = (l) => l.filter((o) => capOf(o) > 0 && lineOk(o)).sort((a, b) => rank(a) - rank(b) || String(b.date).localeCompare(String(a.date)));
+    if (!sel) return sort([...byId.values()]);
+    const mine = new Set(custOrders0.map((o) => o.id)), who = { customer: info?.lead?.customer || info?.name || "" };
+    return [...sort(custOrders0), ...sort([...byId.values()].filter((o) => !mine.has(o.id) && sameClient(o, who)))];
+  }, [custOrders0, t, byId, sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outOrders = custOrders0.slice(0, 6);
   const cand = sel ? (cands || []).find((c) => String(c.chatId) === String(sel)) || null : null;
   // 182: shu chat bilan avval bog'langan rasxodlar — qaysi kategoriya ko'p tanlangan
   const chatCats = useMemo(() => {
@@ -164,18 +181,28 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
     return [...n.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   }, [sel, transactions]);
   const empCat = Object.keys(categories || {}).find((c) => /xodim|ish haqi|oylik/i.test(c)) || "";
+  const defAmt = (o, left) => { const p = pendOf(o); return isIn ? Math.min(p && p <= left ? p : debtOf(o) || p, left) : left; };
+  // Pul tanlanganda: bog'langani — o'z taqsimoti bilan; ochig'i — toza
+  const linkedKey = t?.linked ? JSON.stringify([t.linked.parts.map((p) => [p.orderId, p.amount]), t.linked.cat]) : "";
   useEffect(() => {
-    setOther(null); setOtherQ(""); setCat("");
-    setProof(cand?.proof?.url || null);
-    if (t && !isIn && sel) {
-      const ls = (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })();
-      setCat(chatCats[0] || (cand?.role === "employee" ? empCat : "") || ls || "");
+    touched.current = false; setErr(""); setConvDay(null); setSearching(false); setOtherQ(""); setNewOpen(false); setNf(NF);
+    setParts((t?.linked?.parts || []).map((p) => ({ id: p.orderId, amount: p.amount, chatId: p.chatId || null })));
+    if (t?.linked) { setCat(t.linked.cat || ""); setProof(t.linked.proof || null); }
+  }, [t?.id, linkedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Chat tanlanganda — eng mos buyurtma oldindan belgilanadi (saqlash baribir tugma bilan)
+  useEffect(() => {
+    setConvDay(null);
+    if (!t || t.linked) return;
+    if (!isIn) {
+      setProof(cand?.proof?.url || null);
+      if (sel) { const ls = (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })(); setCat(chatCats[0] || (cand?.role === "employee" ? empCat : "") || ls || ""); } else setCat("");
     }
-    if (!t) return;
-    if (isIn && t.src === "cash") setOrderSel((debtOrders[0] && (sel || Math.round(orderDebt(debtOrders[0])) === Math.round(t.amount) || pendingSame(debtOrders[0])) ? debtOrders[0].id : sel ? "new" : null));
-    else if (isIn) setOrderSel(debtOrders[0]?.id || (cust || sel ? "new" : null));
-    else setOrderSel(outOrders.find((o) => o.prodStage !== "delivered")?.id || "common");
-    setNf((f) => ({ ...f, title: "", price: "", line: t.src === "cash" ? t.line : cust?.orders?.[0] ? lineOfOrder(cust.orders[0]) : "UVIXPRINT" }));
+    if (touched.current) { setNewOpen(isIn && !!sel && !debtOrders.length); return; }
+    const best = isIn ? debtOrders[0] : outOrders.find((o) => o.prodStage !== "delivered");
+    const sure = best && (!isIn || (sel && custOrders0.includes(best)) || pendOf(best) === t.amount || debtOf(best) === t.amount);
+    setParts(sure ? [{ id: best.id, amount: defAmt(best, t.amount), chatId: sel || null }] : []);
+    setNewOpen(isIn && !!sel && !sure);
+    setNf({ ...NF, line: t.src === "cash" ? t.line : cust?.orders?.[0] ? lineOfOrder(cust.orders[0]) : "UVIXPRINT" });
   }, [sel, t?.id, cust?.orders?.length, cand?.chatId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // O'rtadagi ro'yxat
@@ -208,92 +235,81 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
   const lastCat = sel ? (() => { try { return localStorage.getItem(chatCatKey(sel)) || ""; } catch { return ""; } })() : "";
   const recent = recentCats(transactions, 4);
   const catList = [...new Set([...chatCats, cand?.role === "employee" ? empCat : "", lastCat, ...recent, ...Object.keys(categories || {})].filter(Boolean))].slice(0, 12);
-  const otherList = useMemo(() => { const s = otherQ.trim().toLowerCase(); if (s.length < 2) return []; return (orders || []).filter((o) => !o.deletedAt && `${o.orderNumber} ${o.customer} ${o.phone || ""}`.toLowerCase().includes(s)).slice(0, 8); }, [otherQ, orders]);
+  const sum = parts.reduce((a, p) => a + p.amount, 0), rest = t ? t.amount - sum : 0;
+  const amtOf = (id) => { const p = parts.find((x) => x.id === id); return p ? p.amount : null; };
+  const edit = (fn) => { touched.current = true; setErr(""); setParts(fn); };
+  const toggle = (id) => { const o = byId.get(id); if (!o) return; edit((l) => (l.some((x) => x.id === id) ? l.filter((x) => x.id !== id) : [...l, { id, amount: defAmt(o, t.amount - l.reduce((a, p) => a + p.amount, 0)), chatId: sel || null }])); };
+  const typeAmt = (id, n) => edit((l) => { const left = t.amount - l.reduce((a, p) => a + (p.id === id ? 0 : p.amount), 0), x = l.find((p) => p.id === id); return l.map((p) => (p.id === id ? { ...p, amount: Math.min(n, left, x.isNew ? x.price : capOf(byId.get(id))) } : p)); });
+  const clientName = sel ? info?.lead?.customer || info?.name || "" : "";
+  const formPart = () => {
+    const customer = clientName || nf.customer.trim(), title = nf.title.trim(), price = num(nf.price);
+    return customer && title && price ? { id: `new:${Date.now()}`, isNew: true, customer, title, price, line: t.src === "cash" ? t.line : nf.line, amount: Math.min(price, rest), chatId: sel || null,
+      telegramChatId: sel ? info?.chatId || "" : "", telegramUsername: sel ? info?.username || "" : "", leadId: sel ? info?.lead?.id || "" : "", phone: sel ? info?.phone || "" : "" } : null;
+  };
+  const addNew = () => { const p = formPart(); if (!p) { setErr("Mijoz, ish nomi va narxini yozing"); return; } edit((l) => [...l, p]); setNf({ ...nf, customer: "", title: "", price: "" }); setNewOpen(false); };
+  const similar = newOpen && isIn && t ? similarOrders(orders, { customer: clientName || nf.customer, leadId: sel ? info?.lead?.id : "", title: nf.title, price: num(nf.price), date: day }).filter((o) => lineOk(o) && capOf(o) > 0 && amtOf(o.id) == null) : [];
+  const takeSimilar = (o) => { toggle(o.id); setNewOpen(false); setNf({ ...nf, customer: "", title: "", price: "" }); };
 
-  const chosen = orderSel === "other" ? other : orderSel && !["new", "common"].includes(orderSel) ? (custOrders.find((o) => o.id === orderSel) || null) : null;
-  const priceN = Number(String(nf.price).replace(/\D/g, "")) || 0;
-  const canBind = !!t && !done.has(t.id) && !busy && (isIn ? (orderSel === "new" ? !!(info || nf.title) && priceN >= Math.round(t.amount) && !!(nf.title || "").trim() : !!chosen) : !!cat && (orderSel !== "other" || !!other));
+  // Qatorlar: belgilanganlar tepada, keyin mijozning qarzdorlari, «Boshqa…» qidiruvi topganlari
+  const found = searching && otherQ.trim().length > 1 ? [...byId.values()].filter((o) => lineOk(o) && capOf(o) > 0 && `${o.orderNumber} ${o.customer} ${o.title || ""} ${o.phone || ""}`.toLowerCase().includes(otherQ.trim().toLowerCase())).slice(0, 8) : null;
+  const sug = (found || (isIn ? debtOrders.slice(0, sel ? 6 : 4) : outOrders)).filter((o) => !parts.some((p) => p.id === o.id));
+  const rowOf = (o) => { const p = pendOf(o), d = debtOf(o); return { id: o.id, title: o.title || o.materialType || o.orderNumber || "Buyurtma", sub: [o.title || o.materialType ? o.orderNumber : "", !cust || !custOrders0.includes(o) ? o.customer : "", isIn ? (d > 0 ? `qarzi ${fmt(d)}` : `kutilayotgan to'lov ${fmt(p)}`) : "", isIn && p && p === amtOf(o.id) ? "CRM'dagi to'lovni tasdiqlaydi" : "", isIn && t?.src !== "cash" ? LINE[lineOfOrder(o)] : ""].filter(Boolean).join(" · ") }; };
+  const rows = [...parts.map((p) => (p.isNew ? { id: p.id, isNew: true, title: p.title, sub: `${p.customer} · yangi buyurtma · narxi ${fmt(p.price)} · ${LINE[p.line]}` } : byId.get(p.id) ? rowOf(byId.get(p.id)) : { id: p.id, title: "Buyurtma", sub: "" })), ...sug.map(rowOf)];
+  const same = !!t?.linked && parts.length === was.size && parts.every((p) => was.get(p.id) === p.amount) && (isIn || (cat === t.linked.cat && (proof || null) === (t.linked.proof || null)));
+  const pendNew = newOpen && isIn && rest > 0 && t ? formPart() : null; // forma to'ldirilgan bo'lsa «Qo'shish»siz ham ketadi
+  const all = pendNew ? [...parts, pendNew] : parts;
+  const canGo = !!t && !busy && !(same && !pendNew) && all.every((p) => p.amount > 0) && (isIn ? all.length > 0 : !!cat);
+  const goLabel = t?.linked ? "O'zgarishni saqlash" : all.length === 1 && all[0].isNew ? "Buyurtma ochib bog'lash" : all.length > 1 ? `Bog'lash · ${all.length} ta` : "Bog'lash";
 
-  function markDone(id) {
-    setDone((s) => new Set([...s, id]));
-    const next = dayItems.find((x) => x.id !== id && !done.has(x.id));
-    setPayId(next?.id || id);
+  // Yagona saqlash: karta kirimi, naqd kirim, chiqim. list = null — yechish
+  async function send(cur, list, x = {}) {
+    const wire = (list || []).map((p) => (p.isNew ? { new: { customer: p.customer, title: p.title, price: p.price, line: p.line, date: dayOf(cur), telegramChatId: p.telegramChatId, telegramUsername: p.telegramUsername, leadId: p.leadId, phone: p.phone }, amount: p.amount, chatId: p.chatId } : { orderId: p.id, amount: p.amount, chatId: p.chatId }));
+    if (cur.dir === "out") {
+      const r = await bindExpense({ src: cur.src === "tx" ? "tx" : "card", id: cur.src === "tx" ? cur.txId : cur.id, ...(list ? { parts: wire, ...x } : { clear: true }) });
+      await onTransactions?.();
+      if (r.item) onCardItems?.([r.item]);
+      return;
+    }
+    if (cur.src === "cash") {
+      const r = list ? await splitCashIncome(cur.cashId, wire, !!x.relink) : await unlinkCashIncome(cur.cashId);
+      onServerChange?.({ orders: r.orders || [] }); if (r.transfers) onTransfers?.(r.transfers);
+    } else {
+      const r = await splitCardTx(cur.id, wire);
+      onServerChange?.({ orders: r.orders || [] }); onCardItems?.([r.item]);
+    }
   }
-  const fact = () => ({ by: "card", ref: t.id, card: t.card || "", at: new Date().toISOString(), who: currentUser?.name || "" });
-  async function bind() {
-    if (!canBind) return;
+  const expense = () => { const subs = (categories || {})[cat] || [], same0 = t.linked?.cat === cat; return { category: cat, subcategory: same0 ? t.linked.sub : cand?.role === "employee" && subs.includes("Avans") ? "Avans" : "", ...(sel ? { chat: { id: String(sel), name: info?.name || "", role: cand?.role || "", employeeId: cand?.emp?.id || "" } } : {}), proofUrl: proof || "" }; };
+  const back = (cur) => { const l = cur.linked; return l ? [l.parts.map((p) => ({ id: p.orderId, amount: p.amount, chatId: p.chatId || null })), { category: l.cat, subcategory: l.sub, proofUrl: l.proof || "", relink: true }] : [null]; };
+  async function run(cur, list, x, label) {
     setBusy(true); setErr("");
-    const cur = t;
     try {
-      if (cur.src === "cash") { // 191: naqd «Boshqa kirim» → buyurtma to'lovi (server bitta yozuvda)
-        const o = chosen;
-        if (orderSel === "new") { // 192: yangi mijoz — buyurtma va to'lov bitta yozishda; bekor qilinsa buyurtma ham ketadi (dublikat qolmaydi)
-          const r = await splitCashIncome(cur.cashId, [{ new: { customer: info?.lead?.customer || info?.name || "Mijoz", title: nf.title.trim(), price: priceN, date: dayOf(cur), telegramChatId: info?.chatId || "", telegramUsername: info?.username || "", leadId: info?.lead?.id || "", phone: info?.phone || "" }, amount: Math.round(cur.amount) }]);
-          if (r.orders?.length) onServerChange?.({ orders: r.orders });
-          if (r.transfers) onTransfers?.(r.transfers);
-          setUndo({ id: cur.id, label: `+${fmt(cur.amount)} naqd → yangi buyurtma ${r.split[0].orderNumber}`, n: Date.now(), run: async () => { const u = await unlinkCashIncome(cur.cashId); if (u.orders?.length) onServerChange?.({ orders: u.orders }); if (u.transfers) onTransfers?.(u.transfers); } });
-          markDone(cur.id); setBusy(false);
-          return;
-        }
-        const r = await linkCashIncome(cur.cashId, o.id);
-        if (r.order) onServerChange?.({ orders: [r.order] });
-        if (r.transfers) onTransfers?.(r.transfers);
-        setUndo({ id: cur.id, label: `+${fmt(cur.amount)} naqd → ${o.orderNumber} · ${o.customer}${r.confirmed ? " (CRM'dagi to'lov tasdiqlandi)" : ""}`, n: Date.now(), run: async () => { const u = await unlinkCashIncome(cur.cashId); if (u.order) onServerChange?.({ orders: [u.order] }); if (u.transfers) onTransfers?.(u.transfers); } });
-      } else if (isIn && orderSel === "new") {
-        const r = await convertQuote({ customer: info?.lead?.customer || info?.name || "Mijoz", ...(info?.lead ? { leadId: info.lead.id } : {}), telegramChatId: info?.chatId, telegramUsername: info?.username, phone: info?.phone,
-          subcategory: nf.line, title: nf.title.trim(), items: [{ id: "i1", unit: "lump", title: nf.title.trim(), price: priceN }], payments: [{ amount: Math.round(cur.amount), paymentType: "karta" }], force: true,
-          fact: { ref: cur.id, card: cur.card || "", date: dayOf(cur) } });
-        const o = r.order;
-        onServerChange?.({ lead: r.lead, orders: [o] });
-        if (r.card) onCardItems?.([r.card]); // bog'lanishni server o'sha yozishning o'zida qo'ygan
-        setUndo({ id: cur.id, label: `+${fmt(cur.amount)} → yangi buyurtma ${o.orderNumber}`, n: Date.now(), run: async () => { const u = await splitCardTx(cur.id, []); onServerChange?.({ orders: u.orders }); onCardItems?.([u.item]); } });
-      } else if (isIn) {
-        const o = chosen, p0 = pendingSame(o);
-        if (p0) {
-          await onConfirmCard([{ orderId: o.id, paymentId: p0.id, card: cur, order: o }]);
-          setUndo({ label: `+${fmt(cur.amount)} → ${o.orderNumber} · ${o.customer} (CRM'dagi to'lov tasdiqlandi)`, n: Date.now(), run: async () => { onConfirmPayments?.([{ orderId: o.id, paymentId: p0.id, fact: null }]); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: null, paymentId: null, label: null } }])); } });
-        } else {
-          const p = { id: uid(), amount: Math.round(cur.amount), date: dayOf(cur), paymentType: "karta", comment: `Karta${cur.card ? ` ••${cur.card}` : ""} · ${cur.merchant || cur.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: fact() };
-          onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: o.id, paymentId: p.id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false } }]));
-          onLinkPay(o.id, [p]); // avval belgi: pul band bo'lsa server rad etadi va to'lov yozilmaydi
-          setUndo({ label: `+${fmt(cur.amount)} → ${o.orderNumber} · ${o.customer}`, n: Date.now(), run: async () => { onDeletePayment?.(o.id, p.id); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: null, paymentId: null, label: null } }])); } });
-        }
-      } else {
-        const o = chosen;
-        const subs = (categories || {})[cat] || [];
-        const tx = { id: uid(), type: "chiqim", date: dayOf(cur), amount: Math.round(cur.amount), paymentType: "karta", category: cat, subcategory: cand?.role === "employee" && subs.includes("Avans") ? "Avans" : "",
-          ...(sel ? { telegramChatId: String(sel), counterparty: info?.name || "", ...(cand?.role ? { counterRole: cand.role } : {}) } : {}),
-          ...(cand?.emp ? { employeeId: cand.emp.id } : {}), ...(proof ? { proofUrl: proof } : {}),
-          line: o ? lineOfOrder(o) : "common", paidFrom: "UVIXPRINT", ...(o ? { relatedOrderId: o.id } : {}),
-          note: `${cur.merchant || cur.kind || "Karta"}${cur.card ? ` · karta ••${cur.card}` : ""}${info ? ` · ${info.name}` : ""}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), source: "pul-chat" };
-        onSaveTx(tx);
-        if (sel) { try { localStorage.setItem(chatCatKey(sel), cat); } catch { /* */ } }
-        onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { txId: tx.id, txIds: [tx.id], label: cat + (o ? ` · ${o.orderNumber}` : "") + (info && !o ? ` · ${info.name}` : ""), personal: false, ...(proof ? { proofUrl: proof } : {}) } }]));
-        setUndo({ label: `−${fmt(cur.amount)} → ${cat}${o ? ` · ${o.orderNumber}` : ""}`, n: Date.now(), run: async () => { onDeleteTxIds?.([tx.id]); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { txId: null, txIds: null, label: null } }])); } });
-      }
-      markDone(cur.id);
+      await send(cur, list, x);
+      const [bl, bx] = back(cur);
+      setUndo({ label, n: Date.now(), run: async () => { await send(cur, bl, bx); setPayId(cur.id); setDay(dayOf(cur)); } });
+      if (!cur.linked) { const next = openOnes.find((y) => y.id !== cur.id); setPayId(next?.id || cur.id); if (phone && next) setPane("list"); }
     } catch (e) { setErr(e.message); }
     setBusy(false);
   }
+  function bind() {
+    if (!canGo) return;
+    const o1 = all.length === 1 && !all[0].isNew ? byId.get(all[0].id) : null, left = t.amount - all.reduce((a, p) => a + p.amount, 0);
+    const to = all.length > 1 ? `${all.length} ta buyurtma` : o1 ? `${o1.orderNumber} · ${o1.customer}` : all[0]?.isNew ? `yangi buyurtma: ${all[0].customer}` : "Umumiy";
+    if (!isIn && sel) { try { localStorage.setItem(chatCatKey(sel), cat); } catch { /* */ } }
+    run(t, all, isIn ? { relink: !!t.linked } : expense(), `${isIn ? "+" : "−"}${fmt(t.amount)} → ${isIn ? "" : `${cat} · `}${to}${left && all.length ? ` · ${isIn ? "qoldi" : "umumiyga"} ${fmt(left)}` : ""}`);
+  }
+  const clear = () => run(t, null, {}, `${fmt(t.amount)}: bog'lanish yechildi`);
   async function personal() {
-    if (!t || busy || done.has(t.id) || t.src === "cash") return;
+    if (!t || busy || t.src !== "card" || t.linked) return;
     const cur = t;
     setBusy(true);
-    try { onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { personal: true } }])); setUndo({ label: `${fmt(cur.amount)} — shaxsiy`, n: Date.now(), run: async () => onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { personal: false } }])) }); markDone(cur.id); } catch (e) { setErr(e.message); }
+    try { const n = openOnes.find((y) => y.id !== cur.id); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { personal: true } }])); setPayId(n?.id || null); setUndo({ label: `${fmt(cur.amount)} — shaxsiy`, n: Date.now(), run: async () => { onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { personal: false } }])); setPayId(cur.id); } }); } catch (e) { setErr(e.message); }
     setBusy(false);
   }
   async function runUndo() {
     const u = undo; setUndo(null);
     if (!u?.run) return;
-    try {
-      await u.run();
-      if (u.id) { setDone((s) => { const n = new Set(s); n.delete(u.id); return n; }); setPayId(u.id); } // 191: qaytadan bog'lash mumkin
-    } catch (e) { setErr(e.message); }
+    try { await u.run(); } catch (e) { setErr(e.message); }
   }
-  useEffect(() => { setAlloc([]); setSplitAmt(""); setConvDay(null); if (t?.src !== "cash") setMode("one"); }, [t?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setConvDay(null); }, [sel]); // yangi chat — yana pul kuni
-  // taqsimlashda buyurtma tanlansa — summa: qarz yoki qolgan (kichigi); o'zgartirsa bo'ladi
-  useEffect(() => { if (t?.src === "cash" && mode === "split" && chosen) setSplitAmt(String(Math.max(0, Math.min(orderDebt(chosen) - alloc.filter((x) => x.orderId === chosen.id).reduce((a, x) => a + x.amount, 0), Math.round(t.amount) - alloc.reduce((a, x) => a + x.amount, 0))))); }, [chosen?.id, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!undo) return undefined; const h = setTimeout(() => setUndo(null), 7000); return () => clearTimeout(h); }, [undo?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const keyRef = useRef(null);
@@ -315,104 +331,53 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
     return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
   }, [conv, dayItems, convDay, day]);
   const amtStr = t ? fmt(t.amount) : "";
-  const splitMode = t?.src === "cash" && mode === "split";
-  const allocSum = alloc.reduce((a, x) => a + x.amount, 0);
-  const restAmt = t ? Math.round(t.amount) - allocSum : 0;
-  const allocOn = (oid) => alloc.filter((x) => x.orderId === oid).reduce((a, x) => a + x.amount, 0);
-  const splitN = Number(String(splitAmt).replace(/\D/g, "")) || 0;
-  const canAddPart = splitMode && splitN > 0 && splitN <= restAmt && (orderSel === "new" ? !!(info || nf.title) && !!(nf.title || "").trim() && priceN >= splitN : !!chosen && splitN <= orderDebt(chosen) - allocOn(chosen.id));
-  function addPart() {
-    if (!canAddPart) return;
-    const base = { key: `${Date.now()}${Math.random()}`, chatId: sel || null, chatName: info?.name || "", amount: splitN };
-    if (orderSel === "new") setAlloc((a) => [...a, { ...base, isNew: true, customer: info?.lead?.customer || info?.name || "Mijoz", title: nf.title.trim(), price: priceN, date: convDay || day,
-      telegramChatId: info?.chatId || "", telegramUsername: info?.username || "", leadId: info?.lead?.id || "", phone: info?.phone || "" }]);
-    else setAlloc((a) => [...a, { ...base, orderId: chosen.id, orderNumber: chosen.orderNumber, customer: chosen.customer }]);
-    setSplitAmt(""); setOrderSel(null); setOther(null); setNf((f) => ({ ...f, title: "", price: "" }));
-  }
-  async function doSplit() {
-    if (!t || !alloc.length || busy) return;
-    const cur = t;
-    setBusy(true); setErr("");
-    try {
-      const parts = alloc.map((x) => (x.isNew ? { new: { customer: x.customer, title: x.title, price: x.price, date: x.date, telegramChatId: x.telegramChatId, telegramUsername: x.telegramUsername, leadId: x.leadId, phone: x.phone }, amount: x.amount } : { orderId: x.orderId, amount: x.amount, chatId: x.chatId }));
-      const r = await splitCashIncome(cur.cashId, parts);
-      if (r.orders?.length) onServerChange?.({ orders: r.orders });
-      if (r.transfers) onTransfers?.(r.transfers);
-      setUndo({ id: cur.id, label: `${fmt(allocSum)} naqd → ${r.split.length} ta buyurtma${r.rest ? ` · qoldi ${fmt(r.rest.amount)}` : ""}`, n: Date.now(), run: async () => { const u = await unlinkCashIncome(cur.cashId); if (u.orders?.length) onServerChange?.({ orders: u.orders }); if (u.transfers) onTransfers?.(u.transfers); } });
-      setAlloc([]); setMode("one");
-      markDone(cur.id);
-    } catch (e) { setErr(e.message); }
-    setBusy(false);
-  }
   const btn = (on, extra = {}) => ({ border: `1px solid ${on ? C.blue : C.border}`, background: on ? C.blue : C.hover, color: on ? "#fff" : C.text, borderRadius: 9, padding: "7px 11px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap", ...extra });
-  const radio = (on, extra = {}) => btn(false, { borderColor: on ? C.blue : C.border, background: on ? `${C.blue}33` : C.hover, color: C.text, ...extra });
-  const inp = { border: `1px solid ${C.border}`, background: C.bg, color: C.text, borderRadius: 8, padding: "7px 9px", fontSize: 13, fontFamily: "inherit", outline: "none", minWidth: 0 };
   const dayIdx = daysWith.indexOf(day);
   const prevDay = dayIdx > 0 ? daysWith[dayIdx - 1] : daysWith.filter((d) => d < day).pop();
   const nextDay = daysWith.find((d) => d > day);
   const goDay = (d) => { if (!d) return; setDay(d); setPayId(null); setSel(null); setQ(""); };
+  const flip = (k) => { if (k === dir) return; const o = items.filter((x) => x.dir === k && isOpen(x)).map(dayOf).sort().pop(); setDir(k); setPayId(null); setSel(null); setQ(""); if (!items.some((x) => x.dir === k && dayOf(x) === day)) setDay(o || day); };
 
-  const summary = !t ? null : isIn
-    ? (orderSel === "new" ? `→ yangi buyurtma: ${nf.title || "…"}${priceN ? ` · ${fmt(priceN)} · qarz ${fmt(Math.max(0, priceN - t.amount))}` : ""}` : chosen ? `→ ${chosen.orderNumber} · ${chosen.customer}${pendingSame(chosen) ? " · CRM'dagi to'lovni tasdiqlaydi" : ` · qarz ${fmt(orderDebt(chosen))} → ${fmt(Math.max(0, orderDebt(chosen) - t.amount))}`}` : "→ buyurtmani tanlang")
-    : `→ ${info ? `${info.name} · ` : ""}${cat || "kategoriyani tanlang"} · ${chosen ? chosen.orderNumber : "Umumiy"}${proof ? " · 🧾 dalil" : ""}`;
+  const summary = t ? `${hm(t.at)} · ${t.src === "cash" ? `naqd ${LINE[t.line]}` : t.card ? `••${t.card}` : t.kind} · ${clientName || "chatsiz"} · ${all.length ? `${all.length} ta buyurtma` : isIn ? "buyurtmani belgilang" : "umumiy"}` : "";
 
-  return (
-    <div role="dialog" aria-modal="true" aria-label="Pulni bog'lash" data-testid="bind-chat" style={{ position: "fixed", inset: 0, zIndex: 80, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", padding: 10 }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div style={{ width: "min(1280px, 100%)", height: "min(860px, 100%)", background: C.panel, color: C.text, borderRadius: 18, overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: C.shadow, border: `1px solid ${C.border}` }}>
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Pulni bog'lash" data-testid="bind-chat" style={{ position: "fixed", inset: 0, zIndex: 1200, fontFamily: THEME.font, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", padding: phone ? 0 : 10 }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div style={{ width: "min(1280px, 100%)", height: phone ? "100%" : "min(860px, 100%)", background: C.panel, color: C.text, borderRadius: phone ? 0 : 18, overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: C.shadow, border: `1px solid ${C.border}` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap" }}>
           <button type="button" onClick={() => goDay(prevDay)} disabled={!prevDay} data-testid="bind-prev-day" style={btn(false, { opacity: prevDay ? 1 : 0.4 })}><ChevronLeft size={14} style={{ verticalAlign: -2 }} /> {prevDay ? shortDay(prevDay) : ""}</button>
           <b data-testid="bind-day" style={{ fontSize: 16 }}>{dayTitle(day)}</b>
-          <span style={{ fontSize: 12.5, color: C.muted }}>{dayItems.filter((x) => !done.has(x.id)).length} ta bog'lanmagan · {fmt(dayItems.filter((x) => !done.has(x.id)).reduce((s, x) => s + x.amount, 0))}{cands ? ` · shu kuni ${cands.length} ta chatda yozishilgan` : ""}</span>
+          <span style={{ fontSize: 12.5, color: C.muted }}>{openOnes.length} ta bog'lanmagan · {fmt(openOnes.reduce((a, x) => a + x.rest, 0))}{cands && !phone ? ` · shu kuni ${cands.length} ta chatda yozishilgan` : ""}</span>
           <button type="button" onClick={() => goDay(nextDay)} disabled={!nextDay} data-testid="bind-next-day" style={btn(false, { opacity: nextDay ? 1 : 0.4 })}>{nextDay ? shortDay(nextDay) : ""} <ChevronRight size={14} style={{ verticalAlign: -2 }} /></button>
-          {t?.src === "cash" && (
-            <span data-testid="bind-mode" style={{ display: "inline-flex", gap: 2, background: C.hover, borderRadius: 9, padding: 2, marginLeft: 8 }}>
-              {[["one", "Bitta buyurtmaga"], ["split", "➗ Taqsimlash"]].map(([k, l]) => <button key={k} type="button" data-mode={k} aria-pressed={mode === k} onClick={() => { setMode(k); setOrderSel(null); }} style={{ border: 0, borderRadius: 7, padding: "5px 11px", fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, cursor: "pointer", background: mode === k ? C.blue : "transparent", color: mode === k ? "#fff" : C.text }}>{l}</button>)}
-            </span>
-          )}
+          <span data-testid="bind-dir" role="group" aria-label="Kirim yoki rasxod" style={{ display: "inline-flex", gap: 2, background: C.hover, borderRadius: 9, padding: 2, marginLeft: phone ? 0 : 8 }}>
+            {[["in", "Kirim"], ["out", "Rasxod"]].map(([k, l]) => <button key={k} type="button" data-dir={k} aria-pressed={dir === k} onClick={() => flip(k)} style={{ border: 0, borderRadius: 7, padding: phone ? "9px 13px" : "5px 12px", fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, cursor: "pointer", background: dir === k ? C.blue : "transparent", color: dir === k ? "#fff" : C.text }}>{l}</button>)}
+          </span>
           <button type="button" aria-label="Yopish" onClick={onClose} style={btn(false, { marginLeft: "auto", padding: "5px 8px" })}><X size={15} /></button>
         </div>
-        <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: folders.length > 1 ? "minmax(200px, 250px) 76px minmax(220px, 300px) minmax(0, 1fr)" : "minmax(200px, 250px) minmax(220px, 300px) minmax(0, 1fr)" }}>
+        <div className={phone ? "uvix-scroll" : undefined} style={phone ? { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" } : { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: folders.length > 1 ? "minmax(200px, 250px) 76px minmax(220px, 300px) minmax(0, 1fr)" : "minmax(200px, 250px) minmax(220px, 300px) minmax(0, 1fr)" }}>
           {/* 1 — shu kunning pullari */}
-          <div style={{ borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", minHeight: 0 }}>
-            {splitMode && (
-              <div data-testid="split-panel" style={{ padding: "10px 12px", borderBottom: `1px solid ${C.border}`, display: "flex", flexDirection: "column", gap: 6 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, letterSpacing: ".05em" }}>TAQSIMOT · {fmt(t.amount)}</div>
-                <div style={{ height: 8, borderRadius: 5, background: C.hover, overflow: "hidden" }}><i style={{ display: "block", height: "100%", width: `${Math.min(100, (allocSum / (t.amount || 1)) * 100)}%`, background: C.green }} /></div>
-                <div data-testid="split-left" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: C.muted }}><span>taqsimlandi <b style={{ color: C.green }}>{fmt(allocSum)}</b></span><span>qoldi <b style={{ color: restAmt ? "#E0A23A" : C.green }}>{fmt(restAmt)}</b></span></div>
-                {alloc.map((x) => (
-                  <div key={x.key} data-split-part={x.orderId || "new"} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, cursor: x.chatId ? "pointer" : "default" }} onClick={() => x.chatId && setSel(String(x.chatId))} title={x.chatId ? "Asos — shu chat" : "Chatsiz"}>
-                    <span>{x.chatId ? "💬" : "·"}</span>
-                    <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.isNew ? <><b>＋</b> {x.customer} · {x.title}</> : <>{x.orderNumber} · {x.customer}</>}</span>
-                    <b style={{ fontVariantNumeric: "tabular-nums" }}>{fmt(x.amount)}</b>
-                    <button type="button" aria-label="Olib tashlash" onClick={(e) => { e.stopPropagation(); setAlloc((a) => a.filter((y) => y.key !== x.key)); }} style={{ border: 0, background: "none", color: C.muted, cursor: "pointer", padding: 0 }}><X size={13} /></button>
-                  </div>
-                ))}
-                {!alloc.length && <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.45 }}>O'rtadan chatni tanlang, suhbatni o'qing, o'ng tomonda buyurtma va summani yozib «＋ Taqsimotga qo'shish».</div>}
-                <button type="button" data-testid="split-go" onClick={doSplit} disabled={!alloc.length || busy} style={btn(true, { marginTop: 4, opacity: alloc.length ? 1 : 0.45, cursor: alloc.length ? "pointer" : "default" })}><Check size={14} style={{ verticalAlign: -2 }} /> Taqsimlash ({alloc.length} ta)</button>
-                {alloc.length > 0 && restAmt > 0 && <div style={{ fontSize: 11.5, color: C.muted }}>Qolgan {fmt(restAmt)} «Boshqa kirim» bo'lib qoladi</div>}
-              </div>
-            )}
+          <div style={{ borderRight: `1px solid ${C.border}`, display: phone && pane === "chat" ? "none" : "flex", flexDirection: "column", minHeight: 0, flexShrink: 0 }}>
             <div style={{ padding: "9px 13px 6px", fontSize: 11, fontWeight: 700, color: C.muted, letterSpacing: ".05em" }}>SHU KUNNING PULLARI</div>
-            <div className="uvix-scroll" style={{ flex: 1, overflowY: "auto" }} data-testid="bind-pays">
-              {dayItems.length === 0 && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Bu kunda bog'lanmagan pul yo'q</div>}
+            <div className="uvix-scroll" style={phone ? { display: "flex", overflowX: "auto", borderBottom: `1px solid ${C.border}` } : { flex: 1, overflowY: "auto" }} data-testid="bind-pays">
+              {dayItems.length === 0 && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Bu kunda {isIn ? "kirim" : "rasxod"} yo'q</div>}
               {dayItems.map((p) => {
-                const on = t?.id === p.id, isDone = done.has(p.id);
+                const on = t?.id === p.id, open = isOpen(p);
                 return (
-                  <button key={p.id} type="button" data-pay={p.id} data-done={isDone ? "1" : undefined} onClick={() => !isDone && setPayId(p.id)}
-                    style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "9px 13px", border: 0, borderTop: `1px solid ${C.border}`, background: on ? "rgba(79,174,78,.16)" : "transparent", boxShadow: on ? `inset 3px 0 0 ${C.green}` : "none",
-                      color: C.text, cursor: isDone ? "default" : "pointer", fontFamily: "inherit", textAlign: "left", opacity: isDone ? 0.45 : 1, textDecoration: isDone ? "line-through" : "none" }}>
-                    <span style={{ fontSize: 12, color: C.muted, width: 38, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{hm(p.at)}</span>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.src === "cash" ? `💵 ${p.merchant}` : `${(p.merchant || p.kind || "").replace(/,?\s*UZ$/, "")} ••${p.card}`}</span>
-                    <b style={{ fontSize: 13, color: p.dir === "in" ? C.green : C.red, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{p.dir === "in" ? "+" : "−"}{fmt(p.amount)}</b>
+                  <button key={p.id} type="button" data-pay={p.id} data-done={open ? undefined : "1"} aria-pressed={on} onClick={() => { setPayId(p.id); if (phone && p.linked) setPane("chat"); }}
+                    style={{ width: phone ? 220 : "100%", flexShrink: 0, display: "flex", alignItems: "center", gap: 8, padding: "9px 13px", border: 0, borderTop: `1px solid ${C.border}`, background: on ? "rgba(79,174,78,.16)" : "transparent", boxShadow: on ? `inset 3px 0 0 ${C.green}` : "none", color: C.text, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.src === "cash" ? `💵 ${p.merchant}` : p.src === "tx" ? p.merchant : `${(p.merchant || p.kind || "").replace(/,?\s*UZ$/, "")} ••${p.card}`}</span>
+                      <span style={{ display: "block", fontSize: 11.5, color: open ? C.muted : C.green }}>{hm(p.at)} · {!open ? (p.dir === "in" ? "✓ bog'langan" : `✓ ${p.linked.cat || "yozilgan"}`) : p.linked ? `qoldi ${fmt(p.rest)}` : "bog'lanmagan"}</span>
+                    </span>
+                    <b style={{ fontSize: 13, color: p.dir === "in" ? C.green : C.red, opacity: open ? 1 : 0.65, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{p.dir === "in" ? "+" : "−"}{fmt(p.amount)}</b>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {folders.length > 1 && <div data-testid="bind-folders" style={{ display: "flex", minHeight: 0 }}><FolderRail folders={folders} active={folder ? folder.id : 0} onPick={pickFolder} chats={chats} /></div>}
+          {folders.length > 1 && !phone && <div data-testid="bind-folders" style={{ display: "flex", minHeight: 0 }}><FolderRail folders={folders} active={folder ? folder.id : 0} onPick={pickFolder} chats={chats} /></div>}
           {/* 2 — shu kuni yozishgan chatlar */}
-          <div style={{ borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div style={{ borderRight: `1px solid ${C.border}`, display: phone && pane === "chat" ? "none" : "flex", flexDirection: "column", minHeight: 0, flexShrink: 0 }}>
             <div style={{ padding: "9px 10px 4px", position: "relative" }}>
               <Search size={14} style={{ position: "absolute", left: 21, top: 19, color: C.muted }} />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ism, @username, «1 500», «tashladim»" data-testid="bind-q"
@@ -429,16 +394,16 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
               {per.loading && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Davr bo'yicha qidirilmoqda…</div>}
               {cands === null && !q && filter !== "all" && !folder && !per.range && <div style={{ padding: 13, fontSize: 12.5, color: C.muted }}>Qidirilmoqda…</div>}
               {cands && !list.length && <div style={{ padding: 13, fontSize: 12.5, color: C.muted, lineHeight: 1.5 }}>Bu kunda hech kim yozmagan. Qidiring yoki «Hammasi».</div>}
-              {!isIn && !q.trim() && (
-                <button type="button" data-testid="bind-nochat" aria-pressed={!sel} onClick={() => setSel(null)}
+              {!q.trim() && t && (
+                <button type="button" data-testid="bind-nochat" aria-pressed={!sel} onClick={() => { setSel(null); setPane("chat"); }}
                   style={{ width: "calc(100% - 20px)", margin: "4px 10px 8px", textAlign: "left", border: `1px dashed ${!sel ? C.blue : C.border}`, background: !sel ? `${C.blue}22` : "transparent", color: C.text, borderRadius: 10, padding: "8px 10px", fontSize: 12.5, cursor: "pointer", fontFamily: "inherit", lineHeight: 1.4 }}>
-                  🧾 <b>Chatsiz — faqat kategoriya</b><div style={{ color: C.muted, fontSize: 11.5 }}>Do'kon, taksi, mayda xarajat — Telegram'da gaplashilmagan</div>
+                  <b>{isIn ? "Chatsiz — hamma qarzdorlar" : "Chatsiz — faqat kategoriya"}</b><div style={{ color: C.muted, fontSize: 11.5 }}>{isIn ? "Telegram'da gaplashilmagan mijoz" : "Do'kon, taksi, mayda xarajat"}</div>
                 </button>
               )}
               {list.map((c) => {
                 const i = chatInfo(c.chatId), on = sel === c.chatId;
                 return (
-                  <button key={c.chatId} type="button" data-chat={c.chatId} data-amount-hit={c.amountHit ? "1" : undefined} onClick={() => setSel(c.chatId)}
+                  <button key={c.chatId} type="button" data-chat={c.chatId} data-amount-hit={c.amountHit ? "1" : undefined} onClick={() => { setSel(c.chatId); setPane("chat"); }}
                     style={{ width: "100%", display: "flex", gap: 9, alignItems: "center", padding: "7px 10px", border: 0, background: on ? C.selected : "transparent", color: C.text, cursor: "pointer", fontFamily: "inherit", textAlign: "left" }}>
                     <Avatar chatId={i.chatId} name={i.name} size={38} fontSize={14} testId="bind-avatar" />
                     <span style={{ flex: 1, minWidth: 0 }}>
@@ -455,11 +420,13 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
           </div>
 
           {/* 3 — suhbat + bog'lash */}
-          <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, background: C.bg }}>
+          <div style={{ display: phone && pane !== "chat" ? "none" : "flex", flexDirection: "column", minHeight: 0, minWidth: 0, background: C.bg, ...(phone ? { flex: "1 0 auto" } : {}) }}>
+            {phone && !sel && t && <div style={{ background: C.panel, borderBottom: `1px solid ${C.border}`, padding: "8px 14px" }}><button type="button" data-testid="bind-back" onClick={() => setPane("list")} style={btn(false)}><ArrowLeft size={14} style={{ verticalAlign: -2 }} /> Chatlar</button></div>}
             {sel && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", background: C.panel, borderBottom: `1px solid ${C.border}` }}>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "8px 14px", background: C.panel, borderBottom: `1px solid ${C.border}` }}>
+                {phone && <button type="button" data-testid="bind-back" aria-label="Chatlar ro'yxati" onClick={() => setPane("list")} style={btn(false)}><ArrowLeft size={14} /></button>}
                 <Avatar chatId={sel} name={info.name} size={32} fontSize={13} testId="bind-head-avatar" />
-                {splitMode && (() => { const cd = convDay || day; return (
+                {(() => { const cd = convDay || day; return (
                   <span data-testid="conv-day" style={{ order: 9, display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5 }}>
                     <button type="button" data-testid="conv-prev" onClick={() => setConvDay(addDay(cd, -1))} style={btn(false, { padding: "3px 7px" })}><ChevronLeft size={13} /></button>
                     <b>{shortDay(cd)}</b>
@@ -468,12 +435,12 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
                 <span style={{ flex: 1, minWidth: 0 }}><b data-testid="bind-chat-name">{info.name}</b> <RoleTag role={cand?.role} extra={cand?.emp ? ` · ${cand.emp.name}` : ""} /><div style={{ fontSize: 12, color: C.muted }}>{info.username ? `@${info.username} · ` : ""}{cust ? (cust.debt > 0 ? `qarz ${fmt(cust.debt)} · ${cust.orders.length} ta buyurtma` : `${cust.orders.length} ta buyurtma · qarzi yo'q`) : "CRM'da buyurtmasi yo'q"}</div></span>
               </div>
             )}
-            <div ref={convRef} className="uvix-scroll" style={{ flex: 1, overflowY: "auto", padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
-              {!sel && <div style={{ margin: "auto", color: C.muted, fontSize: 13.5, textAlign: "center", maxWidth: 360, lineHeight: 1.5 }}>{t?.src === "cash" ? "Naqd kim bergan bo'lsa — o'rtadan chatini tanlang yoki chatsiz: pastda summasi mos qarzdor buyurtmalar." : isIn ? "O'rtadan chatni tanlang — shu kungi suhbat va pul tushgan paytlar shu yerda ko'rinadi" : "Chat tanlasangiz — rasxod shu mijoz buyurtmasiga yoziladi. Chatsiz ham bo'ladi: pastda «Umumiy» + kategoriya."}</div>}
+            <div ref={convRef} className="uvix-scroll" style={{ flex: 1, ...(phone ? { minHeight: 90, maxHeight: "34vh" } : {}), overflowY: "auto", padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
+              {!sel && <div style={{ margin: "auto", color: C.muted, fontSize: 13.5, textAlign: "center", maxWidth: 360, lineHeight: 1.5 }}>{!t ? "Chapdan pulni tanlang" : isIn ? "Chatni tanlang: suhbat va shu mijozning buyurtmalari chiqadi. Chatsiz ham bo'ladi, pastda qarzdor buyurtmalar." : "Chat tanlasangiz, rasxod kimga ketgani ham yoziladi. Chatsiz ham bo'ladi: pastda kategoriyani tanlang."}</div>}
               {sel && msgs === null && <div style={{ color: C.muted, fontSize: 13 }}>Yuklanmoqda…</div>}
               {sel && msgs && timeline.map((x, i) => x.kind === "p" ? (
                 <div key={`p${x.p.id}`} data-paymark={x.p.id === t?.id ? "on" : "1"} style={{ alignSelf: "center", margin: "5px 0", fontSize: 11.5, fontWeight: 700, borderRadius: 999, padding: "3px 11px", background: C.panel,
-                  color: x.p.id === t?.id ? (x.p.dir === "in" ? C.green : C.red) : C.muted, border: `1px solid ${x.p.id === t?.id ? (x.p.dir === "in" ? C.green : C.red) : C.border}`, textDecoration: done.has(x.p.id) ? "line-through" : "none" }}>
+                  color: x.p.id === t?.id ? (x.p.dir === "in" ? C.green : C.red) : C.muted, border: `1px solid ${x.p.id === t?.id ? (x.p.dir === "in" ? C.green : C.red) : C.border}`, textDecoration: "none" }}>
                   {x.p.src === "cash" ? "💵" : "💳"} {hm(x.p.at)} · {x.p.dir === "in" ? "+" : "−"}{fmt(x.p.amount)} {x.p.id === t?.id ? (x.p.src === "cash" ? "naqd yozildi" : x.p.dir === "in" ? "kartaga tushdi" : "kartadan chiqdi") : ""}
                 </div>
               ) : (() => {
@@ -505,76 +472,10 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
               {sel && msgs && !conv.length && <div style={{ color: C.muted, fontSize: 13, alignSelf: "center" }}>Bu kunda xabar yo'q</div>}
             </div>
 
-            {t && (sel || !isIn || t.src === "cash") && (
-              <div data-testid="bind-actions" style={{ background: C.panel, borderTop: `1px solid ${C.border}`, padding: "10px 14px", display: "flex", flexDirection: "column", gap: 7 }}>
-                {isIn ? (<>
-                  <div style={{ fontSize: 12, color: C.muted }}>Qaysi buyurtmaga:</div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {debtOrders.slice(0, 4).map((o) => <button key={o.id} type="button" data-pick-order={o.id} aria-pressed={orderSel === o.id} onClick={() => setOrderSel(o.id)} style={radio(orderSel === o.id)}>{orderSel === o.id ? "◉" : "○"} {o.orderNumber} · {o.title || o.materialType || "buyurtma"} · {pendingSame(o) ? "CRM'da yozilgan" : `qarz ${fmt(orderDebt(o))}`}</button>)}
-                    <button type="button" data-pick-order="other" aria-pressed={orderSel === "other"} onClick={() => setOrderSel("other")} style={radio(orderSel === "other")}>{orderSel === "other" ? "◉" : "○"} Boshqa…</button>
-                    {(t.src !== "cash" || sel) && <button type="button" data-pick-order="new" aria-pressed={orderSel === "new"} onClick={() => setOrderSel("new")} style={radio(orderSel === "new", { borderStyle: "dashed" })}>{orderSel === "new" ? "◉" : "○"} ＋ Yangi buyurtma ({splitMode ? "shu chatdan" : "shu puldan"})</button>}
-                  </div>
-                  {orderSel === "other" && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                      <input autoFocus value={otherQ} onChange={(e) => setOtherQ(e.target.value)} placeholder="Buyurtma raqami yoki mijoz" style={inp} data-testid="bind-other-q" />
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{otherList.map((o) => <button key={o.id} type="button" data-other-order={o.id} onClick={() => setOther(o)} style={radio(other?.id === o.id)}>{o.orderNumber} · {o.customer} · qarz {fmt(orderDebt(o))}</button>)}</div>
-                    </div>
-                  )}
-                  {orderSel === "new" && (
-                    <div data-testid="bind-new" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(110px, 0.8fr) auto", gap: 6, alignItems: "center" }}>
-                      <input value={nf.title} onChange={(e) => setNf({ ...nf, title: e.target.value })} placeholder="Nima? masalan: Shisha fartuk 3 m" style={inp} data-testid="bind-new-title" />
-                      <input value={nf.price} onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); setNf({ ...nf, price: x ? fmt(Number(x)) : "" }); }} inputMode="numeric" placeholder="Narx" style={{ ...inp, textAlign: "right", fontWeight: 700 }} data-testid="bind-new-price" />
-                      <span style={{ display: "inline-flex", gap: 4 }}>{[["UVIXPRINT", "UVIX"], ["UVONYX", "ONYX"]].filter(([k]) => t.src !== "cash" || k === t.line).map(([k, l]) => <button key={k} type="button" data-line={k} onClick={() => setNf({ ...nf, line: k })} style={radio(nf.line === k)}>{l}</button>)}</span>
-                      <div style={{ gridColumn: "1 / -1", fontSize: 11.5, color: C.muted }}>Mijoz: <b style={{ color: C.text }}>{info?.lead?.customer || info?.name}</b> · to'langan {fmt(splitMode ? splitN : t.amount)} 🔒 ✓ Fakt{priceN && priceN < t.amount ? <span style={{ color: C.red }}> · narx to'langandan kam bo'lmasin</span> : null}</div>
-                    </div>
-                  )}
-                </>) : (<>
-                  <div style={{ fontSize: 12, color: C.muted }}>Qaysi buyurtma uchun:</div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {outOrders.map((o) => <button key={o.id} type="button" data-out-order={o.id} onClick={() => setOrderSel(o.id)} style={radio(orderSel === o.id)}>{orderSel === o.id ? "◉" : "○"} {o.orderNumber} · {o.title || o.materialType || o.customer}</button>)}
-                    <button type="button" data-out-order="common" onClick={() => setOrderSel("common")} style={radio(orderSel === "common")}>{orderSel === "common" ? "◉" : "○"} Umumiy (buyurtmasiz)</button>
-                    <button type="button" data-out-order="other" onClick={() => setOrderSel("other")} style={radio(orderSel === "other")}>{orderSel === "other" ? "◉" : "○"} {orderSel === "other" && other ? `${other.orderNumber} · ${other.customer}` : "Boshqa buyurtma…"}</button>
-                  </div>
-                  {orderSel === "other" && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-                      <input autoFocus value={otherQ} onChange={(e) => setOtherQ(e.target.value)} placeholder="Buyurtma raqami yoki mijoz" style={inp} data-testid="bind-other-q" />
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{otherList.map((o) => <button key={o.id} type="button" data-other-order={o.id} onClick={() => setOther(o)} style={radio(other?.id === o.id)}>{o.orderNumber} · {o.customer}</button>)}</div>
-                    </div>
-                  )}
-                  {proof && (
-                    <div data-testid="bind-proof" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: C.green }}>
-                      <img src={proof} alt="" style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 6, cursor: "zoom-in" }} onClick={() => setLightbox(proof)} />
-                      🧾 Dalil sifatida biriktiriladi (faktura / chek)
-                      <button type="button" onClick={() => setProof(null)} style={{ border: 0, background: "none", color: C.muted, cursor: "pointer", fontFamily: "inherit", fontSize: 12, textDecoration: "underline" }}>olib tashlash</button>
-                    </div>
-                  )}
-                  <div style={{ fontSize: 12, color: C.muted }}>Nima uchun:</div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {catList.map((c) => <button key={c} type="button" data-bind-cat={c} onClick={() => setCat(c)} style={radio(cat === c)}>{chatCats.includes(c) || c === lastCat || (cand?.role === "employee" && c === empCat) ? "★ " : ""}{c}</button>)}
-                  </div>
-                </>)}
-                {splitMode ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 3, paddingTop: 9, borderTop: `1px solid ${C.border}` }}>
-                    <span style={{ fontSize: 12.5, color: C.muted }}>Summa:</span>
-                    <input value={splitAmt ? fmt(Number(String(splitAmt).replace(/\D/g, "")) || 0) : ""} onChange={(e) => setSplitAmt(e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder={chosen ? fmt(Math.max(0, Math.min(orderDebt(chosen) - allocOn(chosen.id), restAmt))) : "summa"} style={{ ...inp, width: 140, textAlign: "right", fontWeight: 700 }} data-testid="split-amt" onFocus={(e) => e.target.select()} />
-                    <span style={{ fontSize: 12, color: C.muted, flex: 1, minWidth: 160 }}>{chosen ? `${chosen.orderNumber} · qarz ${fmt(orderDebt(chosen) - allocOn(chosen.id))}` : orderSel === "new" ? `yangi buyurtma · ${info?.lead?.customer || info?.name || ""}` : "buyurtmani tanlang"} · qoldi {fmt(restAmt)}</span>
-                    <button type="button" data-testid="split-add-part" onClick={addPart} disabled={!canAddPart} style={btn(true, { opacity: canAddPart ? 1 : 0.45, cursor: canAddPart ? "pointer" : "default" })}><Plus size={14} style={{ verticalAlign: -2 }} /> Taqsimotga qo'shish</button>
-                  </div>
-                ) : (                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 3, paddingTop: 9, borderTop: `1px solid ${C.border}` }}>
-                  <span data-testid="bind-summary" style={{ flex: 1, minWidth: 220, fontSize: 13 }}><b style={{ color: isIn ? C.green : C.red }}>{isIn ? "+" : "−"}{amtStr}</b> <span style={{ color: C.muted }}>{hm(t.at)} · {t.src === "cash" ? `💵 naqd ${t.line === "UVONYX" ? "ONYX" : "UVIX"}` : `••${t.card}`}</span> {summary}</span>
-                  {t.src !== "cash" && <button type="button" data-testid="bind-personal" onClick={personal} disabled={busy} style={btn(false)}>Shaxsiy</button>}
-                  <button type="button" data-testid="bind-go" onClick={bind} disabled={!canBind} style={btn(true, { padding: "10px 18px", fontSize: 14, opacity: canBind ? 1 : 0.45, cursor: canBind ? "pointer" : "default" })}><Check size={15} style={{ verticalAlign: -3 }} /> {isIn && orderSel === "new" ? "Buyurtma ochib bog'lash" : "Bog'lash"}</button>
-                </div>
-                )}
-                {err && <div style={{ color: C.red, fontSize: 12.5 }}>{err}</div>}
-              </div>
-            )}
-            {t && !sel && isIn && (
-              <div style={{ display: "flex", gap: 8, padding: "8px 14px", borderTop: `1px solid ${C.border}`, background: C.panel, alignItems: "center" }}>
-                <span style={{ flex: 1, fontSize: 12, color: C.muted }}>↑↓ chat · Enter — bog'lash · Esc</span>
-                {t.src !== "cash" && <button type="button" data-testid="bind-personal" onClick={personal} disabled={busy} style={btn(false)}>Shaxsiy</button>}
-              </div>
-            )}
+            {t && <BindPanel t={t} isIn={isIn} rows={rows} parts={parts} rest={rest} amtOf={amtOf} toggle={toggle} typeAmt={typeAmt} dropNew={(id) => edit((l) => l.filter((p) => p.id !== id))}
+              search={otherQ} setSearch={setOtherQ} searching={searching} setSearching={setSearching} nf={nf} setNf={setNf} newOpen={newOpen} setNewOpen={setNewOpen} addNew={addNew} similar={similar} takeSimilar={takeSimilar} clientName={clientName}
+              cats={catList.includes(cat) || !cat ? catList : [cat, ...catList]} cat={cat} setCat={setCat} starred={(c) => chatCats.includes(c) || c === lastCat || (cand?.role === "employee" && c === empCat)} proof={proof} setProof={setProof} onZoom={setLightbox}
+              summary={summary} canGo={canGo} goLabel={goLabel} go={bind} clear={clear} personal={personal} busy={busy} err={err} phone={phone} />}
           </div>
         </div>
         {undo && (
@@ -586,6 +487,6 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
       </div>
       {lightbox && <div data-testid="bind-lightbox"><Lightbox url={lightbox} onClose={() => setLightbox(null)} /></div>}
       <style>{"@keyframes bindSpin{to{transform:rotate(360deg)}}.uvix-spin{animation:bindSpin .9s linear infinite}@media (prefers-reduced-motion:reduce){.uvix-spin{animation:none}}"}</style>
-    </div>
+    </div>, document.body
   );
 }

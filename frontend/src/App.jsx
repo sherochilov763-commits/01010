@@ -662,6 +662,11 @@ function AppInner() {
     if (!pays.some((p) => p.fact?.by === "card")) return null;
     try { return overHeld(orders, pays, (await fetchCardTx()).items); } catch { return null; }
   }
+  // «O'xshash buyurtmalar»: rahbar «Dublikat emas» desa — shu juftlik qayta ko'rsatilmaydi
+  function markNotDup(ids) {
+    persistOrders(orders.map((o) => (ids.includes(o.id) ? { ...o, notDup: [...new Set([...(o.notDup || []), ...ids.filter((x) => x !== o.id)])].slice(-20) } : o)));
+    showToast("Belgilandi: dublikat emas");
+  }
   async function restoreOrder(order) {
     const held = await heldElsewhere((order.payments || []).filter((p) => !p.deletedAt));
     if (held) return showToast(`Tiklanmadi: shu karta puli endi ${held.orderNumber} da. Avval u yerdan yeching`);
@@ -799,6 +804,8 @@ function AppInner() {
       if (Array.isArray(fresh)) setter(fresh);
     }
   }
+  // Pul → bog'lash oynasi rasxodni serverda yozadi — yangi ro'yxat shu yerdan olinadi
+  const refreshTransactions = async () => { const fresh = await storageRefresh("uvix:transactions"); if (Array.isArray(fresh)) setTransactions(fresh); };
   function createOrderFromLead(lead) {
     setQuoteSheet({ lead: leads.find((l) => l.id === lead?.id) || lead || null });
   }
@@ -1320,6 +1327,7 @@ function AppInner() {
                 onNewOrder={(p) => setQuoteSheet(p?.lead ? { lead: leads.find((l) => l.id === p.lead.id) || p.lead } : p?.customer ? { prefill: { customer: p.customer } } : {})}
                 onEditOrder={(o) => setQuoteSheet({ order: o })}
                 orders={lOrders}
+                onNotDup={markNotDup} onTrashOrder={deleteOrder}
                 allOrders={orders}
                 transactions={scope.txList}
                 currentUser={currentUser}
@@ -1399,7 +1407,7 @@ function AppInner() {
                 section={view} onSection={goView}
                 onQuickExpense={(prefill) => setQuickAdd({ kind: "expense", n: Date.now(), prefill })}
                 categories={categories} employees={employees} settings={settings} onSaveTx={saveTransaction} onUpdateTxs={updateTransactions} onLinkCard={linkCardToOrder}
-                onConfirmPayments={confirmPayments} onOrdersFromServer={ordersFromServer} onAddPayment={addPayment} onAddSubcategory={addSubcategory} onDeletePayment={deletePayment} onDeleteTxIds={deleteTransactionIds} leads={leads} customerProfiles={customers} onServerChange={onServerChange}
+                onConfirmPayments={confirmPayments} onOrdersFromServer={ordersFromServer} onTxRefresh={refreshTransactions} onAddPayment={addPayment} onAddSubcategory={addSubcategory} onDeletePayment={deletePayment} onDeleteTxIds={deleteTransactionIds} leads={leads} customerProfiles={customers} onServerChange={onServerChange}
                 cardView={isAdmin ? (card, onData, extra = {}) => (
                   <CardView key={card} fixedCard={card} embedded onData={onData} onBindChat={extra.onBindChat || null} rowApi={extra.rowApi || null} currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
                     onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}

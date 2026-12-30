@@ -425,8 +425,15 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   // parts: [{ orderId, amount } | { new: { customer, title, price, date }, amount }]. Qolgani — yangi «Boshqa kirim» bo'lib qoladi.
   app.post("/api/kassa/income/split", requireAuth, atomic.route((req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
+    const id = String(req.body?.incomeId || "");
+    // Bog'langan kirim qayta taqsimlansa — avval eskisi yechiladi, hammasi bitta yozishda (xato bo'lsa hech narsa o'zgarmaydi)
+    let before = null;
+    if (list("uvix:transfers").some((x) => x && x.id === id && x.kind === "income" && x.linked)) {
+      if (req.body?.relink !== true) return res.status(409).json({ error: "linked", message: "Bu kirim allaqachon bog'langan. Sahifani yangilang" });
+      try { before = unlinkIncome(id, emp, new Set((Array.isArray(req.body?.parts) ? req.body.parts : []).map((p) => String(p?.orderId || "")))); } catch (e) { if (!e.status) throw e; return res.status(e.status).json({ error: e.code || "bad_request", message: e.message }); }
+    }
     const all = list("uvix:transfers");
-    const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && !x.deletedAt);
+    const r = all.find((x) => x && x.id === id && x.kind === "income" && !x.deletedAt);
     if (!r) return res.status(404).json({ error: "not_found", message: "Kirim topilmadi yoki allaqachon bog'langan" });
     if (payType(r.to?.type) !== "naqd") return res.status(400).json({ error: "not_cash", message: "Faqat naqd kirim" });
     const line = r.to?.line || "UVIXPRINT";
@@ -451,6 +458,9 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
         const o = orders.find((x) => x && x.id === String(p?.orderId || "") && !x.deletedAt);
         if (!o) return res.status(404).json({ error: "not_found", message: `${i + 1}-qator: buyurtma topilmadi` });
         if (lineOfOrder(o) !== line) return res.status(400).json({ error: "other_line", message: `${o.orderNumber} — ${NAME[lineOfOrder(o)]} buyurtmasi, kirim esa ${NAME[line]} kassasida` });
+        // CRM'da kutilayotgan xuddi shu summadagi naqd to'lov bo'lsa — yangisi yozilmaydi, o'sha tasdiqlanadi
+        const pend = !used.has(o.id) && (o.payments || []).find((x) => x && !x.deletedAt && !x.fact && payType(x.paymentType) === "naqd" && Math.round(Number(x.amount)) === amount);
+        if (pend) { used.set(o.id, 0); parts.push({ kind: "pend", orderId: o.id, paymentId: pend.id, amount, chatId: p.chatId ? String(p.chatId).slice(0, 40) : null }); continue; }
         const u = (used.get(o.id) || 0) + amount;
         if (u > dueOf(o)) return res.status(400).json({ error: "over_due", message: `${o.orderNumber}: summa qarzdan (${fmt(dueOf(o))}) ko'p` });
         used.set(o.id, u);
@@ -464,7 +474,13 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     const done = [];
     try {
       for (const p of parts) {
-        let orderId = p.orderId, created = false;
+        if (p.kind === "pend") {
+          const os = list("uvix:orders"), o = os.find((x) => x && x.id === p.orderId), pp = o.payments.find((x) => x && x.id === p.paymentId), prevDate = pp.date;
+          pp.fact = { by: "cash", ref: r.id, at, who: emp.name }; pp.date = r.date; write("uvix:orders", os);
+          done.push({ orderId: o.id, orderNumber: o.orderNumber, customer: o.customer, paymentId: pp.id, amount: p.amount, confirmed: true, prevDate, ...(p.chatId ? { chatId: p.chatId } : {}) });
+          continue;
+        }
+        let orderId = p.orderId, created = !!before?.created.has(p.orderId);
         if (p.kind === "new") {
           orderId = quotes.openSplitOrder({ customer: p.customer, title: p.title, price: p.price, line, date: p.date, user: emp, comment: "Taqsimlash", ...p.tg }).id; created = true;
         }
@@ -472,8 +488,8 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
         done.push({ orderId, orderNumber: y.order.orderNumber, customer: y.order.customer, paymentId: y.payment.id, amount: p.amount, ...(created ? { created: true } : {}), ...(p.chatId ? { chatId: p.chatId } : {}) });
       }
     } catch (e) {
-      for (const d of done) { try { quotes.undoCashPayment(d.orderId, d.paymentId, emp); } catch { /* */ } }
-      return res.status(e.status || 400).json({ error: "bad_request", message: e.message });
+      if (!e.status) throw e; // kutilmagan xato — hammasi orqaga qaytadi
+      return res.status(e.status).json({ error: "bad_request", message: e.message });
     }
     if (done.some((d) => d.chatId)) { // 194: to'lov qaysi chat asosida yozilgani
       const os = list("uvix:orders");
@@ -490,39 +506,39 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     r2.deletedAt = at; r2.deletedBy = emp.name; r2.linked = { split: done, restId: rest?.id || null, at };
     write("uvix:transfers", all2);
     audit(emp.name, `Naqd kirim taqsimlandi: ${fmt(sum)} / ${fmt(total)} so'm (${r.date}, ${NAME[line]}) → ${done.map((d) => d.orderNumber).join(", ")}${rest ? ` · qoldi ${fmt(rest.amount)}` : ""}`);
-    const ids = new Set(done.map((d) => d.orderId));
+    const ids = new Set([...done.map((d) => d.orderId), ...(before?.ids || [])]);
     res.json({ ok: true, split: done, rest, orders: list("uvix:orders").filter((o) => o && ids.has(o.id)), transfers: all2 });
   }));
-  app.post("/api/kassa/income/unlink", requireAuth, atomic.route((req, res) => {
-    const emp = adminOnly(req, res); if (!emp) return;
+  // Bog'lanishni yechish (yadro): to'lovlar o'chadi yoki yana «kutilmoqda» bo'ladi, qoldiq yozuv ketadi, kirim qaytadi.
+  // keep — shu saqlashda qayta ishlatiladigan buyurtmalar: hozirgina ochilgan bo'lsa ham chiqindiga ketmaydi
+  function unlinkIncome(id, emp, keep = new Set()) {
     const all = list("uvix:transfers");
-    const r = all.find((x) => x && x.id === String(req.body?.incomeId || "") && x.kind === "income" && x.linked);
-    if (!r) return res.status(404).json({ error: "not_found", message: "Bog'langan kirim topilmadi" });
-    const l = r.linked;
-    if (l.split) { // 193: taqsimlashni bekor qilish — to'lovlar o'chadi, qoldiq kirim o'chadi, asl kirim qaytadi (yangi buyurtmalar to'lovsiz qoladi)
-      const rest = l.restId && all.find((x) => x && x.id === l.restId);
-      if (rest && rest.linked) return res.status(400).json({ error: "rest_linked", message: "Qolgan qism allaqachon bog'langan — avval uni bekor qiling" });
-      for (const d of l.split) { try { quotes.undoCashPayment(d.orderId, d.paymentId, emp); } catch (e) { if (e.status !== 404) return res.status(e.status || 400).json({ error: "bad_request", message: e.message }); } }
-      if (rest && !rest.deletedAt) { rest.deletedAt = now().toISOString(); rest.deletedBy = emp.name; }
-      for (const d of l.split) if (d.created) quotes.dropFreshOrder(d.orderId, emp);
-      delete r.deletedAt; delete r.deletedBy; delete r.linked;
-      write("uvix:transfers", all);
-      audit(emp.name, `Naqd kirim taqsimlanishi bekor qilindi: +${fmt(r.amount)} so'm`);
-      const ids = new Set(l.split.map((d) => d.orderId));
-      return res.json({ ok: true, orders: list("uvix:orders").filter((o) => o && ids.has(o.id)), transfers: all });
+    const r = all.find((x) => x && x.id === id && x.kind === "income" && x.linked);
+    if (!r) throw Object.assign(new Error("Bog'langan kirim topilmadi"), { status: 404, code: "not_found" });
+    const l = r.linked, parts = l.split || [l];
+    const rest = l.restId && all.find((x) => x && x.id === l.restId);
+    if (rest && rest.linked) throw Object.assign(new Error("Qolgan qism allaqachon bog'langan — avval uni bekor qiling"), { status: 400, code: "rest_linked" });
+    for (const d of parts) {
+      try {
+        if (d.confirmed) {
+          const orders = list("uvix:orders");
+          const p = (orders.find((x) => x && x.id === d.orderId)?.payments || []).find((x) => x && x.id === d.paymentId);
+          if (p && p.fact?.ref === r.id) { delete p.fact; if (d.prevDate) p.date = d.prevDate; write("uvix:orders", orders); }
+        } else quotes.undoCashPayment(d.orderId, d.paymentId, emp);
+      } catch (e) { if (e.status !== 404) throw e; }
+      if (d.created && !keep.has(d.orderId)) quotes.dropFreshOrder(d.orderId, emp);
     }
-    try {
-      if (l.confirmed) {
-        const orders = list("uvix:orders");
-        const o = orders.find((x) => x && x.id === l.orderId);
-        const p = o && (o.payments || []).find((x) => x && x.id === l.paymentId);
-        if (p && p.fact?.ref === r.id) { delete p.fact; if (l.prevDate) p.date = l.prevDate; write("uvix:orders", orders); }
-      } else quotes.undoCashPayment(l.orderId, l.paymentId, emp);
-    } catch (e) { if (e.status !== 404) return res.status(e.status || 400).json({ error: "bad_request", message: e.message }); }
+    if (rest && !rest.deletedAt) { rest.deletedAt = now().toISOString(); rest.deletedBy = emp.name; }
     delete r.deletedAt; delete r.deletedBy; delete r.linked;
     write("uvix:transfers", all);
-    audit(emp.name, `Naqd kirim bog'lanishi bekor qilindi: +${fmt(r.amount)} so'm ← ${l.orderNumber}`);
-    res.json({ ok: true, order: list("uvix:orders").find((x) => x && x.id === l.orderId) || null, transfers: all });
+    audit(emp.name, `Naqd kirim bog'lanishi bekor qilindi: +${fmt(r.amount)} so'm ← ${parts.map((d) => d.orderNumber).join(", ")}`);
+    return { transfers: all, ids: new Set(parts.map((d) => d.orderId)), created: new Set(parts.filter((d) => d.created).map((d) => d.orderId)) };
+  }
+  app.post("/api/kassa/income/unlink", requireAuth, atomic.route((req, res) => {
+    const emp = adminOnly(req, res); if (!emp) return;
+    let u; try { u = unlinkIncome(String(req.body?.incomeId || ""), emp); } catch (e) { if (!e.status) throw e; return res.status(e.status).json({ error: e.code || "bad_request", message: e.message }); }
+    const orders = list("uvix:orders").filter((o) => o && u.ids.has(o.id));
+    res.json({ ok: true, order: orders[0] || null, orders, transfers: u.transfers });
   }));
   // ---- 198: «Boshqa kirim»ni tuzatish — faqat rahbar, sabab majburiy, o'chirish = belgi (tiklasa bo'ladi) ----
   const incReason = (req, res) => {

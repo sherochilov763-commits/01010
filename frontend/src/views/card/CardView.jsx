@@ -240,7 +240,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
       if (s.kind === "personal") return act.personal(list, { rule });
       if (s.kind === "expense") return quickExpense(list, s, rule);
       if (s.kind === "link") return linkDirect(t, s.order);
-      if (s.kind === "bind") return onBindChat?.(t); // 201: chat oynasi (Kirimlardagi bilan bir xil)
+      if (s.kind === "bind") return openBind?.(t); // 201: chat oynasi (Kirimlardagi bilan bir xil)
       setSel(t); setSheet(false); setMode(s.kind === "linkPick" ? "order" : s.kind === "new" ? "new" : "expense");
     }),
     expenseForm: (t) => { setSel(t); setSheet(false); setMode("expense"); },
@@ -266,8 +266,8 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
   }, [shown, view, selDay]);
 
   // 216: mos buyurtma taklifi — ro'yxatda ham, «Belgilash kerak» navbatida ham bir xil
-  const openSplit = (c) => rowApi.splitCard(c, (list) => { const m = new Map((list || []).map((y) => [y.id, y])); setData((d) => ({ ...d, items: d.items.map((y) => m.get(y.id) || y) })); });
-  const suggestStrip = (t) => (rowApi?.acceptSuggest ? <PaySuggest row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard,
+  const openBind = onBindChat ? (c) => onBindChat(c, (list) => { const m = new Map((list || []).map((y) => [y.id, y])); setData((d) => ({ ...d, items: d.items.map((y) => m.get(y.id) || y) })); }) : null;
+  const suggestStrip = (t) => (rowApi?.acceptSuggest ? <PaySuggest row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: openBind || rowApi.bindCard,
     acceptSuggest: (r, x) => rowApi.acceptSuggest(r, x, (list) => { const m = new Map((list || []).map((y) => [y.id, y])); setData((d) => ({ ...d, items: d.items.map((y) => m.get(y.id) || y) })); }) }} /> : null);
   const inbox = showQueue || (queue.length === 0 && items.length > 0 && !narrow)
     ? <CardInbox queue={showQueue ? queue : []} items={items} transactions={transactions} orders={orders} rules={data?.rules || []} categories={categories} isMobile={isMobile}
@@ -355,7 +355,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
                     <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", fontFamily: THEME.fontNum, color: t.dir === "in" ? THEME.greenText : THEME.roseText }}>
                       {t.dir === "in" ? "+" : "−"}{sum(t.amount)}
                     </span>
-                    {rowApi && <RowActions row={{ kind: "card", card: t }} api={{ ...rowApi, ...(rowApi.splitCard ? { splitCard: openSplit } : {}), bindCard: onBindChat ? (c) => onBindChat(c) : rowApi.bindCard, personal: (c) => mark(c, { personal: true }), seen: (c) => mark(c, { seen: true }) }} compact />}
+                    {rowApi && <RowActions row={{ kind: "card", card: t }} api={{ ...rowApi, bindCard: openBind || rowApi.bindCard, personal: (c) => mark(c, { personal: true }), seen: (c) => mark(c, { seen: true }) }} compact />}
                   </div>
                   {suggestStrip(t)}</Fragment>
                 ))}
@@ -382,7 +382,7 @@ export function CardView({ currentUser, settings, orders, transactions = [], cat
           onDone={() => { load(); setTimeout(() => { sync(); }, 2500); }} />
       )}
 
-      {sel && sheet && <ActionSheet t={sel} onSplit={rowApi?.splitCard && sel.dir === "in" ? () => { const c = sel; closeAll(); setTimeout(() => openSplit(c), 60); } : null} onClose={closeAll} onMode={chooseMode} onMark={async (p) => { await mark(sel, p); closeAll(); }} />}
+      {sel && sheet && <ActionSheet t={sel} onSplit={openBind && sel.dir === "in" ? () => { const c = sel; closeAll(); setTimeout(() => openBind(c), 60); } : null} onClose={closeAll} onMode={chooseMode} onMark={async (p) => { await mark(sel, p); closeAll(); }} />}
       {sel && mode === "expense" && (
         <TransactionForm currentUser={currentUser} categories={categories} orders={orders} employees={employees} allowSplit
           preset={{ amount: Math.round(sel.amount), date: dayKey(sel.at), paymentType: "karta", note: `${titleOf(sel)}${sel.card ? ` · karta ••${sel.card}` : ""}`, ...(lastCatOf(sel) || {}) }}
