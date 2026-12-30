@@ -75,11 +75,18 @@ export function RipLinkPicker({ jobs, chala = {}, orders = [], leads = [], onPic
 
   const linkChanged = (pick ? `${pick.kind}:${pick.id}` : "") !== (was ? `${was.kind}:${was.id}` : "");
   const dirty = linkChanged || chDirty || line !== (job.line || null) || note.trim() !== (job.note || "");
-  async function confirm() {
+  // Yo'nalish belgisiz ketmasin: saqlashda so'raladi (aralash belgilangan bir nechta faylda — hammasida bor bo'lsa, so'ralmaydi)
+  const [ask, setAsk] = useState(false);
+  const noLine = !line && !(many && jobs.every((j) => j.line));
+  async function confirm(l) {
     if (!dirty || busy) return;
+    if (!l && noLine) { setAsk(true); return; }
+    const ln = l || line;
+    if (l) setLine(l);
+    setAsk(false);
     setBusy(true); setErr("");
     const link = !linkChanged ? undefined : !pick ? null : pick.kind === "order" ? { kind: "order", orderId: pick.id } : { kind: "chat", chatId: pick.id, chatName: pick.name, username: pick.username };
-    try { await onPick({ ...(line !== (job.line || null) ? { line } : {}), ...(note.trim() !== (job.note || "") ? { note: note.trim() } : {}), ...(link !== undefined ? { link } : {}), ...(chDirty ? { chala: chNow.on ? { total: Number(chNow.total) || null } : null } : {}) }); }
+    try { await onPick({ ...(ln !== (job.line || null) || (linkChanged && ln) ? { line: ln } : {}), ...(note.trim() !== (job.note || "") ? { note: note.trim() } : {}), ...(link !== undefined ? { link } : {}), ...(chDirty ? { chala: chNow.on ? { total: Number(chNow.total) || null } : null } : {}) }); }
     catch (e) { setErr(e.message || "Saqlab bo'lmadi"); setBusy(false); }
   }
 
@@ -172,12 +179,22 @@ export function RipLinkPicker({ jobs, chala = {}, orders = [], leads = [], onPic
             )}
           </div>
         )}
-        <div style={{ padding: "11px 16px", borderTop: `1px solid ${THEME.border}`, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        {ask && noLine ? (
+          <div role="alertdialog" aria-label="Yo'nalishni tanlang" data-testid="rip-ask-line" style={{ padding: "12px 16px 14px", borderTop: `1px solid ${THEME.border}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
+              <b style={{ flex: 1, fontSize: 14.5, color: THEME.text }}>{many ? `Bu ${jobs.length} ta fayl` : "Bu ish"} UVIX'nikimi yoki UVONYX'nikimi?</b>
+              <button type="button" onClick={() => setAsk(false)} style={{ minHeight: 32, border: 0, background: "none", color: THEME.muted, font: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Orqaga</button>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              {["UVIXPRINT", "UVONYX"].map((l) => { const c = lineColor(l, THEME.isDark); return <button key={l} type="button" data-ask-line={l} autoFocus={l === "UVIXPRINT"} onClick={() => confirm(l)} style={{ flex: 1, height: 46, borderRadius: 10, border: `2px solid ${c}`, background: `${c}1F`, color: c, font: "inherit", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>{lineLabel(l)}</button>; })}
+            </div>
+          </div>
+        ) : <div style={{ padding: "11px 16px", borderTop: `1px solid ${THEME.border}`, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <p style={{ flex: phone ? "1 1 80px" : "1 1 200px", margin: 0, fontSize: 12.5, color: err ? THEME.roseText : THEME.muted }}>{err || [lineLabel(line), pick?.label].filter(Boolean).join(" · ") || "Yo'nalishni belgilang; buyurtma bo'lmasa, tanlamang"}</p>
           <button type="button" onClick={onClose} style={{ height: 36, border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 10, padding: "0 12px", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>Bekor qilish</button>
-          <button type="button" data-testid="rip-picker-confirm" disabled={!dirty || busy} onClick={confirm}
+          <button type="button" data-testid="rip-picker-confirm" disabled={!dirty || busy} onClick={() => confirm()}
             style={{ height: 36, border: 0, borderRadius: 10, background: dirty ? THEME.primarySolid : THEME.chip, color: dirty ? "#fff" : THEME.muted, fontWeight: 600, fontSize: 13, padding: "0 14px", cursor: dirty ? "pointer" : "default" }}>{busy ? "Saqlanmoqda…" : "Saqlash"}</button>
-        </div>
+        </div>}
       </div>
     </div>
   );
