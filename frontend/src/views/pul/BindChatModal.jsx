@@ -12,7 +12,7 @@ import { buildCustomers, custKey } from "../../lib/customers.js";
 import { orderDebt } from "../../lib/finance.js";
 import { lineOfOrder } from "../../lib/lines.js";
 import { fmt, localDateStr, uid } from "../../lib/format.js";
-import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, fetchTelegramFolders, fetchTgMedia, linkCashIncome, searchChatMessages, splitCashIncome, unlinkCashIncome } from "../../storage.js";
+import { bulkMarkCardTx, convertQuote, fetchChatAround, fetchPayCandidates, fetchTelegramChats, fetchTelegramFolders, fetchTgMedia, linkCashIncome, searchChatMessages, splitCardTx, splitCashIncome, unlinkCashIncome } from "../../storage.js";
 import Avatar from "../../components/Avatar.jsx";
 import { Lightbox } from "../crm/ChatConversation.jsx";
 import { recentCats } from "./QuickExpense.jsx";
@@ -226,12 +226,14 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
     const cur = t;
     try {
       if (cur.src === "cash") { // 191: naqd «Boshqa kirim» → buyurtma to'lovi (server bitta yozuvda)
-        let o = chosen;
-        if (orderSel === "new") { // 192: yangi mijoz — avval buyurtma (to'lovsiz), keyin shu naqd unga to'lov bo'ladi
-          const c = await convertQuote({ customer: info?.lead?.customer || info?.name || "Mijoz", ...(info?.lead ? { leadId: info.lead.id } : {}), telegramChatId: info?.chatId, telegramUsername: info?.username, phone: info?.phone,
-            subcategory: cur.line, title: nf.title.trim(), items: [{ id: "i1", unit: "lump", title: nf.title.trim(), price: priceN }], payments: [], force: true });
-          o = c.order;
-          onServerChange?.({ lead: c.lead, orders: [o] });
+        const o = chosen;
+        if (orderSel === "new") { // 192: yangi mijoz — buyurtma va to'lov bitta yozishda; bekor qilinsa buyurtma ham ketadi (dublikat qolmaydi)
+          const r = await splitCashIncome(cur.cashId, [{ new: { customer: info?.lead?.customer || info?.name || "Mijoz", title: nf.title.trim(), price: priceN, date: dayOf(cur), telegramChatId: info?.chatId || "", telegramUsername: info?.username || "", leadId: info?.lead?.id || "", phone: info?.phone || "" }, amount: Math.round(cur.amount) }]);
+          if (r.orders?.length) onServerChange?.({ orders: r.orders });
+          if (r.transfers) onTransfers?.(r.transfers);
+          setUndo({ id: cur.id, label: `+${fmt(cur.amount)} naqd → yangi buyurtma ${r.split[0].orderNumber}`, n: Date.now(), run: async () => { const u = await unlinkCashIncome(cur.cashId); if (u.orders?.length) onServerChange?.({ orders: u.orders }); if (u.transfers) onTransfers?.(u.transfers); } });
+          markDone(cur.id); setBusy(false);
+          return;
         }
         const r = await linkCashIncome(cur.cashId, o.id);
         if (r.order) onServerChange?.({ orders: [r.order] });
@@ -241,10 +243,10 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
         const r = await convertQuote({ customer: info?.lead?.customer || info?.name || "Mijoz", ...(info?.lead ? { leadId: info.lead.id } : {}), telegramChatId: info?.chatId, telegramUsername: info?.username, phone: info?.phone,
           subcategory: nf.line, title: nf.title.trim(), items: [{ id: "i1", unit: "lump", title: nf.title.trim(), price: priceN }], payments: [{ amount: Math.round(cur.amount), paymentType: "karta" }], force: true,
           fact: { ref: cur.id, card: cur.card || "", date: dayOf(cur) } });
-        const o = r.order, p = o?.payments?.[0];
+        const o = r.order;
         onServerChange?.({ lead: r.lead, orders: [o] });
-        onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: o.id, paymentId: p?.id, label: `${o.orderNumber} · ${o.customer}`, personal: false } }]));
-        setUndo({ label: `+${fmt(cur.amount)} → yangi buyurtma ${o.orderNumber}`, run: null, n: Date.now() });
+        if (r.card) onCardItems?.([r.card]); // bog'lanishni server o'sha yozishning o'zida qo'ygan
+        setUndo({ id: cur.id, label: `+${fmt(cur.amount)} → yangi buyurtma ${o.orderNumber}`, n: Date.now(), run: async () => { const u = await splitCardTx(cur.id, []); onServerChange?.({ orders: u.orders }); onCardItems?.([u.item]); } });
       } else if (isIn) {
         const o = chosen, p0 = pendingSame(o);
         if (p0) {
@@ -252,8 +254,8 @@ export function BindChatModal({ items: itemsProp, startId, startDay, startMode =
           setUndo({ label: `+${fmt(cur.amount)} → ${o.orderNumber} · ${o.customer} (CRM'dagi to'lov tasdiqlandi)`, n: Date.now(), run: async () => { onConfirmPayments?.([{ orderId: o.id, paymentId: p0.id, fact: null }]); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: null, paymentId: null, label: null } }])); } });
         } else {
           const p = { id: uid(), amount: Math.round(cur.amount), date: dayOf(cur), paymentType: "karta", comment: `Karta${cur.card ? ` ••${cur.card}` : ""} · ${cur.merchant || cur.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: fact() };
-          onLinkPay(o.id, [p]);
           onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: o.id, paymentId: p.id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false } }]));
+          onLinkPay(o.id, [p]); // avval belgi: pul band bo'lsa server rad etadi va to'lov yozilmaydi
           setUndo({ label: `+${fmt(cur.amount)} → ${o.orderNumber} · ${o.customer}`, n: Date.now(), run: async () => { onDeletePayment?.(o.id, p.id); onCardItems?.(await bulkMarkCardTx([{ id: cur.id, patch: { orderId: null, paymentId: null, label: null } }])); } });
         }
       } else {

@@ -7,6 +7,7 @@ import { JobsView } from "./views/jobs/JobsView.jsx";
 import { GeoTracker } from "./views/jobs/GeoTracker.jsx";
 import { PermsContext, usePermsState } from "./lib/perms.jsx";
 import { ViewAsBanner } from "./components/ViewAsBanner.jsx";
+import { overHeld } from "./lib/cardSplit.js";
 import { bulkMarkCardTx, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
 import { LineChip, LineSelector, LineStrip } from "./components/LineSelector.jsx";
 import { LineContext, WorkStatsContext, applyLineProfiles, scopeByLine, useLineState } from "./lib/lines.js";
@@ -554,8 +555,8 @@ function AppInner() {
   // 171: Pul → Kirimlar — bog'lanmagan karta kirimlarini buyurtmaga to'lov qilib bog'lash
   async function linkCardToOrder(list, o) {
     const pays = list.map((t) => ({ id: uid(), amount: Math.round(t.amount), date: localDateStr(new Date(t.at)), paymentType: "karta", comment: `Karta${t.card ? ` ••${t.card}` : ""} · ${t.merchant || t.kind || "Karta"}`, createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), fact: { by: "card", ref: t.id, card: t.card || "", at: new Date().toISOString(), who: currentUser?.name || "" } }));
-    addPayment(o.id, pays);
     const out = await bulkMarkCardTx(list.map((t, i) => ({ id: t.id, patch: { orderId: o.id, paymentId: pays[i].id, label: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), personal: false } })));
+    addPayment(o.id, pays);
     showToast(`${list.length} ta kirim — ${o.orderNumber || o.customer} ga bog'landi`);
     return out;
   }
@@ -656,7 +657,14 @@ function AppInner() {
     addLog(`Buyurtma chiqindi qutisiga o'tkazildi: ${order.orderNumber}`);
     showToast(`${order.orderNumber} chiqindi qutisiga o'tkazildi`, () => latest.current.restoreOrder(order));
   }
-  function restoreOrder(order) {
+  // Chiqindidan tiklash: karta puli shu orada boshqa buyurtmaga bog'langan bo'lsa — ikki marta sanalmasin
+  async function heldElsewhere(pays) {
+    if (!pays.some((p) => p.fact?.by === "card")) return null;
+    try { return overHeld(orders, pays, (await fetchCardTx()).items); } catch { return null; }
+  }
+  async function restoreOrder(order) {
+    const held = await heldElsewhere((order.payments || []).filter((p) => !p.deletedAt));
+    if (held) return showToast(`Tiklanmadi: shu karta puli endi ${held.orderNumber} da. Avval u yerdan yeching`);
     const next = orders.map((o) => (o.id === order.id ? { ...o, deletedAt: null, deletedBy: null } : o));
     persistOrders(next);
     addLog(`Buyurtma tiklandi: ${order.orderNumber}`);
@@ -819,8 +827,10 @@ function AppInner() {
     addLog(`To'lov chiqindi qutisiga o'tkazildi: ${order?.orderNumber || ""}`);
     showToast("To'lov chiqindi qutisiga o'tkazildi", () => latest.current.restorePayment(orderId, paymentId));
   }
-  function restorePayment(orderId, paymentId) {
+  async function restorePayment(orderId, paymentId) {
     const order = orders.find((o) => o.id === orderId);
+    const held = await heldElsewhere((order?.payments || []).filter((p) => p.id === paymentId));
+    if (held) return showToast(`Tiklanmadi: shu karta puli endi ${held.orderNumber} da. Avval u yerdan yeching`);
     const next = orders.map((o) => (o.id === orderId ? { ...o, payments: (o.payments || []).map((p) => (p.id === paymentId ? { ...p, deletedAt: null, deletedBy: null } : p)) } : o));
     persistOrders(next);
     addLog(`To'lov tiklandi: ${order?.orderNumber || ""}`);

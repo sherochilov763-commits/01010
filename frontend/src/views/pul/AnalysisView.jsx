@@ -43,7 +43,7 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   }
   const out = [];
   // Taqsimlangan karta kirimi: ulushlari ro'yxatda bitta sarlavha ostida turadi (summa ikki marta sanalmaydi — sarlavha qator emas)
-  const splitBy = new Map(cardItems.filter((t) => t?.split?.length).flatMap((t) => t.split.map((s) => [s.paymentId, t])));
+  const splitBy = new Map(cardItems.filter((t) => t?.split?.length > 1 || splitRest(t)).flatMap((t) => t.split.map((s) => [s.paymentId, t])));
   for (const o of orders) {
     if (!o || o.deletedAt) continue;
     const l = lineOfOrder(o);

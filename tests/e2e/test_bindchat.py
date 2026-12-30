@@ -82,6 +82,9 @@ async def main():
         lead = [l for l in json.loads(api("/api/kv/uvix:leads", token=adm)["value"]) if l.get("customer") == "Yangi Mijoz"]
         ok("lid shu chatga bog'landi", lead and lead[0].get("telegramChatId") == "777003", lead)
         ok("karta yozuvi yangi buyurtmaga bog'landi", card(2).get("orderId") == (no[0]["id"] if no else None))
+        await m.locator("[data-testid=bind-undo] button").click(); await d.wait_for_timeout(1800)
+        left = [o for o in orders(adm) if o.get("customer") == "Yangi Mijoz" and not o.get("deletedAt")]
+        ok("bekor qilinsa: karta yana ochiq, ochilgan buyurtma chiqindida (dublikat qolmaydi)", not left and not card(2).get("orderId"), (left, card(2)))
         await d.keyboard.press("Escape"); await d.wait_for_timeout(500)
         # Chiqim — Rasxodlar
         await d.locator("[role=tab][data-tab=rx]").click(); await d.wait_for_timeout(800)

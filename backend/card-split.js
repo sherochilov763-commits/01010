@@ -4,16 +4,17 @@
 // Kartada: split: [{ orderId, orderNumber, customer, title, paymentId, amount, prevDate? }]; orderId = birinchi ulush —
 // shuning uchun eski yo'llar (bitta buyurtmaga bog'lash, Sverka, taklif) uni bog'langan deb biladi va to'liq summasini qayta yozmaydi.
 // Qolgani: amount − ulushlar. Qayta yuborilsa — o'zgarmagan ulush joyida qoladi, qolgani almashtiriladi; [] — hammasi yechiladi.
+const { holders, heldMsg } = require("./card-link");
 const KEY = "uvix:cardTx", MAX = 40;
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("ru-RU").replace(/[\s\u00a0\u202f,]/g, " ");
 const day = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
 const isKarta = (p) => p.paymentType === "karta";
 
-// Buyurtmada to'lov o'chirilgan bo'lsa — ulush ham yo'q (buyurtma topilmasa — tegilmaydi)
+// Buyurtma yoki undagi to'lov o'chirilgan bo'lsa — ulush ham yo'q
 function liveParts(split, orders) {
   return (Array.isArray(split) ? split : []).filter((s) => {
     const o = orders.find((x) => x && x.id === s.orderId);
-    return !o || (o.payments || []).some((p) => p && p.id === s.paymentId && !p.deletedAt);
+    return !!o && !o.deletedAt && (o.payments || []).some((p) => p && p.id === s.paymentId && !p.deletedAt);
   });
 }
 
@@ -57,7 +58,8 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
     if (it.currency && it.currency !== "UZS") return bad("currency", "Faqat so'mdagi kirim taqsimlanadi");
     if (it.txId || it.personal) return bad("busy", "Bu yozuv boshqa joyga belgilangan — avval belgini oling", 409);
     const had = Array.isArray(it.split) && it.split.length;
-    if (it.orderId && !had) return bad("linked", "Bu kirim bitta buyurtmaga bog'langan — avval bog'lanishni oling", 409);
+    const one = it.orderId && !had && orders().find((o) => o && o.id === it.orderId && !o.deletedAt);
+    if (one && (!it.paymentId || (one.payments || []).some((p) => p && p.id === it.paymentId && !p.deletedAt))) return bad("linked", "Bu kirim bitta buyurtmaga bog'langan — avval bog'lanishni oling", 409);
     const raw = req.body?.parts;
     if (!Array.isArray(raw) || raw.length > MAX) return bad("bad_parts", `Ko'pi bilan ${MAX} ta buyurtma`);
     const total = Math.round(Number(it.amount) || 0);
@@ -82,6 +84,8 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
     if (sum > total) return bad("over_total", `Taqsimlangan (${fmt(sum)}) kirimdan (${fmt(total)}) ko'p`);
     const old = liveParts(it.split, orders());
     const touched = new Set(old.map((s) => s.orderId));
+    const mine = new Set(old.map((s) => s.paymentId)), alien = holders(orders(), it.id).filter((h) => !mine.has(h.payment.id));
+    if (alien.length) return bad("card_linked", heldMsg(alien), 409);
     const out = [];
     try {
       const keep = new Map();
@@ -92,9 +96,10 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
       for (const w of want) {
         if (w.orderId && keep.has(w.orderId)) { out.push(keep.get(w.orderId)); continue; }
         const orderId = w.orderId || quotes.openSplitOrder({ ...w.open, date: day(it.at), user, comment: "Karta taqsimoti" }).id;
-        out.push({ ...put(orderId, w.amount, it, user), ...(w.open ? { created: true } : {}) });
+        out.push({ ...put(orderId, w.amount, it, user), ...(w.open || old.some((s) => s.created && s.orderId === orderId) ? { created: true } : {}) });
         touched.add(orderId);
       }
+      for (const s of old) if (s.created && !out.some((x) => x.orderId === s.orderId)) quotes.dropFreshOrder(s.orderId, user);
     } catch (e) { return bad("bad_request", e.message, e.status || 400); }
     it.split = out.length ? out : null;
     it.orderId = out[0]?.orderId || null;

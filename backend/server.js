@@ -715,6 +715,7 @@ const atomic = require("./atomic").createAtomic(db); // pul amallari: yo hammasi
 const quotesApi = require("./quotes")(app, {
   atomic,
   getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin: requirePerm("sys.sales"), requireStaff, onOrderReady, getFx: fx.current,
+  orderInUse: (id) => ripArchive.linkedTo(id) > 0,
   bot: staffBot, emit: (cat, item) => notifications.emit(cat, item),
   onSalesChanged: (who, prev, next) => { try { settingsLog.salesChanged(who, prev, next); } catch { /* ixtiyoriy */ } },
   onOrdersWritten: (oldValue, newValue) => {

@@ -504,6 +504,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       if (rest && rest.linked) return res.status(400).json({ error: "rest_linked", message: "Qolgan qism allaqachon bog'langan — avval uni bekor qiling" });
       for (const d of l.split) { try { quotes.undoCashPayment(d.orderId, d.paymentId, emp); } catch (e) { if (e.status !== 404) return res.status(e.status || 400).json({ error: "bad_request", message: e.message }); } }
       if (rest && !rest.deletedAt) { rest.deletedAt = now().toISOString(); rest.deletedBy = emp.name; }
+      for (const d of l.split) if (d.created) quotes.dropFreshOrder(d.orderId, emp);
       delete r.deletedAt; delete r.deletedBy; delete r.linked;
       write("uvix:transfers", all);
       audit(emp.name, `Naqd kirim taqsimlanishi bekor qilindi: +${fmt(r.amount)} so'm`);

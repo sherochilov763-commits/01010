@@ -270,8 +270,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const linkCards = async (list, o) => mergeCard(await onLinkCard?.(list, o));
   async function confirmCard(pairs) {
     const at = new Date().toISOString();
+    mergeCard(await bulkMarkCardTx(pairs.map((x) => ({ id: x.card.id, patch: { orderId: x.orderId, paymentId: x.paymentId, label: `${x.order?.orderNumber || ""} · ${x.order?.customer || ""}`.trim(), personal: false } })))); // band bo'lsa — xato, to'lovga tegilmaydi
     onConfirmPayments?.(pairs.map((x) => ({ orderId: x.orderId, paymentId: x.paymentId, fact: { by: "card", ref: x.card.id, card: x.card.card || "", at, who: currentUser?.name || "" } })));
-    try { mergeCard(await bulkMarkCardTx(pairs.map((x) => ({ id: x.card.id, patch: { orderId: x.orderId, paymentId: x.paymentId, label: `${x.order?.orderNumber || ""} · ${x.order?.customer || ""}`.trim(), personal: false } })))); } catch (e) { showToast?.(e.message); }
   }
   // 178: bog'lanmagan karta pullari (yashirilgan kartalarsiz), yangisi birinchi
   // 191: naqd «Boshqa kirim»lar ham bog'lash oynasiga (kartadagidek) — faqat kirimda
@@ -520,7 +520,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         </div>
       )}
       {cur === "in" && isAdmin && inSub === "sv" && <SverkaView orders={orders} cardItems={cardAll} cardsCfg={cardsCfg} start={start} currentUser={currentUser}
-        onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={confirmCard} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
+        onConfirm={(items) => onConfirmPayments?.(items)} onConfirmCard={(p) => confirmCard(p).catch((e) => showToast?.(e.message))} onDeletePayment={(oid, pid) => onDeletePayment?.(oid, pid)}
         onLinkCard={linkCards} onBindChat={(t) => openBind("in", t)} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
       {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardAll : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0} onSplitCash={isAdmin ? (inc) => setSplitFor({ cash: inc.id }) : null}

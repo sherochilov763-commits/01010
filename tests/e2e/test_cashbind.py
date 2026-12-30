@@ -85,7 +85,11 @@ async def main_noflush():
         pay = (no or {}).get("payments") or []
         ok("yangi buyurtma: Ramiz Brauf, 600 000, naqd to'lov 420 000 (fakt)", no and no.get("agreementUzs") == 600000 and len(pay) == 1 and pay[0]["amount"] == 420000 and pay[0]["paymentType"] == "naqd" and pay[0].get("fact", {}).get("by") == "cash", no)
         tr2 = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc2")
-        ok("ikkinchi «Boshqa kirim» ham bog'landi", tr2.get("deletedAt") and tr2.get("linked", {}).get("orderId") == (no or {}).get("id"))
+        ok("ikkinchi «Boshqa kirim» ham bog'landi", tr2.get("deletedAt") and tr2.get("linked", {}).get("split", [{}])[0].get("orderId") == (no or {}).get("id"))
+        await d.locator("[data-testid=bind-chat] [data-testid=bind-undo] button").click(); await d.wait_for_timeout(1800)
+        gone = next((x for x in kv("uvix:orders", adm) if x["id"] == (no or {}).get("id")), {})
+        back = next(x for x in kv("uvix:transfers", adm) if x["id"] == "e2e-inc2")
+        ok("bekor qilinsa: pul qaytadi, ochilgan buyurtma chiqindida (dublikat qolmaydi)", bool(gone.get("deletedAt")) and not back.get("deletedAt") and not back.get("linked"), (gone, back))
         await b.close()
     ok("sahifa xatolarsiz", not errs, errs)
 

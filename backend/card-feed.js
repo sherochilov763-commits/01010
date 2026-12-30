@@ -20,6 +20,7 @@
 //     U faqat bot xabarlarini o'qiydi (botsOnly): odamlar bilan yozishmalar CRM'ga tushmaydi.
 // Bu faylda fs yo'q.
 
+const { holders, heldMsg } = require("./card-link");
 const KEY = "uvix:cardTx";
 const SESSION_KEY = "uvix:cardTgSession";
 const CARD = "CARD";
@@ -315,7 +316,7 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
     if ("txId" in b) it.txId = str(b.txId);
     // Material bir nechta buyurtmaga bo'lib yozilganda — barcha rasxod id'lari
     if ("txIds" in b) it.txIds = Array.isArray(b.txIds) ? b.txIds.slice(0, 20).map((x) => String(x).slice(0, 80)) : null;
-    if ("orderId" in b) { it.orderId = str(b.orderId); it.split = null; }
+    if ("orderId" in b) { const same = b.orderId && b.orderId === it.orderId && b.paymentId === it.paymentId; it.orderId = str(b.orderId); if (!same) it.split = null; }
     if ("paymentId" in b) it.paymentId = str(b.paymentId);
     if ("label" in b) it.label = str(b.label, 120);
     if ("note" in b) it.note = str(b.note, 300);
@@ -325,11 +326,19 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
     it.updatedAt = new Date().toISOString();
     it.updatedBy = user?.name || "";
   }
+  // Kirim boshqa to'lovda turgan bo'lsa — ustidan bog'lanmaydi, shaxsiy yoki rasxod ham qilinmaydi
+  const heldBy = (it, b) => {
+    if (it.dir !== "in" || !(b.orderId || b.txId || b.personal === true)) return [];
+    let os = []; try { os = JSON.parse(getStmt.get("uvix:orders")?.value || "[]"); } catch { /* */ }
+    return holders(os, it.id, b.paymentId || null);
+  };
   const clean = ({ sig, ...x }) => x; // eslint-disable-line no-unused-vars
   app.patch("/api/card-tx/:id", requireAuth, requireAdmin, (req, res) => {
     const state = read();
     const it = state.items.find((x) => x.id === req.params.id);
     if (!it) return res.status(404).json({ error: "not_found", message: "Yozuv topilmadi" });
+    const held = heldBy(it, req.body || {});
+    if (held.length) return res.status(409).json({ error: "card_linked", message: heldMsg(held) });
     applyPatch(it, req.body || {}, req.user);
     write(state);
     res.json({ item: clean(it) });
@@ -340,6 +349,8 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
     const state = read();
     const byId = new Map(state.items.map((x) => [x.id, x]));
     const out = [];
+    // bittasi bo'lsa ham band bo'lsa — hech biri yozilmaydi
+    for (const r of list) { const it = byId.get(String(r?.id || "")), held = it && r.patch && typeof r.patch === "object" ? heldBy(it, r.patch) : []; if (held.length) return res.status(409).json({ error: "card_linked", message: heldMsg(held) }); }
     for (const r of list) { const it = byId.get(String(r?.id || "")); if (it && r.patch && typeof r.patch === "object") { applyPatch(it, r.patch, req.user); out.push(clean(it)); } }
     write(state);
     res.json({ items: out });
