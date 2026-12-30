@@ -8,6 +8,8 @@ import fs from "node:fs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ExcelJS = createRequire(path.join(root, "frontend/package.json"))("exceljs");
 const { clientReport } = await import("../../frontend/src/views/rip/ripClientRows.js");
+const { setPaidSince } = await import("../../frontend/src/lib/finance.js");
+setPaidSince("2026-12-01"); // Pul hisobi boshlangan kun: undan keyingi belgisiz to'lov — tasdiqlanmagan
 const { buildClientBook } = await import("../../frontend/src/views/rip/ripClientBook.js");
 
 const job = (id, day, link, x = {}) => ({ id, name: `f${id}.prn`, at: `2026-12-${day}T11:20`, w: 2400, h: 1200, m2: 2.88, dpi: "720x900", line: "UVIXPRINT", link, ...x });
@@ -50,6 +52,11 @@ test("chati yo'q buyurtma: yagona ismga qo'shiladi va belgilanadi; ism ikkitada 
   assert.equal(clientReport([jobs[2]], [{ ...amb[4], phone: "90 222-22-22" }], leads)[0].paid, 50000);
   const l = [{ ...leads[2], phone: "901234567" }], o = [{ ...orders[3], phone: "907654321" }];
   assert.equal(clientReport([jobs[3]], o, l)[0].paid, 0);
+});
+test("Pul hisobidan oldingi belgisiz to'lov tasdiqlangan hisoblanadi — qarz CRM'dagidek", () => {
+  const o = [{ ...orders[3], agreementUzs: 300000, payments: [pay("a", 100000, "2026-11-20", null, "naqd"), pay("b", 50000, "2026-12-05", null, "naqd")] }];
+  const g = clientReport([jobs[3]], o, leads)[0];
+  assert.deepEqual([g.paid, g.pending, g.debt, g.pays.map((p) => p.ok)], [100000, 50000, 200000, [true, false]]);
 });
 test("birlashtirilgan nomlar (Mijozlar bazasi) bitta mijoz", () => {
   const o = [{ ...orders[3], customer: "Gulzor kafe" }];

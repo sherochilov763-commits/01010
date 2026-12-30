@@ -86,7 +86,7 @@ async def main():
         async with d.expect_download() as dl: await d.locator("[data-excel=clients]").click()
         await (await dl.value).save_as(OUT + "ri3.xlsx")
         ws = openpyxl.load_workbook(OUT + "ri3.xlsx").active; rows = [[c.value for c in r] for r in ws.iter_rows()]
-        paid = sum(x["amount"] for x in o.get("payments", []) if not x.get("deletedAt") and x.get("fact"))
+        paid = sum(x["amount"] for x in o.get("payments", []) if not x.get("deletedAt"))
         mine = [r for r in rows[1:-1] if r[2] == o["orderNumber"]]
         ok("Mijozlar Excel'i: fayllar, mijoz va to'lov", {"panel1.prn", "panel2.prn", "kovrik.prn"} <= {r[4] for r in rows} and "zal_oniks.prn" not in {r[4] for r in rows} and rows[0][13].startswith("To'langan") and sum(r[13] or 0 for r in mine) == paid, rows)
         ok("Mijozlar Excel'i: jami formula", str(rows[-1][13]).startswith("=SUBTOTAL(9,N2"), rows[-1])

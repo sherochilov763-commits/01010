@@ -1,8 +1,9 @@
 // ripClientRows.js — «Mijozlar va to'lovlari» Exceli: qatorlar (sof funksiya — unit test bilan). Tasdiqlangan chizma, 2026-12-30.
 // Mijoz Telegram chati bo'yicha ajratiladi (buyurtma → lid → chat), ism bo'yicha emas: ismi bir xil ikki mijozning puli qo'shilmaydi.
 // Chati yo'q buyurtma: telefoni bir xil chatga, bo'lmasa shu ismli YAGONA chatga (telefoni zid bo'lmasa) qo'shiladi; aks holda alohida turadi.
-// To'lov — faqat Pul'da tasdiqlangani (fact), qaysi sanada bo'lsa ham; tasdiqlanmagani alohida qator, jamiga kirmaydi.
+// To'lov — qaysi sanada bo'lsa ham; tasdiqlanmagani alohida qator, jamiga kirmaydi (qarz qoidasi CRM'dagidek: finance.js isWaitingPay).
 import { custKey, phoneKey } from "../../lib/custKeys.js";
+import { isWaitingPay } from "../../lib/finance.js";
 import { reportRows } from "./ripReportRows.js";
 
 const TYPE = { naqd: "Naqd", karta: "Karta", bank: "Bank", perechisleniye: "Bank" };
@@ -72,7 +73,7 @@ export function clientReport(jobs, orders, leads, profiles = []) {
     let paid = 0;
     for (const p of o.payments || []) {
       if (!p || p.deletedAt) continue;
-      const amount = num(p.amount), ok = !!p.fact;
+      const amount = num(p.amount), ok = !isWaitingPay(p);
       if (ok) paid += amount; else g.pending += amount;
       const usd = p.cur === "usd" && Number(p.usd) > 0 ? `$${Number(p.usd)}` : "", split = p.fact?.ref && refs.get(p.fact.ref) > 1 ? "Bitta to'lovdan bo'lingan" : "";
       g.pays.push({ type: TYPE[p.paymentType] || p.paymentType || "Naqd", at: dayDate(p.date), day: String(p.date || ""), amount, ok, ref, note: [usd, split, how].filter(Boolean).join(" · ") });
