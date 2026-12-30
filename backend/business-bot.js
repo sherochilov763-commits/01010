@@ -157,6 +157,52 @@ const RX = {
   works: /(ishlaringiz|qilgan ish|namuna|portfolio|работы|пример)/,
 };
 const greetOnly = (t) => RX.greet.test(t) && norm(t).replace(RX.greet, "").replace(/(alaykum|aleykum|алейкум|алайкум|yaxshimisiz|qalaysiz)/g, "").replace(/[^\p{L}\p{N}]/gu, "").length < 4;
+// Mijoz xabaridagi begona (oq ro'yxatda yo'q) linklar. Telegram ularni o'zi belgilab beradi: ochiq yozilgan (url), so'z ostiga yashirilgan (text_link),
+// xabar tugmasidagi link. Email, @username va telefon — link emas. «logo.ai», «fayl.zip» kabi fayl nomini ham Telegram
+// sayt deb belgilaydi — ular o'chirilmaydi. text — link o'rniga 🔗 qo'yilgan matn.
+// Oq ro'yxat: shu saytlarning (va ularning ichki manzillarining: www., ru., m.) linki QOLADI, qolgan hammasi o'chadi.
+// Yangi sayt qo'shish — shu ro'yxatga domenini yozish kifoya.
+const LINK_ALLOW = [
+  "instagram.com", "instagr.am",
+  "pinterest.com", "pin.it", "pinterest.co.uk", "pinterest.de", "pinterest.fr", "pinterest.es", "pinterest.it", "pinterest.ca", "pinterest.com.au", "pinterest.com.mx", "pinterest.jp", "pinterest.co.kr",
+];
+// Xaritalar: butun Google yoki Yandex emas, faqat xarita sahifalari qoladi (host va yo'l birga tekshiriladi).
+const LINK_ALLOW_PAGES = [
+  // Yandex Xarita: yandex.uz/maps/..., qisqa yandex.uz/maps/-/..., Navigator, eski maps.yandex.ru
+  { host: /^(www\.)?yandex\.(uz|ru|com|kz|by|com\.tr)$/, path: /^\/(maps|navi|harita)(\/|$)/i },
+  { host: /^maps\.yandex\.(uz|ru|com|kz|by|com\.tr)$/, path: /^\/(maps(\/|$)|$)/i },
+  // Google Xarita: google.com/maps/..., maps.google.com, qisqa maps.app.goo.gl/KOD va goo.gl/maps/KOD
+  { host: /^(www\.)?google\.(com|co\.uz|ru|kz)$/, path: /^\/maps(\/(?!url(\/|$))|$)/i },
+  { host: /^maps\.google\.(com|co\.uz|ru|kz)$/, path: /^\/(maps(\/(?!url(\/|$))|$)|$)/i },
+  { host: /^maps\.app\.goo\.gl$/, path: /^\/[\w-]+\/?$/, noParam: "link" }, // ?link= begona saytga olib o'tishi mumkin
+  { host: /^goo\.gl$/, path: /^\/maps\/[\w-]+\/?$/, noParam: "link" },
+];
+// Boshqa saytga olib o'tadigan «ko'prik» sahifalar: manzili Instagram/Pinterest, lekin begona saytni ochadi
+const LINK_BRIDGE = (u) => u.hostname === "l.instagram.com" || /^\/+offsite(\/|$)/i.test(u.pathname);
+// Linkning ko'rinishi emas, haqiqiy manzili (host) tekshiriladi: instagram.com.sayt.ru, sayt.ru/instagram.com,
+// instagram.com@sayt.ru, o'xshash harfli nomlar — begona. Shubhali yozuv (\\, @, port) ham begona hisoblanadi.
+function linkAllowed(raw) {
+  const v = String(raw || "").trim();
+  if (/[\\\s\u0000-\u001f]/.test(v)) return false;
+  let u; try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`); } catch { return false; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port || LINK_BRIDGE(u)) return false;
+  return LINK_ALLOW.some((d) => u.hostname === d || u.hostname.endsWith("." + d))
+    || LINK_ALLOW_PAGES.some((x) => x.host.test(u.hostname) && x.path.test(u.pathname) && !(x.noParam && [...u.searchParams.keys()].some((k) => k.toLowerCase() === x.noParam)));
+}
+const FILE_NAME = /^[^\s/:?#]+\.(ai|ps|zip|mov)$/i;
+function linksIn(m) {
+  const src = String(m.text || m.caption || "");
+  const links = [];
+  let text = src;
+  const ents = [...((m.text ? m.entities : m.caption_entities) || [])].sort((a, b) => b.offset - a.offset);
+  for (const e of ents) {
+    const part = src.slice(e.offset, e.offset + e.length);
+    if (e.type === "text_link") { if (e.url && !linkAllowed(e.url)) links.unshift(e.url); }
+    else if (e.type === "url" && !(FILE_NAME.test(part) && !/^www\./i.test(part)) && !linkAllowed(part)) { links.unshift(part); text = text.slice(0, e.offset) + "🔗" + text.slice(e.offset + e.length); }
+  }
+  for (const b of (m.reply_markup?.inline_keyboard || []).flat()) if (b?.url && !linkAllowed(b.url)) links.push(b.url);
+  return { links: [...new Set(links)], text: links.length ? text : src };
+}
 const tashkent = (d, opts) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", ...opts }).format(d);
 const tashHour = (d) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", hourCycle: "h23" }).format(d));
 const tashDow = (d) => ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 })[new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", weekday: "short" }).format(d)];
@@ -485,21 +531,70 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
   }
 
 
+  // ---------- mijozdan kelgan linklar o'chiriladi ----------
+  // Telegram'da kelgan xabarni tahrirlab bo'lmaydi, shuning uchun linkli xabar BUTUNLAY o'chadi. O'chirish qaytarilmaydi:
+  // avval matn, rasm va link (bosilmaydigan matn ko'rinishida) sizga nusxa bo'lib yetib boradi, faqat shundan keyin o'chiriladi.
+  // Kerakli ruxsat: Telegram Business → Chatbotlar → kelgan xabarlarni o'chirish (can_delete_all_messages).
+  let linkCtx = null; // hozir ishlanayotgan linkli xabar: { links, text, media, copied }
+  const linkLines = () => (linkCtx ? `\n\n🔗 Link (mijoz chatidan olinadi):\n${linkCtx.links.map((u) => `<code>${esc(u.slice(0, 300))}</code>`).join("\n")}` : "");
+  const linkFits = () => linkCtx.text.length <= 600 && linkCtx.links.every((u) => u.length <= 300); // oddiy bildirishnomada kesilmay sig'adi
+  async function canDeleteIncoming(connId) {
+    if (st.conn?.canDeleteAll) return true;
+    // ruxsat keyin yoqilgan bo'lishi mumkin — yangisini so'raymiz
+    try { await handleUpdate({ business_connection: await tg("getBusinessConnection", { business_connection_id: connId }), quiet: true }); } catch (e) { log("ruxsat tekshirilmadi:", e.message); }
+    if (st.conn?.canDeleteAll) return true;
+    if (!st.linkWarned) {
+      st.linkWarned = true; save();
+      await toOwner("Mijozdan link keldi, lekin uni o'chirolmadim: ruxsat yo'q. Telegram → Sozlamalar → Telegram Business → Chatbotlar'da botga <b>kelgan xabarlarni o'chirish</b> ruxsatini yoqing.").catch(() => {});
+    }
+    return false;
+  }
+  // Nusxa to'liq ketmagan bo'lsa (uzun matn, rasm yoki bildirishnoma navbati kelmagan) — alohida to'liq nusxa
+  async function copyLinkMessage(c) {
+    const m = linkCtx.media;
+    const head = `${esc(c.tag || "")} <b>${esc(c.name)}:</b> `;
+    try {
+      let r = null;
+      if (m) { const [method, field] = MEDIA_SEND[m.kind]; r = await sendPlace(c, method, { [field]: m.fileId }); if (!r) return false; }
+      // Telegram chegarasi 4096 belgi: uzun matn bo'laklab ketadi
+      const parts = linkCtx.text.match(/[\s\S]{1,3000}/gu) || [""];
+      for (const [i, x] of parts.entries()) { r = await sendPlace(c, "sendMessage", { text: `${i ? "" : head}${esc(x)}`, parse_mode: "HTML", disable_web_page_preview: true }); if (!r) return false; }
+      for (const u of linkCtx.links) { r = await sendPlace(c, "sendMessage", { text: `🔗 Link (mijoz chatidan olinadi):\n<code>${esc(u.slice(0, 3000))}</code>`, parse_mode: "HTML", disable_web_page_preview: true }); if (!r) return false; }
+      trackNotif(r?.message_id, c.key);
+      return true;
+    } catch (e) { log("linkli xabar nusxasi ketmadi:", e.message); return false; }
+  }
+  async function removeLinkMessage(c, messageId) {
+    if (!linkCtx.copied && !(await copyLinkMessage(c))) { log("nusxa yetib bormadi — linkli xabar o'chirilmadi"); return; }
+    for (let i = 0; ; i++) {
+      try { await tg("deleteBusinessMessages", { business_connection_id: st.conn.id, message_ids: [messageId] }); log("mijozdan kelgan linkli xabar o'chirildi"); return; }
+      catch (e) {
+        if (i < 2 && /fetch failed|ETIMEDOUT|ECONNRESET|EAI_AGAIN|socket|network|timeout|50[234]/i.test(e.message)) { await sleep(i ? 3000 : 1000); continue; }
+        log("linkli xabar o'chirilmadi:", e.message);
+        await sendPlace(c, "sendMessage", { text: "Mijozdan kelgan linkni o'chirib bo'lmadi, o'zingiz o'chiring." }).catch(() => {});
+        return;
+      }
+    }
+  }
+
+  const MEDIA_SEND = { photo: ["sendPhoto", "photo"], video: ["sendVideo", "video"], document: ["sendDocument", "document"], voice: ["sendVoice", "voice"], audio: ["sendAudio", "audio"] };
   async function notify(c, { text = "", media = null, tags = [], sentToClient = "" } = {}) {
     const tagLine = [c.ch === "ig" ? "Instagram" : null, ...tags].filter(Boolean).map((t) => `[${esc(t)}]`).join(" ");
     let body = `${esc(c.tag || "")} <b>Yangi xabar · ${esc(c.name)}</b>${tagLine ? "  " + tagLine : ""}`.trim();
     if (text) body += `\n${esc(text).slice(0, 700)}`;
     else if (media) body += `\n<i>${media.kind === "voice" ? "Ovozli xabar" : media.kind === "document" ? "Fayl" : media.kind === "video" ? "Video" : "Rasm"}</i>`;
+    body += linkLines();
     body += sentToClient ? `\n\nMijozga ketdi: «${esc(sentToClient)}»` : (c.mode === "silent" ? "\n\nBot mijozga hech narsa yozmadi. Javobni o'zingiz berasiz." : "");
     const rows = [[{ text: "Javob berish", data: `bb:r:${c.key}` }, { text: "Keyinroq", data: `bb:l:${c.key}` }]];
     let r = null;
     try {
       if (media?.fileId && c.ch === "tg") {
-        const m = { photo: ["sendPhoto", "photo"], video: ["sendVideo", "video"], document: ["sendDocument", "document"], voice: ["sendVoice", "voice"] }[media.kind];
+        const m = MEDIA_SEND[media.kind];
         if (m) r = await sendPlace(c, m[0], { [m[1]]: media.fileId, caption: body.slice(0, 1000), parse_mode: "HTML", reply_markup: kb(rows) });
       }
       if (!r) r = await sendPlace(c, "sendMessage", { text: media?.url ? `${body}\n${esc(media.url)}` : body, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb(rows) });
     } catch (e) { log("notify:", e.message); }
+    if (linkCtx && r && linkFits() && (!linkCtx.media || (media?.fileId && body.length <= 1000))) linkCtx.copied = true;
     trackNotif(r?.message_id, c.key);
     c.lastNotifAt = ms(); c._n = true;
     if (!c.needsOwnerSince) { c.needsOwnerSince = ms(); c.reminded = false; c.offHours = !isWork(); }
@@ -633,8 +728,9 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     }
     // Guruh ulangan bo'lsa: mijozning har xabari (bot o'zi javob bergan bo'lsa ham) uning mavzusida ko'rinadi
     if (group() && !c._n && (msg?.text || msg?.media)) {
-      const body = `<b>${esc(c.name)}:</b> ${msg.text ? esc(msg.text).slice(0, 700) : "<i>rasm yoki fayl</i>"}${c.lastAuto ? `\n\nBot javob berdi: «${esc(c.lastAuto)}»` : ""}`;
-      await sendPlace(c, "sendMessage", { text: body, parse_mode: "HTML", disable_web_page_preview: true }).catch((e) => log("mavzu:", e.message));
+      const body = `<b>${esc(c.name)}:</b> ${msg.text ? esc(msg.text).slice(0, 700) : "<i>rasm yoki fayl</i>"}${linkLines()}${c.lastAuto ? `\n\nBot javob berdi: «${esc(c.lastAuto)}»` : ""}`;
+      const r = await sendPlace(c, "sendMessage", { text: body, parse_mode: "HTML", disable_web_page_preview: true }).catch((e) => log("mavzu:", e.message));
+      if (linkCtx && r && !linkCtx.media && linkFits()) linkCtx.copied = true;
     }
     delete c._n; delete c._welcomed;
     return save();
@@ -1016,6 +1112,7 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
     if (m.video) return { kind: "video", fileId: m.video.file_id };
     if (m.voice) return { kind: "voice", fileId: m.voice.file_id };
     if (m.document) return { kind: "document", fileId: m.document.file_id };
+    if (m.audio) return { kind: "audio", fileId: m.audio.file_id };
     return null;
   };
   async function handleUpdate(u) {
@@ -1027,10 +1124,17 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       if (!acceptOwner(uid)) { log(`begona Business ulanish rad etildi: user id ${uid}`); return; }
       log(`Business ulanish: ${bc.is_enabled !== false ? "yoqilgan" : "o'chirilgan"}, javob ruxsati: ${bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false}`);
       st.conn = { id: bc.id, ownerId: String(bc.user?.id || ""), ownerChat: String(bc.user_chat_id || bc.user?.id || ""), canReply: bc.is_enabled !== false && (bc.rights ? !!bc.rights.can_reply : bc.can_reply !== false), canDelete: !!bc.rights?.can_delete_sent_messages, canDeleteAll: !!bc.rights?.can_delete_all_messages, enabled: bc.is_enabled !== false, at: ms() };
+      if (st.conn.canDeleteAll) delete st.linkWarned;
       save();
       if (u.quiet) return;
       await toOwner(st.conn.enabled ? (st.conn.canReply ? "Bot Telegram Business'ga ulandi. Endi yangi mijozlarga sizning nomingizdan javob beraman." : "Bot ulandi, lekin «xabarlarga javob berish» ruxsati yo'q. Telegram → Sozlamalar → Telegram Business → Chatbotlar'da ruxsatni yoqing.") : "Bot Telegram Business'dan uzildi.").catch(() => {});
       return;
+    }
+    // Mijoz xabarini keyin tahrirlab link qo'shsa — faqat link o'chirish ishlaydi (bot qayta javob bermaydi)
+    if (u.edited_business_message) {
+      const em = u.edited_business_message;
+      if (String(em.from?.id) === ownerId() || !linksIn(em).links.length) return;
+      return handleUpdate({ business_message: em, edited: true });
     }
     const bm = u.business_message;
     if (bm) {
@@ -1040,8 +1144,16 @@ function createBusinessBot({ read, write, tg, tgFile, ig, ai, search, crm = {}, 
       if (String(bm.from?.id) === ownerId() && /^\/namuna(@\w+)?(\s|$)/i.test(String(bm.text || ""))) { await ownerSamplesCommand(bm); return; }
       // Siz yozdingiz: mijoz yozuvi bo'lmasa ham ochiladi — «siz suhbatdasiz» belgisi yo'qolmasin
       if (String(bm.from?.id) === ownerId()) { const c = st.clients[`tg:${bm.chat.id}`] || client("tg", bm.chat.id, { name: nameOf(bm.chat), username: bm.chat?.username }); if (c) { c.human = true; c.waiting = false; c.price = false; c.lastOwnerAt = ms(); c.needsOwnerSince = 0; save(); } return; }
+      const found = linksIn(bm), media = mediaOf(bm);
+      const del = found.links.length > 0 && !!bm.message_id && await canDeleteIncoming(bm.business_connection_id);
       const c = client("tg", bm.chat.id, { name: nameOf(bm.from), username: bm.from?.username });
-      await onClientMessage(c, { text: bm.text || bm.caption || "", media: mediaOf(bm) });
+      if (!del) { if (!u.edited) await onClientMessage(c, { text: bm.text || bm.caption || "", media }); return; }
+      linkCtx = { ...found, media, copied: false };
+      try {
+        if (!u.edited) await onClientMessage(c, { text: found.text, media }).catch((e) => log("linkli xabar:", e.message));
+        await removeLinkMessage(c, bm.message_id);
+      } finally { linkCtx = null; }
+      save();
       return;
     }
     const cq = u.callback_query;
@@ -1132,6 +1244,7 @@ const HELP = [
   "• /savollar — eng ko'p so'ralgan savollar (/savollar 7 — so'nggi 7 kun)",
   "• /qaytish 14 — necha kun yozmagan eski mijozga iliq salom berish",
   "• Mijozlar guruhi: guruhda Mavzular yoqilgan, bot admin bo'lsin; guruhga /guruh yuboring — har mijoz o'z mavzusida",
+  "• Mijozdan kelgan linkli xabarni chatdan o'chiraman (Instagram, Pinterest, Yandex va Google xarita linki qoladi; lokatsiyaga tegmayman), matni va linkini avval sizga yuboraman (Telegram'da kelgan xabarlarni o'chirish ruxsati kerak).",
   "• Ish rasmlari kanalidan bitta postni shu yerga forward qiling: kanal ulanadi.",
   "• Namunalar guruhi: Mavzular yoqilgan guruhda botni admin qilib /namuna yuboring. Har ish turiga mavzu oching, rasmlarni o'sha mavzuga tashlang; mavzuda /soz oyna, зеркало — qo'shimcha so'zlar",
 ].join("\n");
@@ -1278,7 +1391,7 @@ function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdm
 
   // Telegram: long polling (webhook sozlash shart emas)
   let offset = 0, stopped = false, health = { ok: null, problem: "", at: 0 }, botName = "";
-  const ALLOWED = ["message", "callback_query", "channel_post", "business_connection", "business_message"];
+  const ALLOWED = ["message", "callback_query", "channel_post", "business_connection", "business_message", "edited_business_message"];
   const setHealth = (ok, problem = "") => {
     if (health.ok !== ok || health.problem !== problem) say(ok ? "Telegram'dan xabar olish ishlayapti" : `Telegram bilan muammo: ${problem}`);
     health = { ok, problem, at: Date.now() };
@@ -1341,4 +1454,4 @@ function registerBusinessBot(app, { getStmt, upsertStmt, requireAuth, requireAdm
   return { bot, stop: () => { stopped = true; } };
 }
 
-module.exports = { createBusinessBot, createDesignSearch, createInstagramSender, createCrmLookup, verifyMetaSignature, registerBusinessBot, STYLES, DEFAULT_CATS };
+module.exports = { linkAllowed, LINK_ALLOW, createBusinessBot, createDesignSearch, createInstagramSender, createCrmLookup, verifyMetaSignature, registerBusinessBot, STYLES, DEFAULT_CATS };

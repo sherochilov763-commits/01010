@@ -928,3 +928,136 @@ test("ish vaqtidan tashqari: daqiqalik tekshiruv bir vaqtda ishlasa ham bitta mi
   await Promise.all([s.fromClient("Salom"), s.bot.tick(), s.fromClient("Savol bor"), s.bot.tick(), s.fromClient("Javob kutaman")]);
   assert.equal(s.toClient().filter((c) => /yakunlandi/.test(c.body.text || "")).length, 1);
 });
+
+// ---------- mijozdan kelgan linklar ----------
+const linkSetup = async (opts = {}, right = true) => {
+  const s = setup(opts);
+  await s.bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER }, user_chat_id: OWNER, is_enabled: true, rights: { can_reply: true, can_delete_sent_messages: true, can_delete_all_messages: right } } });
+  s.clear();
+  s.link = (text, url, extra = {}, id = CLIENT) => s.fromClient(text, { message_id: 700, entities: url ? [{ type: "url", offset: text.indexOf(url), length: url.length }] : [], ...extra }, id);
+  s.dels = () => s.calls.filter((c) => c.method === "deleteBusinessMessages");
+  return s;
+};
+
+test("link: mijozdan kelgan linkli xabar o'chadi, avval nusxasi (matn va bosilmaydigan link) sizga boradi", async () => {
+  const s = await linkSetup();
+  await s.link("Shunaqasi qancha turadi? https://namuna.uz/abc?a=1&b=2 kutaman", "https://namuna.uz/abc?a=1&b=2");
+  assert.deepEqual(s.dels().map((c) => c.body), [{ business_connection_id: CONN, message_ids: [700] }]);
+  const copy = s.toOwner().filter((c) => /namuna\.uz/.test(c.body.text || ""));
+  assert.equal(copy.length, 1, "bitta nusxa");
+  assert.match(copy[0].body.text, /Shunaqasi qancha turadi\? 🔗 kutaman/);
+  assert.match(copy[0].body.text, /<code>https:\/\/namuna\.uz\/abc\?a=1&amp;b=2<\/code>/);
+  assert.ok(s.calls.indexOf(copy[0]) < s.calls.indexOf(s.dels()[0]), "avval nusxa, keyin o'chirish");
+  assert.match(s.toClient()[0].body.text, /Narxini hozir aniqlab/, "bot odatdagidek javob beradi");
+});
+
+test("link: so'z ostidagi, rasm izohidagi va tugmadagi link ham; emoji oldidan kelsa ham to'g'ri topiladi", async () => {
+  const s = await linkSetup();
+  await s.link("shu yerga bosing", null, { entities: [{ type: "text_link", offset: 0, length: 3, url: "https://yashirin.uz" }] });
+  assert.equal(s.dels().length, 1); assert.match(allText(s.toOwner()), /yashirin\.uz/);
+  s.clear();
+  await s.fromClient(undefined, { message_id: 701, caption: "😀 mana a.uz", caption_entities: [{ type: "url", offset: 8, length: 4 }], photo: [{ file_id: "big" }] }, 556);
+  assert.equal(s.dels().length, 1);
+  const ph = s.toOwner().find((c) => c.method === "sendPhoto");
+  assert.equal(ph.body.photo, "big"); assert.match(ph.body.caption, /😀 mana 🔗/); assert.match(ph.body.caption, /<code>a\.uz<\/code>/);
+  s.clear();
+  await s.link("Aksiya", null, { reply_markup: { inline_keyboard: [[{ text: "Ochish", url: "https://tugma.uz" }]] } }, 557);
+  assert.equal(s.dels().length, 1); assert.match(allText(s.toOwner()), /tugma\.uz/);
+});
+
+test("link: linksiz xabar, email, @username va «logo.ai» fayl nomi o'chmaydi; siz yozgan link ham", async () => {
+  const s = await linkSetup();
+  await s.link("logo.ai faylini yubordim", "logo.ai");
+  await s.link("a@b.uz", null, { entities: [{ type: "email", offset: 0, length: 6 }] });
+  await s.link("@uvix", null, { entities: [{ type: "mention", offset: 0, length: 5 }] });
+  await s.link("oddiy xabar", null);
+  await s.bot.handleUpdate({ business_message: { business_connection_id: CONN, message_id: 5, chat: { id: CLIENT, type: "private" }, from: { id: OWNER }, text: "https://uvix.uz", entities: [{ type: "url", offset: 0, length: 15 }] } });
+  await s.bot.handleUpdate({ edited_business_message: { business_connection_id: CONN, message_id: 5, chat: { id: CLIENT, type: "private" }, from: { id: OWNER }, text: "https://uvix.uz", entities: [{ type: "url", offset: 0, length: 15 }] } });
+  assert.equal(s.dels().length, 0);
+});
+
+test("link: eski mijozga bildirishnoma navbati kelmagan bo'lsa ham nusxa boradi; uzun matn to'liq", async () => {
+  const s = await linkSetup({ db: { "uvix:telegramContacts": { [CLIENT]: { name: "Aziz" } } }, lastContact: { [CLIENT]: T0.getTime() - 3600e3 } });
+  await s.link("birinchi xabar", null); s.clear();
+  await s.link("mana t.me/x", "t.me/x");
+  assert.equal(s.dels().length, 1); assert.match(allText(s.toOwner()), /<code>t\.me\/x<\/code>/);
+  s.clear();
+  const long = "so'z ".repeat(780) + "OXIRI t.me/y";
+  await s.link(long, "t.me/y");
+  assert.equal(s.dels().length, 1); assert.match(allText(s.toOwner()), /OXIRI 🔗/);
+});
+
+test("link: nusxa yetib bormasa — xabar o'chirilmaydi", async () => {
+  const s = await linkSetup({ fail: (m, b) => /^send/.test(m) && String(b.chat_id) === String(OWNER) });
+  await s.link("mana t.me/x", "t.me/x");
+  assert.equal(s.dels().length, 0);
+});
+
+test("link: ruxsat yo'q bo'lsa — o'chirmaydi, sizga bir marta aytadi, xabar odatdagidek keladi; ruxsat yoqilsa ishlaydi", async () => {
+  const s = await linkSetup({}, false);
+  await s.link("mana t.me/x", "t.me/x"); await s.link("yana t.me/z", "t.me/z", {}, 556);
+  assert.equal(s.dels().length, 0);
+  assert.equal(s.toOwner().filter((c) => /ruxsat yo'q/.test(c.body.text || "")).length, 1);
+  assert.match(allText(s.toOwner()), /mana t\.me\/x/);
+  await s.bot.handleUpdate({ business_connection: { id: CONN, user: { id: OWNER }, user_chat_id: OWNER, is_enabled: true, rights: { can_reply: true, can_delete_all_messages: true } } });
+  await s.link("mana t.me/x", "t.me/x");
+  assert.equal(s.dels().length, 1);
+});
+
+test("link: mijoz xabarini tahrirlab link qo'shsa ham o'chadi, bot qayta javob bermaydi; guruhda mavzusiga nusxa", async () => {
+  const s = await linkSetup({ db: { "uvix:bizBotCfg": { ownerId: String(OWNER), group: { id: "-100", title: "G" } } } });
+  await s.link("salom", null); s.clear();
+  await s.bot.handleUpdate({ edited_business_message: { business_connection_id: CONN, message_id: 700, chat: { id: CLIENT, type: "private" }, from: { id: CLIENT, first_name: "Aziz" }, text: "salom t.me/x", entities: [{ type: "url", offset: 6, length: 6 }] } });
+  assert.equal(s.dels().length, 1); assert.equal(s.toClient().length, 0);
+  assert.ok(s.calls.find((c) => c.body.chat_id === "-100" && c.body.message_thread_id && /t\.me\/x/.test(c.body.text || "")));
+});
+
+test("link: o'chirish xato bersa — sizga aytiladi", async () => {
+  const s = await linkSetup({ fail: (m) => m === "deleteBusinessMessages" });
+  await s.link("mana t.me/x", "t.me/x");
+  assert.equal(s.dels().length, 3);
+  assert.match(allText(s.toOwner()), /o'chirib bo'lmadi/);
+});
+
+test("link: faqat haqiqiy Instagram va Pinterest manzili ruxsatli, soxtasi emas", () => {
+  for (const u of ["https://www.instagram.com/reel/abc/?igsh=1", "instagram.com/uvixprint.uz", "HTTPS://INSTAGRAM.COM/p/1", "http://m.instagram.com/x", "instagr.am/p/1", "https://pin.it/abc", "https://ru.pinterest.com/pin/1/", "https://www.pinterest.com/pin/1/", "https://pinterest.co.uk/pin/1"]) assert.equal(BB.linkAllowed(u), true, u);
+  for (const u of ["https://instagram.com.example.ru/p/1", "https://example.ru/instagram.com", "https://example.ru/?u=https://instagram.com", "https://instagram.com@example.ru/p", "https://instagram.com:x@example.ru", "https://example.ru#instagram.com", "https://example.ru\\@instagram.com", "https://instagram.com\\.example.ru", "https://myinstagram.com", "https://instagram.com-login.ru", "https://instagram.ru", "https://lnstagram.com", "https://\u0456nstagram.com/p", "https://pinterest.com.evil.uz", "https://pinterest.evil.uz", "https://pin.it.evil.uz", "https://notpin.it", "https://l.instagram.com/?u=https%3A%2F%2Fevil.ru", "https://www.pinterest.com/offsite/?url=https://evil.ru", "https://instagram.com:8443/", "tg://resolve?domain=instagram", "javascript:alert(1)//instagram.com", "https://t.me/x", "https://drive.google.com/x", "", "https://"]) assert.equal(BB.linkAllowed(u), false, u);
+});
+
+test("link: Instagram va Pinterest linki chatda qoladi; ko'rinishi Instagram, aslida boshqa sayt bo'lsa — o'chadi; aralash xabar ham", async () => {
+  const s = await linkSetup();
+  await s.link("mana https://www.instagram.com/p/1", "https://www.instagram.com/p/1");
+  await s.link("pin.it/abc", "pin.it/abc", {}, 556);
+  assert.equal(s.dels().length, 0);
+  assert.match(allText(s.toOwner()), /instagram\.com\/p\/1/, "xabar odatdagidek keladi");
+  await s.link("https://instagram.com/p/1", null, { entities: [{ type: "text_link", offset: 0, length: 25, url: "https://evil.ru/login" }] }, 557);
+  assert.equal(s.dels().length, 1); assert.match(allText(s.toOwner()), /<code>https:\/\/evil\.ru\/login<\/code>/);
+  s.clear();
+  await s.fromClient("pin.it/a va evil.ru", { message_id: 9, entities: [{ type: "url", offset: 0, length: 8 }, { type: "url", offset: 12, length: 7 }] }, 558);
+  assert.equal(s.dels().length, 1); assert.match(allText(s.toOwner()), /pin\.it\/a va 🔗/);
+});
+
+test("link: juda uzun link nusxada kesilmaydi", async () => {
+  const s = await linkSetup(); const u = "https://evil.ru/" + "a".repeat(900) + "OXIRI";
+  await s.link(u, u);
+  assert.equal(s.dels().length, 1); assert.match(allText(s.toOwner()), /aOXIRI<\/code>/);
+});
+
+test("link: haqiqiy Yandex va Google xarita linki ruxsatli; o'sha saytlarning boshqa sahifalari, ko'prik va soxtasi emas", () => {
+  for (const u of ["https://yandex.uz/maps/-/CDabcXYZ", "yandex.ru/maps/?pt=69.24,41.31&z=16&l=map", "https://yandex.com/maps/org/navig/6922884739/", "https://yandex.uz/maps/10335/tashkent/?ll=69.2%2C41.3", "https://maps.yandex.ru/?ll=69,41", "https://yandex.com.tr/harita/", "https://maps.app.goo.gl/AbCdEfGh12", "https://maps.app.goo.gl/AbCdEfGh12?g_st=ic", "https://goo.gl/maps/AbC123", "https://www.google.com/maps/place/UVIX/@41.3,69.2,17z/data=!3m1", "https://www.google.com/maps/search/?api=1&query=41.3,69.2", "https://google.com/maps?q=41.3,69.2", "https://maps.google.com/?q=41.3,69.2", "https://maps.google.com/maps?q=loc:41.3,69.2", "https://www.google.co.uz/maps/dir/A/B"]) assert.equal(BB.linkAllowed(u), true, u);
+  for (const u of ["https://yandex.ru/", "https://yandex.uz/search/?text=maps", "https://yandex.ru/clck/jsredir?url=evil.ru/maps", "https://yandex.uz/mapsx", "https://yandex.uz/maps/../clck/jsredir", "https://disk.yandex.ru/d/x", "https://forms.yandex.ru/maps/", "https://yandex.uz.evil.ru/maps/-/C", "https://evil.ru/yandex.uz/maps", "https://yandex.ru@evil.ru/maps", "https://google.com/", "https://www.google.com/url?q=https://evil.ru", "https://www.google.com/maps/url?q=https://evil.ru", "https://www.google.com/maps/%2e%2e/url?q=https://evil.ru", "https://maps.google.com/url?q=https://evil.ru", "https://docs.google.com/maps/", "https://sites.google.com/maps/x", "https://drive.google.com/file/d/1", "https://maps.app.goo.gl/?link=https%3A%2F%2Fevil.ru", "https://maps.app.goo.gl/Ab1?LINK=https://evil.ru", "https://goo.gl/AbC", "https://goo.gl/maps/", "https://google.com.evil.ru/maps", "https://maps.google.com.evil.ru/maps", "https://maps.app.goo.gl.evil.ru/Ab", "https://share.google/abc", "https://2gis.uz/tashkent", "https://go.2gis.com/abc"]) assert.equal(BB.linkAllowed(u), false, u);
+});
+
+test("link: xarita linki, Telegram lokatsiyasi, jonli lokatsiya va joy (venue) o'chmaydi; 2GIS o'chadi", async () => {
+  const s = await linkSetup();
+  await s.link("https://yandex.uz/maps/-/CDabc", "https://yandex.uz/maps/-/CDabc");
+  await s.link("https://maps.app.goo.gl/AbC1", "https://maps.app.goo.gl/AbC1", {}, 556);
+  const location = { latitude: 41.3, longitude: 69.2 };
+  await s.fromClient(undefined, { message_id: 801, location }, 557);
+  await s.fromClient(undefined, { message_id: 802, location: { ...location, live_period: 900 } }, 558);
+  await s.fromClient(undefined, { message_id: 803, location, venue: { location, title: "Chorsu", address: "chorsu.uz", foursquare_id: "x" } }, 559);
+  await s.bot.handleUpdate({ edited_business_message: { business_connection_id: CONN, message_id: 802, chat: { id: 558, type: "private" }, from: { id: 558 }, location } }); // jonli lokatsiya yangilanadi
+  assert.equal(s.dels().length, 0);
+  await s.link("2gis.uz/x", "2gis.uz/x", {}, 560);
+  assert.equal(s.dels().length, 1);
+});
