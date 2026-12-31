@@ -14,7 +14,7 @@ const LEFT = ["who", "name", "note"], MONEY = ["sum", "paid"];
 const at = Object.fromEntries(COLS.map(([k], i) => [k, i + 1])), L = (k) => String.fromCharCode(64 + at[k]);
 
 // images: thumb(row) va face(group) → { base64, extension, w, h } | null
-export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = () => null } = {}) {
+export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = () => null, heldKnown = true } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "UVIX"; wb.created = new Date();
   const ws = wb.addWorksheet("Mijozlar", { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }], pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:1" } });
@@ -75,7 +75,8 @@ export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = ()
     }
     if (!g.pays.length) { row(26, { fill: "FFFFF4D6", color: "FF7A4400" }); who(g, ""); ws.getRow(r).height = 36; put(f, at.who, r, 13, 48, 28); v("name", "To'lov topilmadi"); v("note", g.orders ? "Buyurtmasiga hali to'lov bog'lanmagan" : "Bu mijozga buyurtma bog'lanmagan"); }
     const last = r, back = r; r = head;
-    v("note", !g.orders ? null : g.debt ? `Qoldi: ${spaced(g.debt)} so'm` : g.over ? `Ortiqcha to'langan: ${spaced(g.over)} so'm` : g.sum ? "To'liq to'langan" : null);
+    const state = !g.orders ? "" : g.debt ? `Qoldi: ${spaced(g.debt)} so'm` : g.over ? `Ortiqcha to'langan: ${spaced(g.over)} so'm` : g.sum ? "To'liq to'langan" : "";
+    v("note", [state, g.held ? `Buyurtmasiz pul: ${spaced(g.held)} so'm` : ""].filter(Boolean).join(" · ") || null);
     const sub = (k, result) => v(k, { formula: `SUBTOTAL(9,${L(k)}${head + 1}:${L(k)}${last})`, result });
     sub("m2", Math.round(g.files.reduce((a, x) => a + m2Of(x), 0) * 1000) / 1000); sub("sum", g.sum); sub("paid", g.paid);
     ws.getCell(r, at.paid).font = { name: FONT, bold: true, size: 13, color: { argb: "FF14532D" } };
@@ -85,6 +86,7 @@ export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = ()
   row(28, { fill: "FFE2EFDA", bold: true });
   v("who", "Jami"); ws.getCell(r, at.who).alignment = { vertical: "middle", horizontal: "left" };
   v("name", { formula: `SUBTOTAL(2,${L("n")}2:${L("n")}${end})`, result: no }); ws.getCell(r, at.name).numFmt = '0" ta fayl"'; // filtrda ko'rinib turganlari
+  if (!heldKnown) v("note", "Buyurtmasiz pul ko'rsatilmagan (faqat rahbarga)");
   const all = (k, result) => v(k, { formula: `SUBTOTAL(9,${L(k)}2:${L(k)}${end})`, result });
   all("m2", Math.round(groups.reduce((a, g) => a + g.files.reduce((s, x) => s + m2Of(x), 0), 0) * 1000) / 1000);
   all("sum", groups.reduce((a, g) => a + g.sum, 0)); all("paid", groups.reduce((a, g) => a + g.paid, 0));

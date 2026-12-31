@@ -82,6 +82,9 @@ async def main():
         async with d.expect_download() as dl: await d.locator("[data-excel=all]").click()
         await (await dl.value).save_as(OUT + "ri2.xlsx")
         ok("Excel: hammasi — bog'lanmagani ham", "zal_oniks.prn" in [r[2].value for r in openpyxl.load_workbook(OUT + "ri2.xlsx").active.iter_rows()])
+        tr = json.loads((api("/api/kv/uvix:transfers", token=adm) or {}).get("value") or "[]")
+        dbset("uvix:transfers", [{"id": "hx1", "kind": "income", "date": day, "to": {"line": "UVIXPRINT", "type": "naqd"}, "amount": 330000, "note": "", "createdAt": now.strftime("%Y-%m-%dT%H:%M:%S.000Z")}] + tr)
+        api("/api/collect/hold", {"src": "cash", "id": "hx1", "chat": {"id": "779001", "name": "Zarina"}}, adm, "PUT")
         await T("rip-excel").click(); await d.wait_for_timeout(200); await d.screenshot(path=OUT + "ri_menu2.png")
         async with d.expect_download() as dl: await d.locator("[data-excel=clients]").click()
         await (await dl.value).save_as(OUT + "ri3.xlsx")
@@ -89,6 +92,7 @@ async def main():
         paid = sum(x["amount"] for x in o.get("payments", []) if not x.get("deletedAt"))
         mine = [r for r in rows[1:-1] if r[2] == o["orderNumber"]]
         ok("Mijozlar Excel'i: fayllar, mijoz va to'lov", {"panel1.prn", "panel2.prn", "kovrik.prn"} <= {r[4] for r in rows} and "zal_oniks.prn" not in {r[4] for r in rows} and rows[0][13].startswith("To'langan") and sum(r[13] or 0 for r in mine) == paid, rows)
+        ok("Mijozlar Excel'i: buyurtmasiz bog'langan pul mijozining ostida", [r[13] for r in rows if r[11] == "Buyurtmasi hali yo'q"] == [330000], rows)
         ok("Mijozlar Excel'i: jami formula", str(rows[-1][13]).startswith("=SUBTOTAL(9,N2"), rows[-1])
         await b.close(); b = await p.chromium.launch()
         m = await (await b.new_context(viewport={"width": 390, "height": 844}, timezone_id="Asia/Tashkent", is_mobile=True, has_touch=True)).new_page(); m.on("pageerror", lambda e: errs.append("M:" + str(e)))

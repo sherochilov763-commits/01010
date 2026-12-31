@@ -45,7 +45,7 @@ export function clientIndex(orders, leads, profiles = []) {
   return { find, keyOf: (o) => find(o).key, byName, info };
 }
 
-export function clientReport(jobs, orders, leads, profiles = []) {
+export function clientReport(jobs, orders, leads, profiles = [], held = []) {
   const live = (orders || []).filter((o) => o && !o.deletedAt);
   const byId = new Map(live.map((o) => [String(o.id), o])), ix = clientIndex(live, leads, profiles);
   const groups = new Map();
@@ -64,7 +64,7 @@ export function clientReport(jobs, orders, leads, profiles = []) {
   });
   const refs = new Map(); // bitta kirimdan nechta to'lov chiqqan (taqsimlangan)
   for (const o of live) for (const p of o.payments || []) if (p && !p.deletedAt && p.fact?.ref) refs.set(p.fact.ref, (refs.get(p.fact.ref) || 0) + 1);
-  for (const g of groups.values()) Object.assign(g, { sum: 0, paid: 0, debt: 0, over: 0, pending: 0, orders: 0 });
+  for (const g of groups.values()) Object.assign(g, { sum: 0, paid: 0, debt: 0, over: 0, pending: 0, orders: 0, held: 0 });
   for (const o of [...live].sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
     const { key, guess } = ix.find(o), g = groups.get(key);
     if (!g) continue;
@@ -80,6 +80,15 @@ export function clientReport(jobs, orders, leads, profiles = []) {
     }
     g.orders++; g.sum += total; g.paid += paid; g.debt += Math.max(0, total - paid); g.over += Math.max(0, paid - total);
     if (!withFile.has(String(o.id))) g.bare.push({ title: o.title || o.materialType || "Buyurtma", at: dayDate(o.date), ref, sum: total || null, note: how });
+  }
+  // Buyurtmasiz pul: to'langanga kiradi, lekin hech qaysi buyurtmaning qarzini kamaytirmaydi (CRM'dagidek)
+  for (const c of held || []) {
+    const g = groups.get(`c:${c.chatId}`);
+    if (g) for (const p of c.pays || []) {
+      const amount = num(p.amount);
+      g.held += amount; g.paid += amount;
+      g.pays.push({ type: TYPE[p.type] || "Naqd", at: dayDate(p.date), day: String(p.date || ""), amount, ok: true, held: true, ref: "", note: "Buyurtmasi hali yo'q" });
+    }
   }
   for (const g of groups.values()) g.pays.sort((a, b) => a.day.localeCompare(b.day));
   return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));

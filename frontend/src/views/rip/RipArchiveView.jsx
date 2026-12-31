@@ -34,7 +34,7 @@ function ago(iso) {
   return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-export function RipArchiveView({ orders = [], leads = [], profiles = [], showToast, initial = null }) {
+export function RipArchiveView({ orders = [], leads = [], profiles = [], admin = false, showToast, initial = null }) {
   const phone = useIsMobile();
   const { can } = usePerms();
   const canEdit = can("rip.edit");
@@ -173,7 +173,7 @@ export function RipArchiveView({ orders = [], leads = [], profiles = [], showToa
     const linked = kind !== "all";
     setXl("busy");
     try {
-      if (kind === "clients") await exportClientReport(forExcel(true), { orders, leads, profiles, file: `Mijozlar_va_tolovlar_${rangeText}.xlsx` });
+      if (kind === "clients") await exportClientReport(forExcel(true), { orders, leads, profiles, admin, file: `Mijozlar_va_tolovlar_${rangeText}.xlsx` });
       else await exportRipReport(forExcel(linked), { orders, leads, sums: can("orders.view"), file: `RIP_arxiv_${rangeText}${ln === "all" ? "" : `_${lineLabel(ln) || "belgisiz"}`}.xlsx` });
     } catch (e) { toast(e.message || "Excel chiqmadi"); }
     setXl("");

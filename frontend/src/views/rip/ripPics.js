@@ -1,4 +1,4 @@
-// ripPics.js — RIP Excel'laridagi rasmlar (brauzersiz ham ishlaydi). Rasm to'liq bitta katak ichida turadi va unga bog'lanadi
+// ripPics.js — Mijozlar Excel'idagi rasmlar (brauzersiz ham ishlaydi). Rasm to'liq bitta katak ichida turadi va unga bog'lanadi
 // (twoCell — «katak bilan siljisin va o'lchami o'zgarsin»): filtr qatorni yashirsa, rasm ham yashirinadi, boshqa qatorga o'tmaydi.
 const PX = 9525;
 export function picBook(wb, ws) {

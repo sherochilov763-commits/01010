@@ -58,6 +58,19 @@ test("Pul hisobidan oldingi belgisiz to'lov tasdiqlangan hisoblanadi — qarz CR
   const g = clientReport([jobs[3]], o, leads)[0];
   assert.deepEqual([g.paid, g.pending, g.debt, g.pays.map((p) => p.ok)], [100000, 50000, 200000, [true, false]]);
 });
+test("buyurtmasiz mijozga bog'langan pul: to'langanga kiradi, qarzni kamaytirmaydi", () => {
+  const held = [{ chatId: "111", pays: [{ src: "card", id: "h1", amount: 500000, date: "2026-12-30", type: "karta" }] }, { chatId: "999", pays: [{ amount: 1, date: "2026-12-30", type: "naqd" }] }];
+  const a = clientReport(jobs, orders, leads).find((x) => x.key === "c:111"), b = clientReport(jobs, orders, leads, [], held).find((x) => x.key === "c:111");
+  assert.deepEqual([b.paid - a.paid, b.held, b.debt - a.debt], [500000, 500000, 0]);
+  assert.equal(b.pays.filter((p) => p.held).length, 1);
+});
+test("guruhli Buyurtmalar Excel'i bilan bir xil pul: summa, to'langan, qarz", async () => {
+  const { custExcelRows } = await import("../../frontend/src/views/orders/custExcelRows.js");
+  const { splitIndex } = await import("../../frontend/src/lib/orderPays.js");
+  const rows = custExcelRows([{ name: "x", orders }], { idx: splitIndex(orders), stage: () => "", area: () => 0, title: () => "" }).filter((r) => r.kind === "order");
+  const g = clientReport(jobs, orders, leads), sum = (l, k) => l.reduce((a, x) => a + x[k], 0);
+  assert.deepEqual([sum(g, "sum"), sum(g, "paid"), sum(g, "debt")], [sum(rows, "sum"), sum(rows, "paid"), sum(rows, "debt")]);
+});
 test("birlashtirilgan nomlar (Mijozlar bazasi) bitta mijoz", () => {
   const o = [{ ...orders[3], customer: "Gulzor kafe" }];
   assert.equal(clientReport([jobs[3]], o, leads)[0].paid, 0);

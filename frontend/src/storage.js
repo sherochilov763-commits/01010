@@ -964,3 +964,7 @@ export async function saveRipMany(ids, body) {
 }
 export const setRipChala = (orderId, chala) => apiReq(`/rip/chala/${encodeURIComponent(orderId)}`, "PUT", { chala });
 export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").then((d) => d.job);
+// Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan, hali buyurtma bo'lmagan fayl va pullar
+export const fetchCollect = () => apiReq("/collect");
+export const holdIncome = (src, id, chat) => apiReq("/collect/hold", "PUT", { src, id, chat });
+export const orderFromCollected = (body) => apiReq("/collect/order", "POST", body);

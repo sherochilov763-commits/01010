@@ -423,7 +423,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   }));
   // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash (bor buyurtmalar + eslab ochilgan yangilari).
   // parts: [{ orderId, amount } | { new: { customer, title, price, date }, amount }]. Qolgani — yangi «Boshqa kirim» bo'lib qoladi.
-  app.post("/api/kassa/income/split", requireAuth, atomic.route((req, res) => {
+  const splitIncome = (req, res) => {
     const emp = adminOnly(req, res); if (!emp) return;
     const id = String(req.body?.incomeId || "");
     // Bog'langan kirim qayta taqsimlansa — avval eskisi yechiladi, hammasi bitta yozishda (xato bo'lsa hech narsa o'zgarmaydi)
@@ -508,7 +508,8 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     audit(emp.name, `Naqd kirim taqsimlandi: ${fmt(sum)} / ${fmt(total)} so'm (${r.date}, ${NAME[line]}) → ${done.map((d) => d.orderNumber).join(", ")}${rest ? ` · qoldi ${fmt(rest.amount)}` : ""}`);
     const ids = new Set([...done.map((d) => d.orderId), ...(before?.ids || [])]);
     res.json({ ok: true, split: done, rest, orders: list("uvix:orders").filter((o) => o && ids.has(o.id)), transfers: all2 });
-  }));
+  };
+  app.post("/api/kassa/income/split", requireAuth, atomic.route(splitIncome));
   // Bog'lanishni yechish (yadro): to'lovlar o'chadi yoki yana «kutilmoqda» bo'ladi, qoldiq yozuv ketadi, kirim qaytadi.
   // keep — shu saqlashda qayta ishlatiladigan buyurtmalar: hozirgina ochilgan bo'lsa ham chiqindiga ketmaydi
   function unlinkIncome(id, emp, keep = new Set()) {
@@ -1554,7 +1555,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     t.unref?.();
   }
 
-  return { handle, eveningTick, morningTick, morningText, checkRepeat, makePromise, recordCount, day, _sessions: sessions };
+  return { handle, eveningTick, morningTick, morningText, checkRepeat, makePromise, recordCount, day, splitIncome, _sessions: sessions };
 };
 module.exports.parseEntry = parseEntry;
 module.exports.guessCategory = guessCategory;

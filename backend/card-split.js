@@ -48,7 +48,7 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
     return { ...base, paymentId: x.payment.id };
   }
 
-  app.put("/api/card-tx/:id/split", requireAuth, requireAdmin, atomic.route((req, res) => {
+  const split = (req, res) => {
     const bad = (code, message, status = 400) => res.status(status).json({ error: code, message });
     const user = { id: req.user.id, name: req.user.name || "Rahbar", role: "admin" };
     const state = read(KEY, null);
@@ -117,6 +117,8 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
     write(KEY, state);
     const { sig, ...item } = it; // eslint-disable-line no-unused-vars
     res.json({ ok: true, item, rest: total - sum, orders: orders().filter((o) => o && touched.has(o.id)) });
-  }));
+  };
+  app.put("/api/card-tx/:id/split", requireAuth, requireAdmin, atomic.route(split));
+  return { split };
 };
 module.exports.liveParts = liveParts;

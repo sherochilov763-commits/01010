@@ -1,6 +1,6 @@
 import { usePerms } from "../../lib/perms.jsx";
-import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, List, ListFilter, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Wallet, FileText, Landmark, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Download, Users, List, ListFilter, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Wallet, FileText, Landmark, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Modal, Pagination, getIconBtn, getInputStyle, usePagination, useIsMobile } from "../../components/ui.jsx";
 import { exportWorkbook, loadXLSX } from "../../lib/excel.js";
 import { generateOrderNumber, orderBrakSum, orderDebt, orderTotalPaid } from "../../lib/finance.js";
@@ -21,12 +21,14 @@ import { Avatar } from "../../components/ui.jsx";
 import { BatchPayModal } from "./BatchPayModal.jsx";
 import { NewOrderModal } from "./NewOrderModal.jsx";
 import { ChalaTag, WhoDot, WorkThumb } from "./OrderBits.jsx";
-import { useRipByOrder, whoOf } from "./ripOrders.js";
+import { ripArea, ripCover, useRipByOrder, whoOf } from "./ripOrders.js";
+import { CustomerBlocks, withCollected } from "./CustomerBlocks.jsx";
+import { splitIndex } from "../../lib/orderPays.js";
 import { LinkChatModal } from "../crm/LinkChatModal.jsx";
 import { DupOrders } from "./DupOrders.jsx";
 import { PROD_LABEL, PROD_STAGES, legacyLeadIndex, orderStage, prodColors, stageHint } from "../../lib/production.js";
-import { assignOrderTask, setOrderStage, setRipChala } from "../../storage.js";
-import { ORDER_VISUAL_CSS, OrderPeek, OrderThumb, PinButton, PlaceTag, RecentOrders, orderTitle, useFlip, useOrderMarks, useOrderPeek } from "../../components/OrderVisual.jsx";
+import { assignOrderTask, fetchCollect, setOrderStage, setRipChala } from "../../storage.js";
+import { ORDER_VISUAL_CSS, OrderPeek, OrderThumb, PinButton, PlaceTag, RecentOrders, coverOf, orderTitle, useFlip, useOrderMarks, useOrderPeek } from "../../components/OrderVisual.jsx";
 
 // Buyurtmalar har safar «Mijoz bo'yicha» ochiladi (rahbar talabi); «Ro'yxat» — faqat shu safar uchun.
 // (Avtotestlar eski tartibni «uvix_orders_view_def» = "list" bilan oladi.)
@@ -45,72 +47,6 @@ function StageChip({ stage, hint }) {
     </span>
   );
 }
-function StageBar({ counts }) {
-  const total = PROD_STAGES.reduce((s, k) => s + (counts[k] || 0), 0);
-  if (!total) return <span style={{ color: THEME.dim, fontSize: 12 }}>—</span>;
-  const parts = PROD_STAGES.filter((k) => counts[k]);
-  return (
-    <span style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-      <span style={{ display: "flex", gap: 2, height: 6 }}>{parts.map((k) => <span key={k} style={{ flex: counts[k], borderRadius: 3, background: k === "delivered" ? THEME.border2 : prodColors(k).color }} />)}</span>
-      <span style={{ fontSize: 12, color: THEME.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{parts.map((k) => `${counts[k]} ${PROD_LABEL[k].toLowerCase()}`).join(" · ")}</span>
-    </span>
-  );
-}
-
-// Mijoz bo'yicha: 7 bosqich bitta chiziqda (Amazon/Uzum buyurtma kuzatuvi kabi); buyurtma turgan bosqichda — rangli doira va soni
-const SHORT = { new: "Navbat", design: "Dizayn", material: "Material", printing: "Pechat", ready: "Tayyor", install: "O'rnat", delivered: "Berildi" };
-function MetroLine({ counts, orders, stageOf, onPick, compact }) {
-  // Ustun kengligiga moslashadi (keng ekranda cho'ziladi, 360px dan oshmaydi)
-  const pos = (i, d = 0) => `calc(10px + ${i} * (100% - 20px) / 6 - ${d}px)`;
-  const tip = (k) => (orders || []).filter((o) => stageOf(o) === k).map((o) => `${o.orderNumber} · ${o.title || o.materialType || ""}`).join("\n");
-  return (
-    <span data-metro style={{ position: "relative", display: "block", width: "100%", maxWidth: 360, minWidth: compact ? 100 : 180, height: compact ? 28 : 40 }}>
-      <span style={{ position: "absolute", left: 10, right: 10, top: 12, height: 3, background: THEME.border, borderRadius: 2 }} />
-      {PROD_STAGES.map((k, i) => {
-        const n = counts[k] || 0; const c = k === "delivered" ? THEME.muted : prodColors(k).color;
-        return n ? (
-          <span key={k} title={`${PROD_LABEL[k]} (${n})\n${tip(k)}`} data-metro-stage={k}>
-            <button type="button" onClick={(e) => { e.stopPropagation(); onPick?.(k); }} aria-label={`${PROD_LABEL[k]}: ${n}`}
-              style={{ position: "absolute", left: pos(i, 11), top: 3, width: 22, height: 22, borderRadius: "50%", border: 0, background: c, color: "#fff", fontSize: 11, fontWeight: 800, display: "grid", placeItems: "center", boxShadow: `0 0 0 3px ${THEME.card}`, cursor: "pointer", padding: 0, fontFamily: "inherit" }}>{n}</button>
-            {!compact && <span style={{ position: "absolute", left: pos(i, 21), width: 42, top: 27, textAlign: "center", fontSize: 10, fontWeight: 700, color: c, whiteSpace: "nowrap", overflow: "hidden" }}>{SHORT[k] || PROD_LABEL[k]}</span>}
-          </span>
-        ) : <span key={k} title={PROD_LABEL[k]} style={{ position: "absolute", left: pos(i, 4), top: 9, width: 9, height: 9, borderRadius: "50%", background: THEME.card, border: `2px solid ${THEME.border2}` }} />;
-      })}
-    </span>
-  );
-}
-// Bitta buyurtma uchun kichik metro (o'tilgan bosqichlar to'q, joriy — katta)
-function MiniMetro({ stage }) {
-  const idx = PROD_STAGES.indexOf(stage);
-  if (idx < 0) return null;
-  const c = stage === "delivered" ? THEME.muted : prodColors(stage).color;
-  const W = 120;
-  return (
-    <span style={{ position: "relative", display: "block", width: W + 12, height: 12 }}>
-      <span style={{ position: "absolute", left: 6, right: 6, top: 5, height: 2, background: THEME.border }} />
-      <span style={{ position: "absolute", left: 6, width: (idx * W) / 6, top: 5, height: 2, background: c }} />
-      {PROD_STAGES.map((k, i) => {
-        const x = 6 + (i * W) / 6;
-        return i === idx
-          ? <span key={k} style={{ position: "absolute", left: x - 5, top: 1, width: 10, height: 10, borderRadius: "50%", background: c, boxShadow: `0 0 0 3px ${c}33` }} />
-          : <span key={k} style={{ position: "absolute", left: x - 3, top: 3, width: 6, height: 6, borderRadius: "50%", background: i < idx ? c : THEME.card, border: i < idx ? 0 : `1.5px solid ${THEME.border2}` }} />;
-      })}
-    </span>
-  );
-}
-// To'lov: kichik chiziq + foiz + qoldiq (qizil → sariq → yashil)
-function PayBar({ pct, left, wide }) {
-  const col = pct >= 100 ? THEME.green : pct >= 75 ? "#84CC16" : pct > 0 ? (THEME.amber || "#F59E0B") : THEME.rose;
-  return (
-    <span data-pay={pct} style={{ display: "block", width: "100%", maxWidth: wide ? "none" : 240, minWidth: 0 }}>
-      <span style={{ display: "block", height: 6, borderRadius: 3, background: THEME.chip, overflow: "hidden" }}><i style={{ display: "block", height: "100%", width: `${Math.max(pct, pct > 0 ? 3 : 2)}%`, background: col, borderRadius: 3 }} /></span>
-      <span style={{ display: "block", fontSize: 11.5, marginTop: 3, color: THEME.muted, whiteSpace: "nowrap" }}>
-        {pct >= 100 && !(left > 0) ? <b style={{ color: THEME.green }}>To'liq to'langan</b> : <><b style={{ color: THEME.text }}>{pct}%</b>{left > 0 ? <span style={{ color: THEME.rose }}> · qoldi {left >= 1e6 ? `${(Math.round(left / 1e4) / 100).toLocaleString("ru-RU")} mln` : fmt(left)}</span> : null}</>}
-      </span>
-    </span>
-  );
-}
-
 /* ---------------- ORDERS VIEW ---------------- */
 const LabelModal = lazy(() => import("./LabelModal.jsx"));
 import { orderCosts, useOrdersView } from "../../lib/ordersView.js";
@@ -167,6 +103,18 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   // 218: aqlli karta — RIP ishlari, Telegram ulash, yangi buyurtma oynasi
   const [ripBy, reloadRip, chalaBy] = useRipByOrder();
   const [newOpen, setNewOpen] = useState(false);
+  // Mijozga bog'langan, hali buyurtma bo'lmagan fayl va pullar (faqat rahbar)
+  const [collected, setCollected] = useState([]);
+  const [xlBusy, setXlBusy] = useState(false);
+  const reloadCollect = useCallback(() => (isAdmin ? fetchCollect().then((d) => setCollected(d.clients || [])).catch(() => {}) : Promise.resolve()), [isAdmin]);
+  useEffect(() => {
+    if (viewMode !== "customers") return undefined;
+    reloadCollect();
+    const on = () => { if (document.visibilityState === "visible") reloadCollect(); };
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, [viewMode, reloadCollect]);
+  const splitIdx = useMemo(() => splitIndex(allOrders || orders), [allOrders, orders]);
   const [linkCust, setLinkCust] = useState(null);
   const canChala = isAdmin || can("rip.edit");
   const canCreate = isAdmin || can("orders.create");
@@ -274,7 +222,6 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   }, [isMobile, viewMode, list.length > 0, customerMode]); // eslint-disable-line react-hooks/exhaustive-deps
   const { page, setPage, totalPages, pageItems } = usePagination(list, [search, onlyDebt, onlyPaid, line, stageF, orders.length, effMonth], pageSize);
   const gp = usePagination(groups, [search, onlyDebt, onlyPaid, line, stageF, orders.length, effMonth], pageSize);
-  const toggle = (id) => setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Chala buyurtma tayyor / topshirilgan qilinsa — so'raladi (to'xtatilmaydi)
   const [chalaAsk, setChalaAsk] = useState(null); // { o, st, done, fail }
   function changeStage(o, st) {
@@ -434,7 +381,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   ];
   const stageOpts = PROD_STAGES.filter((k) => stageCounts[k] || stageF === k);
   const clearFilters = () => { setOnlyDebt(false); setOnlyPaid(false); setStageF(null); };
-  const activeF = [onlyDebt && ["Qarzdorlar", () => setOnlyDebt(false)], onlyPaid && ["To'langan", () => setOnlyPaid(false)], stageF && [PROD_LABEL[stageF], () => setStageF(null)], viewMode === "customers" && ["Mijoz bo'yicha", () => setViewMode("calendar")]].filter(Boolean);
+  const activeF = [onlyDebt && ["Qarzdorlar", () => setOnlyDebt(false)], onlyPaid && ["To'langan", () => setOnlyPaid(false)], stageF && [PROD_LABEL[stageF], () => setStageF(null)]].filter(Boolean);
   const MONTHS_UZ = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
   const monthName = (m) => `${MONTHS_UZ[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
   const shiftMonth = (m, d) => { const [y, mo] = m.split("-").map(Number); const t = new Date(y, mo - 1 + d, 1); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`; };
@@ -453,10 +400,10 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const listCost = useMemo(() => (ov.cost ? list.reduce((a, o) => { const c = orderCosts(o, transactions); return { total: a.total + c.total, profit: a.profit + c.profit }; }, { total: 0, profit: 0 }) : { total: 0, profit: 0 }), [ov.cost, list, transactions]);
   const colCount = 4 + (ov.stages ? 1 : 0) + (ov.cost ? 3 : 0) + (ov.debt ? 2 : 0);
   const viewToggle = (
-    <div role="group" aria-label="Ko'rinish" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3, gap: 2, flexShrink: 0 }}>
-      {[["calendar", "Kalendar", CalendarDays], ["list", "Ro'yxat", List]].map(([v, l, I]) => (
+    <div role="group" aria-label="Ko'rinish" style={{ display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3, gap: 2, flexShrink: 0, ...(isMobile ? { flex: "1 1 100%", order: 4 } : {}) }}>
+      {[["calendar", "Kalendar", CalendarDays], ["list", "Ro'yxat", List], ["customers", "Mijoz bo'yicha", Users]].map(([v, l, I]) => (
         <button key={v} type="button" onClick={() => setViewMode(v)} aria-pressed={viewMode === v} aria-label={l} data-view={v}
-          style={{ height: 32, padding: isMobile ? "0 11px" : "0 12px", border: 0, borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "inherit", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6, background: viewMode === v ? THEME.card : "transparent", color: viewMode === v ? THEME.text : THEME.muted, boxShadow: viewMode === v ? THEME.shadowSm : "none" }}><I size={14} />{!isMobile && l}</button>
+          style={{ height: isMobile ? 38 : 32, padding: isMobile ? "0 4px" : "0 12px", ...(isMobile ? { flex: "1 1 auto", justifyContent: "center" } : {}), border: 0, borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600, fontFamily: "inherit", whiteSpace: "nowrap", display: "inline-flex", alignItems: "center", gap: 6, background: viewMode === v ? THEME.card : "transparent", color: viewMode === v ? THEME.text : THEME.muted, boxShadow: viewMode === v ? THEME.shadowSm : "none" }}>{!isMobile && <I size={14} />}{l}</button>
       ))}
     </div>
   );
@@ -533,123 +480,24 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       </div>
     );
   }
+  // «Mijoz bo'yicha»: har mijoz alohida blok; yig'ilganlar (yangi fayl va pul) — filtr yoqilmagan bo'lsa
+  const areaOf = (o) => (ripBy[o.id]?.length ? ripArea(ripBy[o.id]) : Number(o.area) || 0);
+  const custSorted = (l) => (custSort === "debt" ? [...l].sort((x, y) => y.debtShown - x.debtShown) : custSort === "sum" ? [...l].sort((x, y) => y.total - x.total) : l);
+  const custGroups = (src) => custSorted(withCollected(src, stageF || onlyDebt || onlyPaid ? [] : collected, { customers: customersAll, leads, chatOf, areaOf, search }));
   function renderCustomers() {
-    // Ustunlar proporsional (Linear/Stripe uslubi): ortiqcha joy hammasiga bo'linadi, gorizontal surgich yo'q
-    const mode = isMobile || custW < 720 ? "cards" : custW < 1000 ? "compact" : "full";
-    const cards = mode === "cards", compact = mode === "compact";
-    const GRID = compact ? "20px minmax(140px,1.3fr) minmax(110px,1fr) minmax(100px,0.9fr) 96px 40px" : "28px minmax(180px,1.15fr) minmax(210px,1.35fr) minmax(140px,1fr) 110px 110px 92px";
-    const payOf = (paid, total) => (total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : paid > 0 ? 100 : 0);
-    const row = (o, last) => {
-      const st = stageOf(o); const debt = orderDebt(o); const isSel = selected?.id === o.id; const paid = orderTotalPaid(o);
-      const openO = () => (isMobile ? openSheet(o) : setSelectedId(isSel ? null : o.id));
-      if (cards) return (
-        <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={openO} onKeyDown={(e) => e.key === "Enter" && openO()}
-          className="uvix-row" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 10, alignItems: "center", padding: "9px 14px 9px 30px", borderTop: `1px dashed ${THEME.border}`, cursor: "pointer" }}>
-          <span style={{ minWidth: 0 }}>
-            <b style={{ fontWeight: 600 }}>{orderTitle(o)}</b><span style={{ color: THEME.muted, fontVariantNumeric: "tabular-nums" }}> · {o.orderNumber}</span>{o.smetaPending && o.quoteV !== 2 && <span data-smeta-pending="1" title="Smeta to'ldirilmagan" style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, padding: "1px 6px", borderRadius: 5, background: THEME.amberBg, color: THEME.amber }}>smeta yo'q</span>}{o.place && <> <PlaceTag place={o.place} small /></>}
-            {ov.stages && <span style={{ display: "block", marginTop: 4 }}><StageChip stage={st} /></span>}
-          </span>
-          <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: debt > 0 ? THEME.rose : THEME.dim }}>{debt > 0 ? fmt(debt) : "—"}</span>
-        </div>
-      );
-      return (
-        <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={() => setSelectedId(isSel ? null : o.id)} onKeyDown={(e) => e.key === "Enter" && setSelectedId(o.id)}
-          className="uvix-row" style={{ display: "grid", gridTemplateColumns: GRID, gap: 10, alignItems: "center", padding: "8px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined, position: "relative" }}>
-          <span />
-          <span style={{ minWidth: 0, position: "relative", paddingLeft: 34 }}>
-            <span aria-hidden style={{ position: "absolute", left: 14, top: -9, bottom: last ? "50%" : -9, width: 2, background: THEME.border2 }} />
-            <span aria-hidden style={{ position: "absolute", left: 14, top: "50%", width: 14, height: 2, background: THEME.border2 }} />
-            <b style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13.5, overflow: "hidden", whiteSpace: "nowrap", minWidth: 0 }}><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span>{o.place && <PlaceTag place={o.place} small />}</b>
-            <span style={{ display: "block", fontSize: 12, color: THEME.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{o.orderNumber} · {compact ? fmt(o.agreementUzs || 0) : shortDateUz(o.date)}{st && !compact ? ` · ${stageHint(o, empById) || ""}` : ""}</span>
-          </span>
-          <span style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>{ov.stages && <><StageChip stage={st} />{!compact && <MiniMetro stage={st} />}</>}</span>
-          <PayBar pct={payOf(paid, o.agreementUzs || 0)} left={debt} />
-          {!compact && <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmt(o.agreementUzs || 0)}</span>}
-          <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: debt > 0 ? THEME.rose : THEME.dim }}>{debt > 0 ? fmt(debt) : "—"}</span>
-          <span style={{ textAlign: "right" }}><span className="uvix-iconbtn" style={{ ...getIconBtn(), display: "inline-grid", placeItems: "center", width: 28, height: 28 }} title="Tafsilot"><MoreHorizontal size={15} /></span></span>
-        </div>
-      );
-    };
-    const sorted = [...gp.pageItems];
-    if (custSort === "debt") sorted.sort((a, b) => b.debt - a.debt);
-    else if (custSort === "sum") sorted.sort((a, b) => b.total - a.total);
-    const allOpen = gp.pageItems.length > 0 && gp.pageItems.every((g) => expanded.has(g.id));
-    return (
-      <div data-testid="customer-groups" data-mode={mode} ref={custBoxRef} style={{ maxWidth: 1600, margin: "0 auto" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 16px", borderBottom: `1px solid ${THEME.border}`, flexWrap: "wrap" }}>
-          <b style={{ fontSize: 14 }}>{groups.length} mijoz</b>
-          <span style={{ fontSize: 13, color: THEME.muted }}>· {money(groups.reduce((s0, g) => s0 + g.total, 0))} · qarz <b style={{ color: THEME.rose }}>{fmt(groups.reduce((s0, g) => s0 + g.debt, 0))}</b></span>
-          <span style={{ flex: 1 }} />
-          <button type="button" data-testid="expand-all" onClick={() => setExpanded(allOpen ? new Set() : new Set(gp.pageItems.map((g) => g.id)))} style={{ border: 0, background: "none", color: THEME.violet, fontWeight: 600, fontSize: 13, cursor: "pointer", fontFamily: "inherit" }}>{allOpen ? "Hammasini yopish" : "Hammasini ochish"}</button>
-          <select value={custSort} onChange={(e) => setCustSort(e.target.value)} aria-label="Saralash" data-testid="cust-sort" style={{ ...getInputStyle(), width: "auto", height: 32, padding: "0 8px", fontSize: 12.5 }}>
-            <option value="last">Oxirgi buyurtma</option><option value="debt">Qarz ↓</option><option value="sum">Summa ↓</option>
-          </select>
-        </div>
-        {!cards && (
-          <div style={{ display: "grid", gridTemplateColumns: GRID, gap: 10, padding: "9px 16px", background: THEME.isDark ? THEME.hover : "#FAFAFA", borderBottom: `1px solid ${THEME.border}`, fontSize: 12, color: THEME.muted }}>
-            <span /><span>Mijoz</span><span>{!ov.stages ? "" : compact ? "Bosqich" : "Ish bosqichi"}</span><span>To'lov</span>{!compact && <span style={{ textAlign: "right" }}>Summa</span>}<span style={{ textAlign: "right" }}>Qarz</span><span style={{ textAlign: "right" }}>{compact ? "" : "Amal"}</span>
-          </div>
-        )}
-        {sorted.map((g) => {
-          const open = expanded.has(g.id) || !!stageF;
-          const paid = g.orders.reduce((s0, o) => s0 + orderTotalPaid(o), 0);
-          const lines = [...new Set(g.orders.map((o) => (o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT")))];
-          const lineTxt = lines.length > 1 ? "2 yo'nalish" : lines[0];
-          const sub = g.orders.length === 1 ? `1 buyurtma · ${g.orders[0].title || g.orders[0].materialType || g.orders[0].orderNumber}` : `${g.orders.length} buyurtma`;
-          const payBtn = g.debt > 0 && (
-            <button type="button" onClick={(e) => { e.stopPropagation(); setBatchFor({ name: g.name, orders: g.payable }); }} data-testid="batch-open" title="Umumiy to'lov" aria-label={`${g.name}: umumiy to'lov`}
-              className="uvix-batch-btn"
-              style={!cards && !compact
-                ? { height: 30, display: "inline-flex", alignItems: "center", gap: 5, padding: "0 10px", borderRadius: 8, border: 0, background: THEME.greenSolid, color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }
-                : { width: 30, height: 30, display: "inline-grid", placeItems: "center", borderRadius: 8, border: `1px solid ${THEME.border2}`, background: THEME.card, color: THEME.green, cursor: "pointer", padding: cards ? "0 10px" : 0, ...(cards ? { width: "auto", display: "inline-flex", gap: 6, fontSize: 12.5, fontWeight: 600, fontFamily: "inherit" } : {}) }}>
-              <Wallet size={14} />{cards || !compact ? " To'lov" : null}
-            </button>
-          );
-          const visibleOrders = stageF ? g.orders.filter((o) => stageOf(o) === stageF) : g.orders;
-          return (
-            <Fragment key={g.id}>
-              <div role="button" tabIndex={0} aria-expanded={open} data-customer={g.name} onClick={() => toggle(g.id)} onKeyDown={(e) => e.key === "Enter" && toggle(g.id)}
-                style={cards
-                  ? { padding: "12px 14px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: open ? THEME.hover : undefined }
-                  : { display: "grid", gridTemplateColumns: GRID, gap: 10, alignItems: "center", padding: "10px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: open ? THEME.hover : undefined }}>
-                {cards ? (
-                  <>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      {open ? <ChevronDown size={16} color={THEME.muted} /> : <ChevronRight size={16} color={THEME.muted} />}
-                      <Avatar name={g.name} size={32} chatId={chatOf(g.name)} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.name}</div>
-                        <div style={{ fontSize: 12, color: THEME.dim }}>{g.orders.length} ta · {fmt(g.total)}{g.debt > 0 ? <span style={{ color: THEME.rose }}> · qarz {fmt(g.debt)}</span> : ""}</div>
-                      </div>
-                    </div>
-                    {ov.stages && <div style={{ marginTop: 8 }}><StageBar counts={g.stages} /></div>}
-                    <div style={{ marginTop: 6 }}><PayBar pct={payOf(paid, g.total)} left={g.debt} wide /></div>
-                    {payBtn && <div style={{ marginTop: 8 }}>{payBtn}</div>}
-                  </>
-                ) : (
-                  <>
-                    {open ? <ChevronDown size={16} color={THEME.muted} /> : <ChevronRight size={16} color={THEME.muted} />}
-                    <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                      <Avatar name={g.name} size={32} chatId={chatOf(g.name)} />
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: "block", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.name}</span>
-                        <span style={{ display: "block", fontSize: 12, color: THEME.dim, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{compact ? <><b style={{ color: THEME.text, fontVariantNumeric: "tabular-nums" }}>{fmt(g.total)}</b> · {g.orders.length} ta · </> : `${sub} · `}<b style={{ color: lines.length > 1 ? THEME.muted : lineColor(lines[0], THEME.isDark) }}>{compact ? (lines.length > 1 ? "2 yo'n." : lines[0] === "UVONYX" ? "ONYX" : "UVIX") : lineTxt}</b></span>
-                      </span>
-                    </span>
-                    {ov.stages ? <MetroLine counts={g.stages} orders={g.orders} stageOf={stageOf} compact={compact} onPick={(st) => setStageF(stageF === st ? null : st)} /> : <span />}
-                    <PayBar pct={payOf(paid, g.total)} left={g.debt} />
-                    {!compact && <span style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fmt(g.total)}</span>}
-                    <span style={{ textAlign: "right", fontWeight: g.debt ? 600 : 400, color: g.debt ? THEME.rose : THEME.dim, fontVariantNumeric: "tabular-nums" }}>{g.debt ? fmt(g.debt) : "—"}</span>
-                    <span style={{ textAlign: "right" }}>{payBtn}</span>
-                  </>
-                )}
-              </div>
-              {open && visibleOrders.map((o, i) => row(o, i === visibleOrders.length - 1))}
-            </Fragment>
-          );
-        })}
-      </div>
-    );
+    return <CustomerBlocks groups={custGroups(gp.pageItems)} width={custW} boxRef={custBoxRef} isMobile={isMobile} isAdmin={isAdmin} line={line === "UVONYX" ? "UVONYX" : "UVIXPRINT"} canPickLine={line === "all"} expanded={expanded} setExpanded={setExpanded} forceOpen={!!stageF} sort={custSort} setSort={setCustSort}
+      chatOf={chatOf} stageOf={stageOf} stageLabel={(o, st) => PROD_LABEL[st] || ""} ripBy={ripBy} chalaBy={chalaBy} areaOf={areaOf} splitIdx={splitIdx} selectedId={selected?.id}
+      onOpen={(o) => (isMobile ? openSheet(o) : setSelectedId(selected?.id === o.id ? null : o.id))} onBatch={(g) => setBatchFor({ name: g.name, orders: g.payable })}
+      onCreated={async (r) => { const k = custKey(r.order.customer); setExpanded((x) => new Set([...x, custByKey.get(k)?.id || `k:${k}`])); await Promise.all([onServerChange?.({ orders: [r.order], lead: r.leads?.[0] }), reloadRip(), reloadCollect()]); if (effMonth && !String(r.order.date).startsWith(effMonth)) setMonth(String(r.order.date).slice(0, 7)); showToast?.(`Buyurtma ${r.order.orderNumber} ochildi`); }} />;
+  }
+  async function exportCust() {
+    setXlBusy(true);
+    try {
+      const { exportCustomers } = await import("./custExcel.js");
+      await exportCustomers(custGroups(groups), { idx: splitIdx, stage: (o) => PROD_LABEL[stageOf(o)] || "", area: areaOf, title: orderTitle, file: `Buyurtmalar_mijozlar_${effMonth || todayStr()}.xlsx`,
+        thumbOf: (id) => { const o = orders.find((x) => x.id === id), c = coverOf(o); return ripCover(ripBy[id])?.thumb || c?.thumbUrl || c?.url || null; } });
+    } catch (e) { showToast?.(e.message || "Excel chiqmadi"); }
+    setXlBusy(false);
   }
   const fileInput = <input ref={fileInputRef} type="file" accept=".xlsx,.xls" onChange={handleImportFile} style={{ display: "none" }} />;
 
@@ -664,6 +512,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
         <span style={{ flex: 1 }} />
         {isAdmin && onNotDup && <DupOrders orders={orders} onDelete={onTrashOrder} onNotDup={onNotDup} />}
         {viewToggle}
+        <Button variant="ghost" onClick={exportCust} disabled={xlBusy || !groups.length} data-testid="orders-excel" title="Excel: mijoz bo'yicha" style={{ minHeight: 38 }}><Download size={15} /> {xlBusy ? "Tayyorlanmoqda…" : "Excel"}</Button>
         {canCreate && <Button onClick={() => setNewOpen(true)} data-testid="new-order" aria-label="Yangi buyurtma" style={{ minHeight: 38 }}><Plus size={15} />{!isMobile && " Yangi"}</Button>}
       </div>
       <div data-testid={isMobile ? "m-filters" : "orders-filters"} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, position: "relative", ...(isMobile ? { position: "sticky", top: 0, zIndex: 30, background: THEME.surface, margin: "0 -16px 8px", padding: "6px 16px" } : {}) }}>
@@ -678,7 +527,6 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             <Card style={{ position: "absolute", right: isMobile ? 16 : 0, top: "calc(100% + 4px)", zIndex: 41, width: 260, maxHeight: "70vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2, fontSize: 13 }} data-testid="orders-filter-menu">
               {[["PUL", statusChips.map((c) => ({ k: c.k, l: c.l, n: c.n, on: c.on && !stageF, act: () => { c.set(); setStageF(null); } }))],
                 ["BOSQICH", stageOpts.map((k) => ({ k, l: PROD_LABEL[k], n: stageCounts[k] || 0, on: stageF === k, dot: prodColors(k).color, act: () => setStageF(stageF === k ? null : k) }))],
-                ["KO'RINISH", [{ k: "cust", l: "Mijoz bo'yicha", view: "customers", on: viewMode === "customers", act: () => setViewMode(viewMode === "customers" ? "calendar" : "customers") }]],
                 ["EXCEL", [{ k: "x1", l: "Yuklab olish", act: () => exportExcel(), dis: !list.length }, ...(canCreate ? [{ k: "x2", l: "Excel'dan import", act: () => fileInputRef.current?.click() }, { k: "x3", l: "Import namunasi", act: downloadImportTemplate }] : [])]],
               ].map(([h, items]) => items.length > 0 && (
                 <Fragment key={h}>
@@ -701,8 +549,8 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       {!isMobile && <OrderPeek peek={pv.peek} stageLabel={pv.peek ? PROD_LABEL[stageOf(pv.peek.o)] : ""} debtOf={orderDebt} />}
       {!customerMode && !calMode && !search && <RecentOrders orders={orders} recent={marks.recent} pinSet={marks.pinSet} onOpen={(o) => (isMobile ? openSheet(o) : setSelectedId(o.id))} />}
       <div className={selected ? "uvix-split uvix-split-open" : "uvix-split"}>
-      <Card style={{ padding: 0, overflowX: "auto", minWidth: 0, minHeight: fillH || undefined }} className="uvix-scroll" data-testid="orders-card">
-        {list.length === 0 && !calMode ? <EmptyState text={stageF || search || onlyDebt || onlyPaid ? "Bu filtr bo'yicha buyurtma yo'q" : effMonth && byLineAll.length ? `${monthName(effMonth)} — buyurtma yo'q` : "Hali buyurtma kiritilmagan"} /> : calMode ? renderCalendar() : customerMode ? renderCustomers() : isMobile ? (
+      <Card style={{ padding: 0, overflowX: "auto", minWidth: 0, minHeight: fillH || undefined, ...(customerMode ? { background: "transparent", border: 0, boxShadow: "none", backdropFilter: "none", minHeight: 0 } : {}) }} className="uvix-scroll" data-testid="orders-card">
+        {list.length === 0 && !calMode && !(customerMode && collected.length) ? <EmptyState text={stageF || search || onlyDebt || onlyPaid ? "Bu filtr bo'yicha buyurtma yo'q" : effMonth && byLineAll.length ? `${monthName(effMonth)} — buyurtma yo'q` : "Hali buyurtma kiritilmagan"} /> : calMode ? renderCalendar() : customerMode ? renderCustomers() : isMobile ? (
           <div ref={flipRef}>
             {pageItems.map((o) => {
               const paid = orderTotalPaid(o);

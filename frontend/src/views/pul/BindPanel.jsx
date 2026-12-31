@@ -8,7 +8,7 @@ const num = (s) => Number(String(s ?? "").replace(/\D/g, "").slice(0, 12)) || 0;
 const NAME = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
 
 export function BindPanel({ t, isIn, rows, parts, rest, amtOf, toggle, typeAmt, search, setSearch, searching, setSearching, nf, setNf, newOpen, setNewOpen, addNew, dropNew, similar, takeSimilar, clientName,
-  cats, cat, setCat, starred, proof, setProof, onZoom, summary, canGo, goLabel, go, clear, personal, busy, err, phone }) {
+  cats, cat, setCat, starred, proof, setProof, onZoom, summary, canGo, goLabel, go, clear, personal, busy, err, phone, hold, toClient, canHold }) {
   const btn = (on, extra = {}) => ({ border: `1px solid ${on ? C.blue : C.border}`, background: on ? `${C.blue}33` : C.hover, color: C.text, borderRadius: 9, padding: "7px 11px", minHeight: phone ? 40 : 34, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", ...extra });
   const inp = { border: `1px solid ${C.border}`, background: C.bg, color: C.text, borderRadius: 8, padding: "8px 10px", fontSize: phone ? 16 : 13, fontFamily: "inherit", minWidth: 0, boxSizing: "border-box" };
   const total = t.amount || 1;
@@ -19,6 +19,12 @@ export function BindPanel({ t, isIn, rows, parts, rest, amtOf, toggle, typeAmt, 
           <div data-testid="bind-saved" style={{ display: "flex", alignItems: "center", gap: 10, background: `${C.green}26`, borderRadius: 10, padding: "6px 8px 6px 12px", fontSize: 13, fontWeight: 600 }}>
             <Check size={15} color={C.green} style={{ flexShrink: 0 }} /><span style={{ flex: 1, minWidth: 0 }}>Saqlangan{t.linked.parts.length ? ` · ${t.linked.parts.length} ta buyurtma` : " · umumiy rasxod"}{t.linked.cat ? ` · ${t.linked.cat}` : ""}</span>
             {(isIn || t.src === "card" || t.linked.parts.length > 0) && <button type="button" data-testid="bind-clear" onClick={clear} disabled={busy} style={btn(false)}>Yechish</button>}
+          </div>
+        )}
+        {hold && (
+          <div data-testid="bind-held" style={{ display: "flex", alignItems: "center", gap: 10, background: C.noteBg, borderRadius: 10, padding: "6px 8px 6px 12px", fontSize: 13 }}>
+            <span style={{ flex: 1, minWidth: 0 }}><b>{hold.name}</b> mijozga bog'langan. Buyurtmalar → «Mijoz bo'yicha»da buyurtma kutmoqda.</span>
+            <button type="button" data-testid="bind-held-off" onClick={() => toClient(true)} disabled={busy} style={btn(false)}>Yechish</button>
           </div>
         )}
         <div data-testid="bind-left" style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5 }}>
@@ -73,6 +79,7 @@ export function BindPanel({ t, isIn, rows, parts, rest, amtOf, toggle, typeAmt, 
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "9px 14px", borderTop: `1px solid ${C.border}`, ...(phone ? { position: "sticky", bottom: 0, background: C.panel, paddingBottom: "calc(9px + env(safe-area-inset-bottom, 0px))" } : {}) }}>
         <span data-testid="bind-summary" style={{ flex: "1 1 200px", minWidth: 0, fontSize: 13 }}><b style={{ color: isIn ? C.green : C.red }}>{isIn ? "+" : "−"}{fmt(t.amount)}</b> <span style={{ color: C.muted }}>{summary}</span></span>
+        {canHold && <button type="button" data-testid="bind-client" onClick={() => toClient(false)} disabled={busy} title="Buyurtma keyin ochiladi" style={btn(false)}>Faqat mijozga</button>}
         {t.src === "card" && !t.linked && <button type="button" data-testid="bind-personal" onClick={personal} disabled={busy} style={btn(false)}>Shaxsiy</button>}
         <button type="button" data-testid="bind-go" onClick={go} disabled={!canGo} style={btn(false, { background: C.blue, borderColor: C.blue, color: "#fff", padding: "10px 18px", fontSize: 14, opacity: canGo ? 1 : 0.45, cursor: canGo ? "pointer" : "default" })}>{busy ? "Saqlanmoqda…" : goLabel}</button>
         {err && <div role="alert" style={{ flexBasis: "100%", color: C.red, fontSize: 12.5 }}>{err}</div>}
