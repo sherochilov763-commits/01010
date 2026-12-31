@@ -23,6 +23,8 @@ import { NewOrderModal } from "./NewOrderModal.jsx";
 import { ChalaTag, WhoDot, WorkThumb } from "./OrderBits.jsx";
 import { ripArea, ripCover, useRipByOrder, whoOf } from "./ripOrders.js";
 import { CustomerBlocks, withCollected } from "./CustomerBlocks.jsx";
+import { DeskCalendar } from "./DeskCalendar.jsx";
+import { RipPicker } from "./RipPicker.jsx";
 import { splitIndex } from "../../lib/orderPays.js";
 import { LinkChatModal } from "../crm/LinkChatModal.jsx";
 import { DupOrders } from "./DupOrders.jsx";
@@ -30,11 +32,10 @@ import { PROD_LABEL, PROD_STAGES, legacyLeadIndex, orderStage, prodColors, stage
 import { assignOrderTask, fetchCollect, setOrderStage, setRipChala } from "../../storage.js";
 import { ORDER_VISUAL_CSS, OrderPeek, OrderThumb, PinButton, PlaceTag, RecentOrders, coverOf, orderTitle, useFlip, useOrderMarks, useOrderPeek } from "../../components/OrderVisual.jsx";
 
-// Buyurtmalar har safar «Mijoz bo'yicha» ochiladi (rahbar talabi); «Ro'yxat» — faqat shu safar uchun.
-// (Avtotestlar eski tartibni «uvix_orders_view_def» = "list" bilan oladi.)
+// Standart ko'rinish — «Kalendar»; keyin oxirgi tanlangani eslab qolinadi. Avtotestlar «uvix_orders_view_def» = "list" bilan ro'yxatdan boshlaydi.
 const DEF_KEY = "uvix_orders_view_def";
-// 213-eskiz: «Kalendar» — standart ko'rinish (Kirimlardagi kabi). Avtotestlar «list» bilan eski tartibni oladi.
-const readView = () => { try { const v = localStorage.getItem(DEF_KEY); return v === "list" ? "list" : v === "customers" ? "customers" : "calendar"; } catch { return "calendar"; } };
+const VIEW_KEY = "uvix:ordersView";
+const readView = () => { try { const v = localStorage.getItem(VIEW_KEY) || localStorage.getItem(DEF_KEY); return v === "list" ? "list" : v === "customers" ? "customers" : "calendar"; } catch { return "calendar"; } };
 function StageChip({ stage, hint }) {
   if (!stage) return <span style={{ color: THEME.dim }}>—</span>;
   const c = prodColors(stage);
@@ -63,7 +64,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const ov = useOrdersView();
   const [modal, setModal] = useState(null); // {edit} — faqat tahrirlash (yangi buyurtma smeta orqali)
   const [viewMode, setViewModeState] = useState(readView);
-  const setViewMode = (v) => setViewModeState(v);
+  const setViewMode = (v) => { setViewModeState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* shart emas */ } };
   const [stageF, setStageF] = useState(null);
   // Ochilgan mijozlar — sahifa davomida eslab qolinadi (boshqa bo'limga o'tib qaytganda ham)
   const [expanded, setExpandedRaw] = useState(() => { try { return new Set(JSON.parse(sessionStorage.getItem("uvix:custOpen") || "[]")); } catch { return new Set(); } });
@@ -169,7 +170,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
     paid: byLine.filter((o) => orderDebt(o) <= 0).length,
   }), [byLine]);
   const stageCounts = useMemo(() => { const m = {}; byLine.forEach((o) => { const st = orderStage(o, legacyIdx); if (st) m[st] = (m[st] || 0) + 1; }); return m; }, [byLine, legacyIdx]);
-  const list = byLine
+  const passFilters = (src) => src
     .filter((o) => !stageF || stageOf(o) === stageF)
     .filter((o) => !onlyDebt || orderDebt(o) > 0)
     .filter((o) => !onlyPaid || orderDebt(o) <= 0)
@@ -182,7 +183,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       const hay = [o.customer, o.orderNumber, o.title, o.place, o.materialType, o.manager, o.note, c?.phone, String(o.agreementUzs || ""), o.groupId].join(" ").toLowerCase();
       const digits = hay.replace(/[\s+()-]/g, "");
       return words.every((w) => hay.includes(w) || (/^[\d\s+()-]+$/.test(w) && digits.includes(w.replace(/[\s+()-]/g, ""))));
-    })
+    });
+  const calOrders = useMemo(() => (viewMode === "calendar" ? passFilters(byLineAll) : []), [viewMode, orders, line, stageF, onlyDebt, onlyPaid, search, custByKey, legacyIdx, pulStartD]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = passFilters(byLine)
     .sort((a, b) => (globalLine.split && lineOfOrder(a) !== lineOfOrder(b) ? (lineOfOrder(a) === "UVIXPRINT" ? -1 : 1) : a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.orderNumber).localeCompare(String(a.orderNumber))))
     // 📌 qadalganlar ro'yxat boshida (yo'nalishlar yonma-yon bo'lsa — har yo'nalish ichida)
     .sort((a, b) => (globalLine.split && lineOfOrder(a) !== lineOfOrder(b) ? 0 : (marks.pinSet.has(b.id) ? 1 : 0) - (marks.pinSet.has(a.id) ? 1 : 0)));
@@ -206,7 +209,8 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   }, [list, custByKey, orders, legacyIdx, globalLine.split]);
   const customerMode = viewMode === "customers";
   const calMode = viewMode === "calendar";
-  const [calDay, setCalDay] = useState(null); // tanlangan kun (YYYY-MM-DD) yoki null = butun oy
+  const [calFocus, setCalFocus] = useState(null); // hozirgina ochilgan buyurtma: { id, n }
+  const [filesFor, setFilesFor] = useState(null); // kalendardagi «Fayllar» — RIP fayllarini bog'lash oynasi
   const [filtOpen, setFiltOpen] = useState(false);
   // Oy tanlanganda — butun oy oxirigacha bitta ro'yxatda (sahifalarsiz); «Barcha oylar»da — sahifalab
   const pageSize = effMonth ? Infinity : undefined;
@@ -408,77 +412,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
     </div>
   );
   function renderCalendar() {
-    const m = effMonth || curMonth;
-    const [y, mo] = m.split("-").map(Number);
-    const first = new Date(y, mo - 1, 1); const lead = (first.getDay() + 6) % 7; const nDays = new Date(y, mo, 0).getDate();
-    const byDay = new Map();
-    for (const o of list) { const d = String(o.date || "").slice(0, 10); if (!d.startsWith(m)) continue; const a = byDay.get(d) || []; a.push(o); byDay.set(d, a); }
-    const today = todayStr();
-    const short = (n) => (n >= 1e6 ? `${(Math.round(n / 1e5) / 10).toLocaleString("ru-RU")} mln` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
-    const day = calDay && calDay.startsWith(m) ? calDay : null;
-    // 214: xotirjam ko'rinish — kompyuterda kalendar ixcham chapda, kun ro'yxati o'ngda (Kirimlardagi kabi); panel ochilsa — ustma-ust
-    const side = !isMobile && !selected;
-    const shown = day ? (byDay.get(day) || []) : list.filter((o) => String(o.date || "").startsWith(m));
-    const groupsByDay = []; { const gm = new Map(); for (const o of shown) { const d = String(o.date || "").slice(0, 10); if (!gm.has(d)) { gm.set(d, []); groupsByDay.push([d, gm.get(d)]); } gm.get(d).push(o); } }
-    const dayLabel = (d) => { const n = Number(d.slice(8, 10)); const mn = MONTHS_UZ[Number(d.slice(5, 7)) - 1].toLowerCase(); const yest = (() => { const t = new Date(); t.setDate(t.getDate() - 1); return t.toISOString().slice(0, 10); })(); return d === today ? `Bugun · ${n}-${mn}` : d === yest ? `Kecha · ${n}-${mn}` : `${n}-${mn}`; };
-    const cells = [];
-    for (let i = 0; i < lead; i++) cells.push(<div key={`e${i}`} style={{ borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}` }} />);
-    for (let n = 1; n <= nDays; n++) {
-      const d = `${m}-${String(n).padStart(2, "0")}`; const os = byDay.get(d) || []; const sum = os.reduce((a, o) => a + (o.agreementUzs || 0), 0); const debtN = os.filter((o) => orderDebt(o) > 0).length;
-      const sel = day === d; const isT = d === today; const future = d > today;
-      cells.push(
-        <button key={d} type="button" data-cal-day={d} disabled={!os.length} onClick={() => setCalDay(sel ? null : d)}
-          style={{ textAlign: "left", minHeight: isMobile ? 50 : 58, padding: isMobile ? "4px 5px" : "5px 7px", border: 0, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}`, fontFamily: "inherit", fontSize: 12, color: THEME.text, cursor: os.length ? "pointer" : "default", opacity: future ? 0.45 : 1,
-            background: sel ? THEME.navActiveBg : os.length ? (THEME.isDark ? "rgba(74,222,128,.07)" : "#F1FAF4") : "transparent", outline: sel ? `2px solid ${THEME.blue || THEME.violet}` : "none", outlineOffset: -2 }}>
-          <b style={{ fontSize: 12.5, color: isT ? (THEME.blue || THEME.violet) : THEME.text }}>{n}</b>
-          {os.length > 0 && <span style={{ display: "block", marginTop: 3, color: THEME.green, fontWeight: 700, fontVariantNumeric: "tabular-nums", fontSize: isMobile ? 11 : 11.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{isMobile ? os.length : `${os.length} · ${short(sum)}`}</span>}
-          {debtN > 0 && <span style={{ display: "block", color: THEME.rose, fontSize: 11.5 }}>{isMobile ? "●" : `● ${debtN} qarz`}</span>}
-        </button>
-      );
-    }
-    while (cells.length % 7) cells.push(<div key={`t${cells.length}`} style={{ borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}` }} />);
-    const row = (o) => {
-      const st = stageOf(o); const debt = orderDebt(o); const isSel = selected?.id === o.id;
-      const col = !st ? THEME.dim : st === "delivered" ? THEME.green : prodColors(st).color;
-      return (
-        <div key={o.id} role="button" tabIndex={0} data-order-row={o.orderNumber} onClick={() => (isMobile ? openSheet(o) : setSelectedId(isSel ? null : o.id))} onKeyDown={(e) => e.key === "Enter" && (isMobile ? openSheet(o) : setSelectedId(o.id))} className="uvix-row"
-          style={{ display: "flex", alignItems: "center", gap: 12, padding: isMobile ? "10px 12px" : "11px 16px", borderTop: `1px solid ${THEME.border}`, cursor: "pointer", background: isSel ? THEME.navActiveBg : undefined }}>
-          <WorkThumb order={o} rip={ripBy[o.id]} chatId={chatOf(o.customer)} size={44} />
-          <span style={{ flex: 1, minWidth: 0 }}>
-            <b style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 6, overflow: "hidden", whiteSpace: "nowrap" }}><span title={st ? PROD_LABEL[st] : ""} style={{ width: 8, height: 8, borderRadius: 4, background: col, flex: "none" }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{orderTitle(o)}</span><ChalaTag c={chalaBy[o.id]} /></b>
-            <span style={{ display: "block", fontSize: 12, color: THEME.muted, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.customer || "—"} · {o.orderNumber}</span>
-          </span>
-          <WhoDot who={whoOf(o, st, empById)} />
-          <span style={{ textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
-            <b style={{ display: "block", fontWeight: 600 }}>{fmt(o.agreementUzs || 0)}</b>
-            {debt > 0 && <span style={{ fontSize: 12, color: THEME.rose, fontWeight: 600 }}>qarz {fmt(debt)}</span>}
-          </span>
-        </div>
-      );
-    };
-    return (
-      <div data-testid="orders-calendar" data-cal-layout={side ? "side" : "stack"} style={side ? { display: "grid", gridTemplateColumns: "minmax(0, 520px) minmax(0, 1fr)", alignItems: "start" } : undefined}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(0,1fr))", borderBottom: side ? 0 : `1px solid ${THEME.border}`, borderRight: side ? `1px solid ${THEME.border}` : 0 }}>
-          {["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"].map((w) => <div key={w} style={{ textAlign: "center", padding: "7px 0", fontSize: 12, color: THEME.muted, fontWeight: 600, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}` }}>{w}</div>)}
-          {cells}
-        </div>
-        <div style={side ? { minWidth: 0 } : { marginTop: 14, borderTop: `1px solid ${THEME.border}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "11px 16px", fontWeight: 700, fontSize: 13.5, borderBottom: side ? `1px solid ${THEME.border}` : 0 }}>
-            {day ? dayLabel(day) : `Butun oy · ${monthName(m)}`}
-            <span style={{ color: THEME.muted, fontWeight: 500 }}>· {shown.length} ta · {fmt(shown.reduce((a, o) => a + (o.agreementUzs || 0), 0))}</span>
-            <span style={{ flex: 1 }} />
-            {day && <button type="button" onClick={() => setCalDay(null)} style={{ border: 0, background: "none", color: THEME.muted, fontSize: 12.5, cursor: "pointer", fontFamily: "inherit" }}>Butun oy ✕</button>}
-          </div>
-          {shown.length === 0 ? <div style={{ padding: "18px 16px", color: THEME.muted, fontSize: 13 }}>Bu kunda buyurtma yo'q</div>
-            : day ? shown.map(row) : groupsByDay.map(([d, os]) => (
-              <Fragment key={d}>
-                <div style={{ padding: "8px 16px", fontSize: 12, fontWeight: 700, color: THEME.muted, background: THEME.isDark ? THEME.hover : "#FAFAFA", borderTop: `1px solid ${THEME.border}` }}>{dayLabel(d)} <span style={{ fontWeight: 500 }}>· {os.length} ta</span></div>
-                {os.map(row)}
-              </Fragment>
-            ))}
-        </div>
-      </div>
-    );
+    return <DeskCalendar orders={calOrders} ripBy={ripBy} chalaBy={chalaBy} splitIdx={splitIdx} search={search} month={month || curMonth} setMonth={setMonth} focus={calFocus} stageOf={stageOf} whoOf={(o) => whoOf(o, stageOf(o), empById)} contactOf={contactOf} chatOf={chatOf} areaOf={areaOf}
+      canFixStage={isAdmin} canEdit={canEdit} canFiles={isAdmin || can("rip.edit")} canCreate={canCreate} onNew={() => setNewOpen(true)}
+      onPay={(o) => (isAdmin ? setKirimFor(o) : setPaymentsFor(o))} onEdit={(o) => (onEditOrder ? onEditOrder(o) : setModal({ edit: o }))} onMore={(o) => (isMobile ? openSheet(o) : setSelectedId(o.id))} onFiles={setFilesFor} onStage={changeStage} />;
   }
   // «Mijoz bo'yicha»: har mijoz alohida blok; yig'ilganlar (yangi fayl va pul) — filtr yoqilmagan bo'lsa
   const areaOf = (o) => (ripBy[o.id]?.length ? ripArea(ripBy[o.id]) : Number(o.area) || 0);
@@ -505,10 +441,10 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
     <div>
       {/* 218: hamma ko'rinishda bir xil tepa — oy · jami | Kalendar/Ro'yxat | Yangi; pastda qidiruv va bitta «Filtr» */}
       <div data-testid="orders-head" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 8 }}>
-        {monthBar}
-        <div data-testid={isMobile ? "orders-summary-m" : "orders-summary"} title={`Ro'yxatdagi buyurtmalar jami: ${money(listSum)}`} style={{ fontSize: 13, color: THEME.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", ...(isMobile ? { order: 3, flex: "1 1 100%" } : {}) }}>
+        {!calMode && monthBar}
+        {!calMode && <div data-testid={isMobile ? "orders-summary-m" : "orders-summary"} title={`Ro'yxatdagi buyurtmalar jami: ${money(listSum)}`} style={{ fontSize: 13, color: THEME.muted, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", ...(isMobile ? { order: 3, flex: "1 1 100%" } : {}) }}>
           <b style={{ color: THEME.text }}>{list.length}</b> ta buyurtma · <b style={{ color: THEME.text }}>{moneyCompact(listSum).replace(/ (mln|mlrd) so'm$/, " $1")}</b>{listDebt > 0 && <> · qarz <b style={{ color: THEME.rose }}>{moneyCompact(listDebt).replace(/ (mln|mlrd) so'm$/, " $1")}</b></>}
-        </div>
+        </div>}
         <span style={{ flex: 1 }} />
         {isAdmin && onNotDup && <DupOrders orders={orders} onDelete={onTrashOrder} onNotDup={onNotDup} />}
         {viewToggle}
@@ -549,7 +485,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       {!isMobile && <OrderPeek peek={pv.peek} stageLabel={pv.peek ? PROD_LABEL[stageOf(pv.peek.o)] : ""} debtOf={orderDebt} />}
       {!customerMode && !calMode && !search && <RecentOrders orders={orders} recent={marks.recent} pinSet={marks.pinSet} onOpen={(o) => (isMobile ? openSheet(o) : setSelectedId(o.id))} />}
       <div className={selected ? "uvix-split uvix-split-open" : "uvix-split"}>
-      <Card style={{ padding: 0, overflowX: "auto", minWidth: 0, minHeight: fillH || undefined, ...(customerMode ? { background: "transparent", border: 0, boxShadow: "none", backdropFilter: "none", minHeight: 0 } : {}) }} className="uvix-scroll" data-testid="orders-card">
+      <Card style={{ padding: 0, overflowX: "auto", minWidth: 0, minHeight: fillH || undefined, ...(customerMode || calMode ? { background: "transparent", border: 0, boxShadow: "none", backdropFilter: "none", minHeight: 0, overflow: "visible" } : {}) }} className="uvix-scroll" data-testid="orders-card">
         {list.length === 0 && !calMode && !(customerMode && collected.length) ? <EmptyState text={stageF || search || onlyDebt || onlyPaid ? "Bu filtr bo'yicha buyurtma yo'q" : effMonth && byLineAll.length ? `${monthName(effMonth)} — buyurtma yo'q` : "Hali buyurtma kiritilmagan"} /> : calMode ? renderCalendar() : customerMode ? renderCustomers() : isMobile ? (
           <div ref={flipRef}>
             {pageItems.map((o) => {
@@ -767,10 +703,11 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
         />
       )}
       {linkCust && <LinkChatModal mode="customer" customer={linkCust} orders={allOrders || orders} leads={leads} profiles={customerProfiles} onLinked={(l) => { onServerChange?.({ lead: l }); showToast?.("Telegram chati ulandi"); }} onClose={() => setLinkCust(null)} />}
+      {filesFor && <RipPicker order={filesFor} chatId={chatOf(filesFor.customer)} onClose={() => setFilesFor(null)} onDone={async (k) => { setFilesFor(null); await reloadRip(); showToast?.(`${k} ta fayl bog'landi`); }} />}
       {newOpen && <NewOrderModal line={line} canPickLine={globalLine.canSwitch} customers={customersAll} leads={leads} isAdmin={isAdmin} onClose={() => setNewOpen(false)}
         onSmeta={(p) => { setNewOpen(false); onNewOrder?.(p); }}
         onRequested={(r) => { setNewOpen(false); onServerChange?.({ lead: r.lead }); showToast?.("So'rov rahbarga yuborildi"); }}
-        onCreated={async (r) => { const o = r.order || r.orders?.[0]; setNewOpen(false); await onServerChange?.({ lead: r.lead, orders: o ? [o] : [] }); if (o) { showToast?.(`Buyurtma ${o.orderNumber} ochildi`); setSearch(""); clearFilters(); setMonth(curMonth); setCalDay(null); if (isMobile) setSheetId(o.id); else setSelectedId(o.id); } }} />}
+        onCreated={async (r) => { const o = r.order || r.orders?.[0]; setNewOpen(false); await onServerChange?.({ lead: r.lead, orders: o ? [o] : [] }); if (o) { showToast?.(`Buyurtma ${o.orderNumber} ochildi`); setSearch(""); clearFilters(); setMonth(curMonth); if (calMode) { setSelectedId(null); setCalFocus((f) => ({ id: o.id, n: (f?.n || 0) + 1 })); } else if (isMobile) setSheetId(o.id); else setSelectedId(o.id); } }} />}
       {kirimFor && <IncomeOrderModal line={kirimFor.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT"} order={kirimFor} orders={orders} onClose={() => setKirimFor(null)} showToast={showToast}
         onPay={(o, amount, type, fxDiff, usdx) => onAddPayment?.(o.id, [{ id: uid(), amount, date: todayStr(), paymentType: type, ...(usdx || {}), comment: "Buyurtma · Kirim", createdBy: currentUser?.name || "", createdAt: new Date().toISOString(), ...(type === "karta" ? {} : { fact: { by: type === "bank" ? "bank" : "cash", via: "pul", at: new Date().toISOString(), who: currentUser?.name || "" } }) }], { fxDiff })}
         onMore={() => { setPaymentsFor(kirimFor); setKirimFor(null); }} />}
