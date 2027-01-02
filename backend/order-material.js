@@ -16,6 +16,14 @@ function materialOf(order, txs) {
   const state = sum > 0 ? "set" : order.matNone ? "none" : "wait";
   return { state, sum: Math.round(sum), has: !!order.matHas, typed: state === "set" && !linked.length && !!order.matHas };
 }
+// Javob qayerda berilsa ham — bitta asos. since — savol qachon berilgani: undan keyin boshqa joyda javob berilgan bo'lsa matni qaytadi, aks holda "".
+// «Bor, summasi keyin»dan keyin kechki eslatma summani so'raydi — u savol javobdan keyin berilgan, shuning uchun eskirgan emas
+function answered(o, txs, since = "") {
+  const m = materialOf(o, txs);
+  if (m.state === "set") return `material ${fmt(m.sum)}`;
+  if (m.state === "none") return "material kerak emas";
+  return m.has && String(o.matAt || "") > String(since || "") ? "material bor, summasi keyin" : "";
+}
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const FIELDS = ["matNone", "matHas", "materialSum"];
 // Buyurtmani joyida o'zgartiradi, jurnal matnini qaytaradi
@@ -38,6 +46,9 @@ module.exports = function registerOrderMaterial(app, { atomic, getStmt, upsertSt
   app.put("/api/orders/:id/material", requireAuth, requireStaff, atomic.route((req, res) => {
     const os = read("uvix:orders"), o = os.find((x) => x && x.id === req.params.id && !x.deletedAt && (!req.lineScope || (x.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT") === req.lineScope)), at = new Date().toISOString(), who = req.user.name || "Xodim";
     if (!o) return res.status(404).json({ error: "not_found", message: "Buyurtma topilmadi" });
+    // ask — savol kartasidan kelgan javob, seen — «Bekor qilish»: bu orada botda yoki ilovada javob berilgan bo'lsa, o'sha asos bo'lib qoladi
+    const b = req.body || {}, old = b.ask ? answered(o, read("uvix:transactions")) : b.seen && b.seen !== o.matAt ? answered(o, read("uvix:transactions")) || "javob o'zgartirilgan" : "";
+    if (old) return res.json({ order: o, answered: old });
     let what;
     try { what = setMaterial(o, req.body || {}, { by: who, at, txs: read("uvix:transactions") }); } catch (e) { if (!e.status) throw e; return res.status(e.status).json({ error: "bad_material", message: e.message }); }
     upsertStmt.run("uvix:orders", JSON.stringify(os));
@@ -45,4 +56,4 @@ module.exports = function registerOrderMaterial(app, { atomic, getStmt, upsertSt
     res.json({ order: o });
   }));
 };
-Object.assign(module.exports, { materialOf, setMaterial, snapshot, restore });
+Object.assign(module.exports, { materialOf, answered, setMaterial, snapshot, restore });

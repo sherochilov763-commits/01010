@@ -205,6 +205,7 @@ module.exports = function registerCashApp(app, c) {
   app.post("/api/kassa/app/has", requireAuth, route((b, emp, after) => {
     const o = k.book(emp).orders.find((x) => x.id === String(b.id || "")); if (!o) fail(404, "Buyurtma topilmadi");
     if (!["none", "has", "sum"].includes(b.state)) fail(400, "Noto'g'ri javob");
+    if (o.mat !== "wait" || (o.matHas && b.had === false)) fail(409, "Bu savolga boshqa joyda javob berilgan", "answered"); // botdagi yoki CRMdagi javob asos bo'lib qoladi
     const a = create(emp, { kind: "nomat", ref: o.id }), x = k.matCore(a, emp, { state: b.state, amount: b.amount });
     const t = { none: "Material kerak emas", has: "Material bor, summasi kutilyapti", sum: `Material: ${fmt(x.materialSum)}` }[b.state];
     for (const q of k.asking(o.id)) if (q.id !== a.id) { q.status = "done"; k.put(q); shut(after, q, `✅ ${c.esc(o.acc.name)}. ${t}`); }

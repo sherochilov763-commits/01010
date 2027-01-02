@@ -91,6 +91,7 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
   // 213 (B-15): kurs farqi chegarasi — foiz va so'm (qaysi katta); shundan kichik farqni bir tugma bilan yopish mumkin
   const fxLim = (c) => { const pc = Number(c.fxDiffPct), mn = Math.round(Number(c.fxDiffMin)); return { fxDiffPct: pc >= 0 && pc <= 10 ? Math.round(pc * 10) / 10 : 2, fxDiffMin: mn >= 0 && mn <= 1e6 ? mn : 20000 }; };
+  const hooks = {};
   const salesConfig = () => { const c = readJson(KEY_CFG, {}) || {}; const p = Math.round(Number(c.advancePct)); return { advancePct: p >= 0 && p <= 100 ? p : DEFAULT_SALES.advancePct, ...fxLim(c) }; };
   const isAdmin = (u) => u?.role === "admin";
 
@@ -423,12 +424,13 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
     const who = readEmployees().find((e) => e.id === empId);
     const answer = (text) => bot.api("answerCallbackQuery", { callback_query_id: callback.id, text, show_alert: false }).catch(() => {});
     if (!who || who.role !== "admin") { await answer("Faqat rahbar tasdiqlaydi"); return true; }
-    let note;
-    try { const r = decide(m[2], m[1] === "a", who); note = m[1] === "a" ? `✅ Tasdiqlandi — buyurtma ${r.order.orderNumber}` : "❌ Rad etildi"; }
+    let note, paid = null;
+    try { const r = decide(m[2], m[1] === "a", who); if (r.order?.payments?.length) paid = r.order; note = m[1] === "a" ? `✅ Tasdiqlandi — buyurtma ${r.order.orderNumber}` : "❌ Rad etildi"; }
     catch (e) { note = `ℹ️ ${e.message}`; }
     await answer(note.replace(/<[^>]+>/g, ""));
     const msgId = callback.message?.message_id;
     if (msgId) await bot.api("editMessageText", { chat_id: chatId, message_id: msgId, text: `${callback.message.text || ""}\n\n${note}`.slice(0, 4000) }).catch(() => {});
+    if (paid) await hooks.onPaid?.(paid, who, chatId); // puli bilan ochildi: «Materiali bormi?» (cash-bot.js)
     return true;
   }, true); // ovozli ish jurnalidan oldin — u barcha tugmalarni o'ziga oladi
 
@@ -647,7 +649,7 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
     return true;
   }
 
-  return { salesConfig, createBareOrder, openSplitOrder, payOrderCash, undoCashPayment, dropFreshOrder };
+  return { hooks, salesConfig, createBareOrder, openSplitOrder, payOrderCash, undoCashPayment, dropFreshOrder };
 };
 module.exports.Bad = Bad;
 module.exports.dueOf = dueOf;
