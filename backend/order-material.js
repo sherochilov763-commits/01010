@@ -36,7 +36,7 @@ const restore = (o, was, at) => { for (const f of FIELDS) if (was?.[f] === undef
 module.exports = function registerOrderMaterial(app, { atomic, getStmt, upsertStmt, requireAuth, requireStaff }) {
   const read = (k) => { try { return arr(JSON.parse(getStmt.get(k)?.value || "[]")); } catch { return []; } };
   app.put("/api/orders/:id/material", requireAuth, requireStaff, atomic.route((req, res) => {
-    const os = read("uvix:orders"), o = os.find((x) => x && x.id === req.params.id && !x.deletedAt), at = new Date().toISOString(), who = req.user.name || "Xodim";
+    const os = read("uvix:orders"), o = os.find((x) => x && x.id === req.params.id && !x.deletedAt && (!req.lineScope || (x.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT") === req.lineScope)), at = new Date().toISOString(), who = req.user.name || "Xodim";
     if (!o) return res.status(404).json({ error: "not_found", message: "Buyurtma topilmadi" });
     let what;
     try { what = setMaterial(o, req.body || {}, { by: who, at, txs: read("uvix:transactions") }); } catch (e) { if (!e.status) throw e; return res.status(e.status).json({ error: "bad_material", message: e.message }); }

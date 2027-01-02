@@ -974,6 +974,8 @@ export const fetchCollect = () => apiReq("/collect");
 export const holdIncome = (src, id, chat) => apiReq("/collect/hold", "PUT", { src, id, chat });
 export const saveOrderMoney = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/money`, "PUT", body);
 export const orderFromCollected = (body) => thenAsk(apiReq("/collect/order", "POST", body), (r) => [r.order?.id]);
+// Ishlarni vaqtida yopish (close-ask.js): ro'yxat, saqlash, qaytarish, CRM bosqichi = buyurtma holati
+export const closeReq = (path, body) => (path ? apiReq(`/close/${path}`, "POST", body) : apiReq("/close"));
 // «Karta rasxodlari» (Payme Excel) — alohida bo'lim
 export const fetchPaymeAccess = () => apiReq("/payme/access");
 export const fetchPayme = () => apiReq("/payme");

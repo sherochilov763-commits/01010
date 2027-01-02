@@ -47,7 +47,9 @@ function mergeLeadTaskState(incoming, current) {
       out.stage = db.stage;
       out.stageAutoAt = db.stageAutoAt;
       if (db.stageAt) out.stageAt = db.stageAt;
-      if (db.closedAt) out.closedAt = db.closedAt;
+      if (db.closedAt) out.closedAt = db.closedAt; else delete out.closedAt;
+      if (db.closeAsk) out.closeAsk = db.closeAsk; else delete out.closeAsk; // close-ask.js
+      if (db.lostReason) out.lostReason = db.lostReason;
     }
     return out;
   });
