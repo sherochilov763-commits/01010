@@ -148,9 +148,11 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
   }
 
   // Bir nechta xabarni qo'shadi (takrorlarini o'tkazib yuboradi). Qaytaradi: nechta yangi qo'shildi.
-  function ingest(state, line, chatId, msgs) {
+  // old — tarixdan o'qilgan eski xabarlar: avto-qoida ishlamaydi (rasxodga o'zi yozilmaydi) va «Belgilash kerak» navbatiga tushmaydi.
+  function ingest(state, line, chatId, msgs, { old = false } = {}) {
     const ids = new Set(state.items.map((x) => x.id));
     const sigs = new Set(state.items.map((x) => x.sig));
+    const excel = state.items.filter((x) => x.source === "payme-excel" && !x.tgId); // «Karta rasxodlari»dan qo'lda qo'shilganlar
     let added = 0;
     for (const m of msgs) {
       const p = parseCardXabar(m.text);
@@ -159,9 +161,13 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
       const sig = sigOf({ ...p, at: p.at || m.date });
       if (ids.has(id) || sigs.has(sig)) continue;
       ids.add(id); sigs.add(sig);
-      const item = { id, line, tgId: m.tgId, ...p, at: p.at || m.date, msgAt: m.date, sig, receivedAt: new Date().toISOString() };
+      // Shu to'lov Payme Excel'dan qo'shilgan bo'lsa — yangi yozuv ochilmaydi, xabar o'shanga ulanadi (ikki marta sanalmaydi)
+      const at = Date.parse(p.at || m.date), gap = (x) => Math.abs(Date.parse(x.at) - at);
+      const twin = excel.filter((x) => !x.tgId && x.dir === p.dir && Math.round(x.amount) === Math.round(p.amount) && (p.currency || "UZS") === "UZS" && (!x.card || !p.card || x.card === p.card) && gap(x) <= 30 * 60e3).sort((a, b) => gap(a) - gap(b))[0];
+      if (twin) { Object.assign(twin, { tgId: m.tgId, msgAt: m.date, sig, balance: p.balance, card: twin.card || p.card }); continue; }
+      const item = { id, line, tgId: m.tgId, ...p, at: p.at || m.date, msgAt: m.date, sig, receivedAt: new Date().toISOString(), ...(old ? { old: true, seen: true } : {}) };
       state.items.push(item);
-      try { applyRule(state, item); } catch (e) { console.error("Karta avto-qoidasi:", e.message); }
+      if (!old) try { applyRule(state, item); } catch (e) { console.error("Karta avto-qoidasi:", e.message); }
       added++;
     }
     return added;
@@ -184,9 +190,10 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
   async function sync(line, limit = 300) {
     const entry = bots.find((b) => b.line === line);
     if (!entry || !entry.bot.isConnected()) return { line, connected: false, added: 0 };
-    const state = read();
+    let state;
     try {
       const chat = await entry.bot.fetchBotChat(BOT_MATCH, { limit });
+      state = read(); // kutish paytida kelgan xabar, qo'yilgan belgi yoki ikkinchi akkaunt yozgani yo'qolmasin
       if (!chat) {
         state.meta[line] = { ...(state.meta[line] || {}), found: false, lastSyncAt: new Date().toISOString(), error: null };
         write(state);
@@ -197,12 +204,42 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
       write(state);
       return { line, connected: true, found: true, added };
     } catch (e) {
+      state = read();
       state.meta[line] = { ...(state.meta[line] || {}), lastSyncAt: new Date().toISOString(), error: e.message };
       write(state);
       return { line, connected: true, found: !!state.meta[line].found, added: 0, error: e.message };
     }
   }
   const syncAll = () => Promise.all(bots.map((b) => sync(b.line)));
+
+  // Eski xabarlar: oxirgi 300 tadan oldingilari ham bir marta, chat boshigacha o'qiladi (joy tugasa — yangilari ustun).
+  // Hech qaysi kitobga yozilmaydi: rasxod ham, to'lov ham ochilmaydi, faqat Pul → karta tarixida va sverkada ko'rinadi.
+  const reading = new Set();
+  async function history(line) {
+    const entry = bots.find((b) => b.line === line);
+    if (!entry?.bot.isConnected() || !entry.bot.fetchBotHistory || reading.has(line) || read().meta[line]?.history?.done) return null;
+    reading.add(line);
+    try {
+      const r = await entry.bot.fetchBotHistory(BOT_MATCH, { max: 20000 });
+      if (!r) return null;
+      const state = read();
+      const room = Math.max(0, MAX_ITEMS - 500 - state.items.length); // 500 — yangi xabarlar uchun zaxira
+      const good = [], odd = [];
+      for (const m of r.messages) { const p = parseCardXabar(m.text); if (p) good.push({ m, at: p.at || m.date }); else if (MONEY_RE.test(m.text || "")) odd.push(m); }
+      good.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      // joyga sig'adigan eng yangilari: takrorlar joy olmaydi, shuning uchun bo'lib-bo'lib qo'shamiz
+      let added = 0, i = 0;
+      for (; i < good.length && added < room; i += 100) added += ingest(state, line, r.chatId, good.slice(i, i + Math.min(100, room - added)).map((x) => x.m), { old: true });
+      const taken = good.slice(0, Math.min(i, good.length));
+      const h = { done: true, at: new Date().toISOString(), scanned: r.messages.length, parsed: good.length, added, unread: odd.length, oldest: taken.length ? taken[taken.length - 1].at : null, full: r.end && taken.length === good.length };
+      state.meta[line] = { ...(state.meta[line] || {}), history: h };
+      write(state);
+      console.log(`CardXabar tarixi (${line}): ${h.scanned} xabar o'qildi, ${h.parsed} to'lov, ${added} yangi, ${h.unread} tushunilmagan, eng eskisi ${h.oldest || "-"}, oxirigacha: ${h.full ? "ha" : "yo'q"}`);
+      return h;
+    } finally { reading.delete(line); }
+  }
+  // Ulangandan keyin: avval oxirgi xabarlar (qoidalar bilan, avvalgidek), keyin eskilari
+  const syncThenHistory = (line) => sync(line).then(async (r) => { if (r?.found) await history(line); return r; });
 
   // ---------------- Karta uchun shaxsiy Telegram akkauntlar (slotlar) ----------------
   function readSession(sl) {
@@ -219,7 +256,7 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
       onBotMessage: onBotMessage(sl.id),
       onSessionDead: (info) => { sl.expired = info; deleteKey(sl.key); },
     });
-    if (r.ok) { sl.expired = null; sync(sl.id).catch((e) => console.error(`CardXabar (${sl.id}):`, e.message)); }
+    if (r.ok) { sl.expired = null; syncThenHistory(sl.id).catch((e) => console.error(`CardXabar (${sl.id}):`, e.message)); }
     return r;
   }
   // Server ishga tushganda: barcha saqlangan slotlar
@@ -378,7 +415,7 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
     res.json({ rules: state.rules });
   });
 
-  return { onBotMessage, sync, syncAll, connectCard };
+  return { onBotMessage, sync: syncThenHistory, syncAll, connectCard, history };
 };
 
 module.exports.parseCardXabar = parseCardXabar;

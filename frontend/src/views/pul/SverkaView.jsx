@@ -37,7 +37,7 @@ export function sverkaRows(orders, cardItems, cardsCfg = {}, start = "") {
       .sort((a, b) => dayDiff(a.day, r.p.date) - dayDiff(b.day, r.p.date))[0];
     if (c) { used.add(c.id); r.match = c; }
   }
-  return { pend, freeCards: free.filter((t) => !used.has(t.id)) };
+  return { pend, freeCards: free.filter((t) => !t.old && !used.has(t.id)) };
 }
 
 export function SverkaView({ orders, cardItems, cardsCfg, start, currentUser, onConfirm, onConfirmCard, onDeletePayment, onLinkCard, onPersonal, onBindChat = null }) {
