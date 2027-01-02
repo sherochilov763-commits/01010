@@ -19,7 +19,8 @@ const crypto = require("crypto");
 const { LINES, cashDay, computeKassa, confirmPays, pulStart, lineOfOrder, isFactPay, payType } = require("./cash-calc");
 const ins = require("./cash-insights");
 const { createCashAsk } = require("./cash-ask");
-const { createCashPay } = require("./cash-pay");
+const { createCashPay, monthPay, monthName } = require("./cash-pay");
+const registerCashApp = require("./cash-app");
 
 const TZ = "Asia/Tashkent";
 const NAME = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
@@ -206,6 +207,13 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     return tx;
   }
 
+  function dropTx(id, emp) {
+    const raw = getStmt.get("uvix:transactions")?.value || "[]", txs = list("uvix:transactions"), t = txs.find((x) => x && x.id === id && !x.deletedAt); if (!t) return;
+    t.deletedAt = now().toISOString(); t.deletedBy = emp.name;
+    const next = write("uvix:transactions", txs);
+    try { onExpensesWritten(raw, next); } catch (e) { console.error("Rasxod xabarnomasi:", e.message); }
+  }
+
   // ---- HTTP: ilovadagi «Sanash» ----
   const lineAllowed = (req, line) => req.user.role === "admin" || ((!req.can || req.can("kassa.view")) && (!req.scopeFor?.("uvix:transfers") || req.scopeFor("uvix:transfers") === line));
   app.get("/api/kassa/cash-day", requireAuth, (req, res) => {
@@ -293,7 +301,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (sent[`${line}|${r.alert.key}`]) return r.alert;
     sent[`${line}|${r.alert.key}`] = now().toISOString();
     write(KEY_INS, { ...stt, sent: Object.fromEntries(Object.entries(sent).slice(-200)) });
-    const url = appUrl();
+    const url = appUrl("kalendar");
     for (const a of activeEmps().filter((e) => e.role === "admin")) {
       if (!bot?.isLinked?.(a.id)) continue;
       Promise.resolve(bot.sendToEmployee(a.id, `${alertText(line, r.alert)}\nSanash yoki yozilmagan rasxodni tekshiring.`, url ? { reply_markup: { inline_keyboard: [[{ text: "📅 Kalendar", web_app: { url } }]] } } : undefined)).catch(() => {});
@@ -685,7 +693,8 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     }
     const d = day(line, date);
     let bal = d.open;
-    const entries = dayEntries(line, date).map((e) => { bal += e.a; return { at: e.at || null, hm: e.hm || "", kind: e.kind, label: e.label || e.t, amount: e.a, who: e.who || "", via: e.via || "", proof: e.proof || null, bal }; });
+    const raw = dayEntries(line, date), seen = cashApp.look(raw, empOfReq(req));
+    const entries = raw.map((e, i) => { bal += e.a; return { at: e.at || null, hm: e.hm || "", kind: e.kind, label: e.label || e.t, amount: e.a, who: e.who || "", via: e.via || "", proof: e.proof || null, bal, title: seen[i].title, sub: seen[i].sub, pic: seen[i].pic, avatar: seen[i].avatar }; });
     const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
     const mi = monthInsights(data, line, ymOf(date), today(), pulStart(data.transfers));
     let ax = null;
@@ -760,7 +769,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (!r || r.userId !== req.user.id || Date.now() - r.at > UNDO_MS) return res.status(400).json({ error: "expired", message: "Bekor qilish vaqti o'tdi — ilovadan o'zgartiring" });
     try {
       const emp = empOfReq(req);
-      if (r.kind === "exp") { const raw = getStmt.get("uvix:transactions")?.value || "[]"; const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; const next = write("uvix:transactions", txs); try { onExpensesWritten(raw, next); } catch { /* */ } } }
+      if (r.kind === "exp") dropTx(r.id, emp);
       else if (r.kind === "inc") { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; write("uvix:transfers", all); } }
       else quotes.undoCashPayment(r.orderId, r.id, emp);
       appUndo.delete(r.id);
@@ -861,13 +870,13 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     return `💵 <b>${NAME[line]} naqd · bugun, ${dayLabel(today())}</b>\nErtalab: ${fmt(d.open)} · Kirim: <b>+${fmt(d.in)}</b> · Chiqim: <b>−${fmt(d.out)}</b>${d.tr ? ` · O'tkazma: ${sgn(d.tr)}` : ""}\nKassada bo'lishi kerak: <b>${fmt(d.expected)}</b>${usdLine}\n${st}\n<i>🟢 mos · 🔴 farq · ⚠ sanalmagan · kunni bosing</i>`;
   }
   // 188: mini-ilova tugmasi — faqat shaxsiy chatda (Telegram guruhda web_app tugmasiga ruxsat bermaydi)
-  const appUrl = () => { const u = typeof webAppUrl === "function" ? webAppUrl() : webAppUrl; return u ? `${String(u).replace(/\/$/, "")}/tg/kalendar` : null; };
-  const appRow = (chatId) => (appUrl() && !String(chatId).startsWith("g:") ? [[{ text: "📅 Kalendarni ochish", web_app: { url: appUrl() } }]] : []);
+  const appUrl = (page = "kassa") => { const u = typeof webAppUrl === "function" ? webAppUrl() : webAppUrl; return u ? `${String(u).replace(/\/$/, "")}/tg/${page}` : null; };
+  const appRow = (chatId, page) => (appUrl() && !String(chatId).startsWith("g:") ? [[{ text: page ? "📅 Kalendarni ochish" : "UVIX kassa ilovasi", web_app: { url: appUrl(page) } }]] : []);
   const menuBtnSet = new Set();
   const ensureAppMenu = (chatId) => {
     if (!appUrl() || String(chatId).startsWith("g:") || menuBtnSet.has(chatId)) return;
     menuBtnSet.add(chatId);
-    bot.api("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: "📅 Kalendar", web_app: { url: appUrl() } } }).catch(() => {});
+    bot.api("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: "UVIX kassa", web_app: { url: appUrl() } } }).catch(() => {});
   };
   function kassaView(emp, line, ym) {
     line = linesOf(emp).includes(line) ? line : lineFor(emp);
@@ -994,7 +1003,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     st.menu = { ...(st.menu || {}), [mk]: now().toISOString() };
     write(KEY_STATE, st);
     await sendMenu(chatId, `Pastdagi tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b> — naqd pulni 1–2 bosishda yozing.`);
-    if (appUrl() && !String(chatId).startsWith("g:")) bot.api("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: "📅 Kalendar", web_app: { url: appUrl() } } }).catch(() => {});
+    if (appUrl() && !String(chatId).startsWith("g:")) bot.api("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text: "UVIX kassa", web_app: { url: appUrl() } } }).catch(() => {});
   }
   const recent = new Map(); // yozuv id → { kind, id, orderId, paymentId, line, at, empId }
   const other = (l) => LINES.find((x) => x !== l);
@@ -1470,6 +1479,11 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   };
   app.get("/api/kassa/ask/:id", requireAuth, askRoute((req, emp) => ask.forPick(String(req.params.id), emp)));
   app.post("/api/kassa/ask/:id/pick", requireAuth, askRoute(async (req, emp) => { await ask.doPick(String(req.params.id), emp, req.body?.v); return { ok: true }; }));
+  // Mini-ilova (/tg/kassa): shu qoidalar bilan yozadi
+  const cashApp = registerCashApp(app, { requireAuth, atomic, list, readJson, now, today, canBack, backDays: BACK_DAYS, canCash, empOfReq, linesOf, lineFor, NAME, activeEmps, readEmployees: () => readEmployees() || [], monthPay, monthName, day, dayEntries, guessCategory, keywords, recordExpense, dropTx, reconcile, touch, audit, fmt, esc, chatOfEmp, avatars, ask,
+    localDate: (iso) => localNow(new Date(iso)).date, localHm: (iso) => localNow(new Date(iso)).hm,
+    closeMsg: (chatId, msgId, text) => bot.api("editMessageText", { ...dest(chatId), message_id: msgId, text, parse_mode: "HTML" }).catch(() => {}),
+    endSession: (chatId, id) => { if (sess(chatId)?.step === "ask" && sess(chatId).draft.id === id) sessions.delete(chatId); } });
   // Kartadan pul chiqdi (card-feed): karta ulangan Telegram egasiga; u xodimga bog'lanmagan bo'lsa — bot ulangan rahbarlarga
   async function onCardOut(item) {
     const admins = activeEmps().filter((e) => e.role === "admin").map((emp) => ({ emp, chatId: chatOfEmp?.(emp.id) })).filter((x) => x.chatId);
@@ -1573,8 +1587,8 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       sessions.delete(chatId);
       ensureAppMenu(chatId);
       if (!appUrl()) await say(chatId, "Mini-ilova hali sozlanmagan.");
-      else if (String(chatId).startsWith("g:")) await say(chatId, "📅 Mini-kalendar bot bilan <b>shaxsiy chatda</b> ochiladi: botni oching va /kalendar yozing (yoki «📅 Kalendar» tugmasi).");
-      else await say(chatId, "📅 Naqd kalendar — kirim, chiqim, sanash, yozuv qo'shish:", appRow(chatId));
+      else if (String(chatId).startsWith("g:")) await say(chatId, "📅 Mini-kalendar bot bilan <b>shaxsiy chatda</b> ochiladi: botni oching va /kalendar yozing (yoki «UVIX kassa» tugmasi).");
+      else await say(chatId, "📅 Naqd kalendar — kirim, chiqim, sanash, yozuv qo'shish:", appRow(chatId, "kalendar"));
       return true;
     }
     if (isCmd) { sessions.delete(chatId); ensureAppMenu(chatId); const v = kassaView(emp, lineFor(emp)); await say(chatId, v.text, [...appRow(chatId), ...v.rows]); return true; }

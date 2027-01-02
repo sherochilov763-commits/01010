@@ -28,7 +28,7 @@ function setup(init = {}, opt = {}) {
   const say = (text, emp = "adm", chat = `c-${emp}`) => cash.handle({ empId: emp, chatId: chat, message: typeof text === "string" ? { text } : text });
   const tapData = (data, emp = "adm") => cash.handle({ empId: emp, chatId: `c-${emp}`, callback: { id: "q", data, message: { message_id: 1 } } });
   const tap = (label, emp = "adm", m = last()) => { const b = btns(m).find((x) => x.text.includes(label)); assert.ok(b, `tugma yo'q: ${label} — ${btns(m).map((x) => x.text).join(" | ")}`); return tapData(b.callback_data, emp); };
-  const call = (key, { body = {}, params = {}, user = EMPS[0] } = {}) => new Promise((res) => { const r = { code: 200, status(c) { this.code = c; return this; }, json(d) { res({ code: this.code, data: d }); } }; routes[key]({ body, params, query: {}, user, can: () => true }, r); });
+  const call = (key, { body = {}, params = {}, user = EMPS[0] } = {}) => new Promise((res) => { const method = key.split(" ")[0]; const r = { code: 200, status(c) { this.code = c; return this; }, json(d) { res({ code: this.code, data: d }); } }; routes[key]({ method, body, params, query: {}, user, can: () => true }, r); });
   return { matQ, read, set, msgs, dm, last, btns, say, tap, tapData, call, cash, chatLink, at: (x) => { t = new Date(x); } };
 }
 const alive = (t, k) => t.read(k).filter((x) => !x.deletedAt), paid = (t, id) => t.read("uvix:orders").find((o) => o.id === id).payments.filter((p) => !p.deletedAt).reduce((a, p) => a + p.amount, 0);
@@ -218,4 +218,94 @@ test("material summasi yozilgan ishga xarid bog'lansa — ikki marta sanalmaydi;
   const e = setup({}, { now: "2026-12-10T15:30:00Z" }); e.cash.askTick && e.set("uvix:orders", [O("n", "Yangi ish", 0, { date: "2026-12-10", matHas: { at: "2026-12-10T10:00:00Z" }, payments: [{ id: "q", amount: 1000000, date: "2026-12-10", paymentType: "karta", fact: {} }] })]);
   e.at("2026-12-12T15:30:00Z"); await e.cash.askTick(); assert.equal(e.dm.length, 0); e.at("2026-12-13T15:30:00Z"); await e.cash.askTick(); assert.match(e.dm[0].text, /summasi yozilmagan/);
   await e.tapData(e.dm[0].extra.reply_markup.inline_keyboard[0][0].callback_data); await e.say("1,5 mln"); assert.equal(e.read("uvix:orders")[0].materialSum, 1500000);
+});
+
+// ---------- Mini-ilova (/tg/kassa, cash-app.js): botning o'z qoidalari bilan yozadi ----------
+const appCall = (t, name, body, user = EMPS[0]) => t.call(`POST /api/kassa/app/${name}`, { body, user });
+const home = async (t, user = EMPS[0]) => (await t.call("GET /api/kassa/app", { user, body: undefined })).data;
+const strip = (x) => JSON.stringify(x, (k, v) => (["id", "createdAt", "batchId", "via", "source", "comment", "at", "incomeId", "splitFrom", "editedAt", "paymentId", "restId"].includes(k) ? undefined : v));
+
+test("ilova: kirim botdagi bilan bir xil yozuv beradi, «Bekor» hammasini qaytaradi", async () => {
+  const init = { "uvix:leads": [{ id: "l1", customer: "Aziz Mebel", telegramChatId: "77" }], "uvix:orders": [O("a", "Aziz Mebel", 300000, { leadId: "l1" })] };
+  const t = setup(init), c = setup(init);
+  await c.say("+500 000"); await c.tap("Aziz"); await c.say("avans");
+  const r = await appCall(t, "income", { amount: 500000, line: "UVIXPRINT", key: "c:77", note: "avans", op: "x1" }); assert.equal(r.code, 200, JSON.stringify(r.data));
+  assert.match(r.data.text, /yopildi\nHisobida turibdi: 200 000/); assert.equal(paid(t, "a"), 1300000);
+  assert.equal(strip(t.read("uvix:transfers")), strip(c.read("uvix:transfers"))); assert.equal(strip(t.read("uvix:orders")[0].payments.map(({ fact, ...p }) => p)), strip(c.read("uvix:orders")[0].payments.map(({ fact, ...p }) => p)));
+  assert.equal((await appCall(t, "income", { amount: 500000, line: "UVIXPRINT", key: "c:77", note: "avans", op: "x1" })).data.id, r.data.id); assert.equal(paid(t, "a"), 1300000, "takror yuborilgan bosish ikkinchi marta yozmaydi");
+  const h = await home(t); assert.equal(h.in, 500000); assert.deepEqual(h.entries.map((e) => [e.title, e.amount]).sort(), [["Aziz Mebel", 200000], ["Aziz Mebel", 300000]]);
+  assert.equal((await appCall(t, "undo", { id: r.data.id })).code, 200); assert.equal(paid(t, "a"), 1000000); assert.equal(alive(t, "uvix:transfers").length, 0); assert.deepEqual(t.read("uvix:incomeHold"), {});
+  assert.equal((await home(t)).open.length, 0, "ilovada bekor qilingan yozuv ochiq savolga aylanmaydi"); assert.equal((await appCall(t, "undo", { id: r.data.id })).code, 409);
+});
+
+test("ilova: bir nechta qarzda ish tanlatiladi; yangi mijoz, raqami bor bo'lsa to'xtaydi; 5 daqiqadan keyin bekor bo'lmaydi", async () => {
+  const t = setup({ "uvix:leads": [{ id: "l1", customer: "Aziz Mebel", phone: "+998901234512" }], "uvix:orders": [O("a", "Aziz Mebel", 300000, { leadId: "l1" }), O("b", "Aziz Mebel", 200000, { leadId: "l1" })] });
+  const who = (await t.call("GET /api/kassa/app/who", { user: EMPS[0] })); assert.equal(who.code, 400);
+  assert.equal((await appCall(t, "income", { amount: 500000, key: "l:l1" })).code, 400); assert.equal(t.read("uvix:transfers").length, 0);
+  assert.equal((await appCall(t, "income", { amount: 500000, key: "l:l1", orderIds: ["zz"] })).code, 409);
+  assert.equal((await appCall(t, "income", { amount: 500000, key: "l:l1", orderIds: ["a", "b"] })).code, 200); assert.deepEqual([paid(t, "a"), paid(t, "b")], [1300000, 1200000]);
+  const dup = await appCall(t, "income", { amount: 100000, name: "Rustam", phone: "90 123 45 12" }); assert.equal(dup.data.error, "exists");
+  const n = await appCall(t, "income", { amount: 100000, name: "Nodir", phone: "907001122", note: "avans" }); assert.equal(n.code, 200); assert.equal(t.read("uvix:leads")[0].phone, "+998907001122"); assert.match(n.data.text, /Hisobida turibdi/);
+  t.at("2026-12-09T15:40:00Z"); assert.equal((await appCall(t, "undo", { id: n.data.id })).data.error, "expired");
+});
+
+test("ilova: botda ochiq qolgan savolga ilovada javob berilsa, botda yopiladi va aksincha", async () => {
+  const t = setup({ "uvix:orders": [O("a", "Aziz Mebel", 600000)], "uvix:cardTx": { items: [CARD] } });
+  await t.say("+600 000"); const ask = t.last(); let h = await home(t); assert.deepEqual(h.open.map((x) => [x.kind, x.sum]), [["in", 600000]]);
+  const r = await appCall(t, "income", { ask: h.open[0].id, key: "n:aziz mebel" }); assert.equal(r.code, 200, JSON.stringify(r.data)); assert.equal(paid(t, "a"), 1600000);
+  assert.match(t.last().text, /kassa ilovasida belgilandi/); assert.equal(t.last().message_id, 2); assert.equal((await home(t)).open.length, 0);
+  await t.tap("Aziz", "adm", ask); assert.match(t.last().text, /javob berib bo'lingan/); assert.equal(paid(t, "a"), 1600000);
+  assert.equal((await appCall(t, "undo", { id: r.data.id })).code, 200); h = await home(t); assert.equal(h.open.length, 1, "botning savoli yana ochiladi"); assert.equal(alive(t, "uvix:transfers").length, 0);
+  await t.tap("Aziz", "adm", ask); await t.tap("Izohsiz"); assert.equal(paid(t, "a"), 1600000); assert.equal((await appCall(t, "income", { ask: h.open[0].id, key: "n:aziz mebel" })).data.error, "answered");
+  await t.cash.onCardOut(CARD); assert.equal((await home(t)).open.length, 0, "karta chiqimi material deyilmaguncha ochiq qolgan emas"); await t.tap("Material"); await t.tap("Keyin");
+  h = await home(t); assert.equal(h.open[0].card, true); const m = await appCall(t, "material", { ask: h.open[0].id, parts: [{ id: "a", amount: 1450000 }] }); assert.equal(m.code, 200, JSON.stringify(m.data));
+  assert.deepEqual(alive(t, "uvix:transactions").map((x) => [x.amount, x.relatedOrderId, x.paymentType]), [[1450000, "a", "karta"]]);
+});
+
+test("ilova: «Bu nima?» savoli — material, xodim, boshqa; bekor qilinsa savol qaytadi", async () => {
+  const t = setup({ "uvix:orders": [O("a", "Aziz Mebel", 0, { area: 12 }), O("b", "Dilshod", 0, { area: 4 })] });
+  const ids = async () => (await home(t)).open.map((x) => x.id);
+  await t.say("1 600 000"); const [id] = await ids();
+  assert.equal((await appCall(t, "material", { ask: id, parts: [{ id: "a", amount: 1000000 }] })).code, 400);
+  const m = await appCall(t, "material", { ask: id, parts: [{ id: "a", amount: 1200000 }, { id: "b", amount: 400000 }] }); assert.equal(m.code, 200, JSON.stringify(m.data)); assert.equal(alive(t, "uvix:transactions").length, 2); assert.deepEqual(await ids(), []);
+  await appCall(t, "undo", { id: m.data.id }); assert.equal(alive(t, "uvix:transactions").length, 0); assert.deepEqual(await ids(), [id]);
+  const w = await appCall(t, "wage", { ask: id, empId: "sar", sub: "Avans" }); assert.match(w.data.text, /Dekabrda jami oldi: 1 600 000/); const tx = alive(t, "uvix:transactions")[0]; assert.deepEqual([tx.employeeId, tx.category, tx.line, tx.paidFrom], ["sar", "Xodimlar", "UVONYX", "UVIXPRINT"]);
+  await appCall(t, "undo", { id: w.data.id }); assert.equal(alive(t, "uvix:transactions").length, 0); assert.deepEqual(await ids(), [id]);
+  const s = await appCall(t, "skip", { ask: id }); assert.deepEqual(await ids(), []); await appCall(t, "undo", { id: s.data.id }); assert.deepEqual(await ids(), [id]);
+});
+
+test("ilova: rasxod turlari CRM turkumiga tushadi; taksi so'ralmaydi; izohi material bo'lsa buyurtmasi so'raladi", async () => {
+  const t = setup({ "uvix:categories": { Material: ["Boshqa material"], Logistika: ["Taxi"], Ijara: ["Sex", "Ofis"], Boshqa: ["Boshqa", "Obed"] } });
+  const go = async (type, note) => (await appCall(t, "expense", { amount: 50000, type, note })).data;
+  await go("Taksi", "ustaga"); await go("Ijara", "ofis"); await go("Ovqat", "jamoaga"); assert.equal((await home(t)).open.length, 0);
+  assert.deepEqual(t.read("uvix:transactions").map((x) => [x.category, x.subcategory, x.note]).reverse(), [["Logistika", "Taxi", "ustaga"], ["Ijara", "Ofis", "ofis"], ["Boshqa", "Obed", "ovqat, jamoaga"]]);
+  const p = await go("Boshqa", "plyonka"); assert.deepEqual((await home(t)).open.map((x) => x.kind), ["mat"]); await appCall(t, "undo", { id: p.id }); assert.equal((await home(t)).open.length, 0);
+  assert.equal((await appCall(t, "expense", { amount: 50000, type: "zzz" })).code, 400); assert.equal((await appCall(t, "expense", { amount: 50000, type: "Taksi", date: "2026-01-01" })).code, 400);
+  const e = (await home(t)).entries; assert.deepEqual(e.map((x) => x.pic).sort(), ["Ijara", "Ovqat", "Taksi"]);
+});
+
+test("ilova: materiali kutilayotgan ish va ruxsatlar", async () => {
+  const t = setup({}, { now: "2026-12-10T15:30:00Z" }); t.set("uvix:orders", [O("n", "Yangi ish", 0, { date: "2026-12-10", payments: [{ id: "q", amount: 1000000, date: "2026-12-10", paymentType: "karta", fact: {} }] })]);
+  t.at("2026-12-14T09:00:00Z"); assert.deepEqual((await home(t)).open.map((x) => [x.kind, x.title]), [["wait", "Yangi ish"]]);
+  const r = await appCall(t, "has", { id: "n", state: "none" }); assert.ok(t.read("uvix:orders")[0].matNone); assert.equal((await home(t)).open.length, 0); await appCall(t, "undo", { id: r.data.id }); assert.ok(!t.read("uvix:orders")[0].matNone);
+  for (const u of [EMPS[2], EMPS[4]]) { assert.equal((await appCall(t, "income", { amount: 1000, name: "X" }, u)).code, 403); assert.equal((await t.call("GET /api/kassa/app", { user: u })).code, 403); }
+  assert.equal((await appCall(t, "income", { amount: 1000, name: "X" }, { ...EMPS[0], ro: true })).code, 403); assert.equal((await appCall(t, "expense", { amount: 1000, type: "Taksi", line: "UVIXPRINT" }, EMPS[1])).code, 403, "menejer faqat o'z kassasiga");
+  assert.equal((await appCall(t, "undo", { id: r.data.id }, EMPS[1])).code, 404);
+  assert.equal((await t.call("GET /api/kassa/app/staff", { user: EMPS[1] })).data.items[0].total, null, "oylik jami faqat rahbarga");
+});
+
+test("ilova: «Materiali bormi?» — bot va CRM bilan bitta qoida; bir joyda javob berilsa botdagi savol yopiladi", async () => {
+  const mk = (x) => setup({ "uvix:orders": [O("a", "Aziz Mebel", 600000, x)] }), ord = (t) => t.read("uvix:orders")[0], pay = (t) => appCall(t, "income", { amount: 300000, key: "n:aziz mebel" });
+  let t = mk(), r = await pay(t); assert.deepEqual(r.data.has.map((x) => [x.id, x.name]), [["a", "Aziz Mebel"]]);
+  assert.equal((await appCall(t, "has", { id: "a", state: "sum" })).code, 400); assert.equal((await appCall(t, "has", { id: "a", state: "wait" })).code, 400);
+  const s = await appCall(t, "has", { id: "a", state: "sum", amount: 250000 }), c = mk(); await c.say("+300 000"); await c.tap("Aziz Mebel"); await c.tap("Izohsiz"); await c.tap("Bor", "adm", c.matQ()); await c.say("250 000");
+  const f = (o) => [o.materialSum, o.matHas, o.matNone, o.matAt]; assert.deepEqual(f(ord(t)), f(ord(c)), "botdagi javob bilan bir xil"); assert.equal(alive(t, "uvix:transactions").length, 0, "Pulda chiqim yozilmaydi");
+  assert.equal((await pay(t)).data.has.length, 0, "javob berilgan — qayta so'ralmaydi");
+  assert.equal((await appCall(t, "undo", { id: s.data.id })).code, 200); assert.deepEqual([ord(t).materialSum || 0, ord(t).matHas], [0, undefined]);
+  t = mk(); await t.say("+300 000"); await t.tap("Aziz Mebel"); await t.tap("Izohsiz"); const q = t.matQ(); assert.equal((await appCall(t, "has", { id: "a", state: "none" })).code, 200); assert.ok(ord(t).matNone); assert.match(t.last().text, /kassa ilovasida belgilandi/);
+  await t.tap("Bor", "adm", q); assert.match(t.last().text, /javob berib bo'lingan/); assert.ok(ord(t).matNone);
+  // Ilova savoli ochiq turganda CRMda javob berildi: o'sha asos
+  for (const x of [{ matNone: { at: "x" } }, { matHas: { at: "x" } }, { materialSum: 5 }]) { t = mk(x); const was = JSON.stringify(ord(t)), y = await appCall(t, "has", { id: "a", had: false, state: "sum", amount: 9 }); assert.deepEqual([y.code, JSON.stringify(ord(t)) === was], [409, true]); }
+  t = mk({ matHas: { at: "x" } }); assert.equal((await appCall(t, "has", { id: "a", had: true, state: "sum", amount: 9 })).code, 200); assert.equal(ord(t).materialSum, 9);
+  t = mk({ date: "2026-10-01" }); assert.equal((await pay(t)).data.has.length, 0, "eski ishning qarzida so'ralmaydi");
 });
