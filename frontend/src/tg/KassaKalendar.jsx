@@ -28,6 +28,7 @@ export default function KassaKalendar({ line, first, ver, onAdd, onPaid }) {
     <div className="ks-sc">
       <div className="ks-mh"><b>{OY[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</b><button type="button" className="ks-bk" aria-label="Oldingi oy" onClick={() => month(-1)}>{I.back}</button><button type="button" className="ks-bk" aria-label="Keyingi oy" disabled={addMonth(ym, 1) > cal.today.slice(0, 7)} onClick={() => month(1)}>{I.next}</button></div>
       <div className="ks-ms n"><span className="a">+{fmt(cal.month.in)}<small>oyda kirdi</small></span><span className="z">−{fmt(cal.month.out)}<small>oyda chiqdi</small></span></div>
+      {cal.closed && <div className="ks-cd" data-testid="tk-closed"><div className="ln" style={{ marginTop: 0 }}><span><b>{cal.closed.name} yopilgan</b><small>{cal.closed.text}</small></span><b className="n">{fmt(cal.closed.sum)}</b></div></div>}
       <div className="ks-cal">
         {["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"].map((x) => <span key={x}>{x}</span>)}
         {Array.from({ length: pad }, (_, i) => <span key={`p${i}`} />)}
@@ -55,7 +56,8 @@ export default function KassaKalendar({ line, first, ver, onAdd, onPaid }) {
         {D.entries.slice().reverse().map((e, i) => <Row key={i} e={e} />)}
         {!D.entries.length && !D.future && <p className="ks-nt l">Bu kunda pul harakati yo'q.</p>}
         {!D.future && (D.entries.length > 0 || D.count) && <p className="ks-nt l n">Ertalab {nb(D.open)}, oxirida {nb(D.count ? D.count.expected : D.expected)} bo'lishi kerak. {D.count ? `Sanalgani ${nb(D.count.counted)}${D.count.diff ? `, farqi ${sgn(D.count.diff)}${D.count.note ? ` (${D.count.note})` : ""}` : ", to'g'ri chiqqan"}.` : "Hali sanalmagan."}</p>}
-        {D.canAdd ? <div className="ks-ft" style={{ border: 0, background: "none", paddingBottom: 4 }}><button type="button" className="sec" data-testid="tk-add-in" onClick={() => onAdd("in", date)}>Shu kunga kirim</button><button type="button" className="sec" data-testid="tk-add-out" onClick={() => onAdd("out", date)}>Shu kunga rasxod</button></div> : !D.future && !cal.ro && <p className="ks-nt l">{cal.backDays} kundan eski. Yozuvni CRMda qo'shasiz.</p>}
+        {D.closed && !D.future && <p className="ks-nt l" data-testid="tk-day-closed">{D.closed} yopilgan. {D.canAdd ? "Yozuv shu oyga tushadi, keyingi oy o'zgarmaydi." : cal.ro ? "" : "Bu oyga faqat rahbar yozadi."}</p>}
+        {D.canAdd ? <div className="ks-ft" style={{ border: 0, background: "none", paddingBottom: 4 }}><button type="button" className="sec" data-testid="tk-add-in" onClick={() => onAdd("in", date)}>Shu kunga kirim</button><button type="button" className="sec" data-testid="tk-add-out" onClick={() => onAdd("out", date)}>Shu kunga rasxod</button></div> : !D.future && !cal.ro && !D.closed && <p className="ks-nt l">{cal.backDays} kundan eski. Yozuvni CRMda qo'shasiz.</p>}
       </>}
 
       {ins.alert && <div className="ks-cd" data-testid="tk-alert"><p style={{ color: "inherit" }}>{clean(ins.alert.text)}</p></div>}

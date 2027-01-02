@@ -12,6 +12,7 @@
 // Diqqat: bu faylda fs ishlatilmaydi (demo nusxasi uchun ESM'ga o'giriladi).
 
 const permsLib = require("./permissions");
+const { lockedFor } = require("./month-close");
 const KEY_APPROVALS = "uvix:approvals";
 const KEY_AUDIT = "uvix:audit";
 const AUDIT_MAX = 500;
@@ -45,7 +46,8 @@ function cleanNewPayment(p, user, now) {
  * Buyurtmalar ro'yxatini (yangi holat) serverdagi holat bilan solishtirib, qoidalarni qo'llaydi.
  * @returns {{ list: object[], violations: object[] }} violations — haqiqiy urinishlar (eskirgan nusxa emas)
  */
-function guardOrders(next, old, user, nowIso = new Date().toISOString()) {
+// shut(date) — shu sana yopilgan oydami (month-close.js): xodim u yerdagi kassaga tushgan to'lovga tega olmaydi
+function guardOrders(next, old, user, nowIso = new Date().toISOString(), shut = () => false) {
   if (!Array.isArray(next)) return { list: next, violations: [] };
   const admin = user?.role === "admin";
   // Rollar va huquqlar: rahbar bergan ruxsatlar (yo'q bo'lsa — eski qoidalar: hammasi so'rov bilan)
@@ -53,7 +55,7 @@ function guardOrders(next, old, user, nowIso = new Date().toISOString()) {
   const has = (k, need) => (P ? permsLib.can(P, k, need) : false);
   const f = {
     create: P ? has("orders.create") : true, edit: P ? P["orders.edit"] : "all", del: has("orders.delete", "direct"),
-    price: has("orders.price"), payAdd: P ? has("payments.add") : true, payEdit: has("payments.edit", "direct"),
+    price: has("orders.price"), payAdd: P ? has("payments.add") : true, payEdit: has("payments.edit", "direct"), shut,
   };
   const byId = new Map((Array.isArray(old) ? old : []).filter(Boolean).map((o) => [o.id, o]));
   const violations = [];
@@ -108,8 +110,9 @@ function cleanNewOrder(o, user, now, violations, f = {}) {
 
 function guardExisting(o, db, user, now, violations, f = {}) {
   const out = { ...o };
+  const closed = (p) => !!p && !!p.fact && !p.deletedAt && !!f.shut?.(p.date);
   // Buyurtmani o'chirish / tiklash
-  if (!db.deletedAt && o.deletedAt && f.del) {
+  if (!db.deletedAt && o.deletedAt && f.del && !(db.payments || []).some(closed)) {
     out.deletedAt = o.deletedAt; out.deletedBy = user.name; // huquq bor — so'rovsiz
   } else if (!db.deletedAt && o.deletedAt) {
     if (o.deletedBy === user.name) violations.push({ kind: "order_delete", order: db });
@@ -136,7 +139,7 @@ function guardExisting(o, db, user, now, violations, f = {}) {
     const ip = incMap.get(p.id);
     if (!ip) return p; // eskirgan nusxada yo'q — saqlab qolamiz
     const keepFact = (x) => { const y = { ...x }; if (p.fact) y.fact = p.fact; else delete y.fact; return y; };
-    if (f.payEdit && !sameMoney(ip, p) && (ip.editedAt || "") === (p.editedAt || "")) return keepFact({ ...ip, editedAt: now, editedBy: user.name, ...(ip.deletedAt ? { deletedBy: user.name } : {}) });
+    if (f.payEdit && !closed(p) && !(p.fact && f.shut?.(ip.date)) && !sameMoney(ip, p) && (ip.editedAt || "") === (p.editedAt || "")) return keepFact({ ...ip, editedAt: now, editedBy: user.name, ...(ip.deletedAt ? { deletedBy: user.name } : {}) });
     if (sameMoney(ip, p)) return ip.comment !== undefined && ip.comment !== p.comment ? { ...p, comment: String(ip.comment).slice(0, 300) } : p;
     if ((ip.editedAt || "") === (p.editedAt || "")) violations.push({ kind: ip.deletedAt && !p.deletedAt ? "payment_delete" : "payment_edit", order: db, payment: p, to: ip });
     return p;
@@ -312,6 +315,9 @@ module.exports = function registerMoneyGuard(app, { rolesCfg = () => ({}), getSt
       const orders = read("uvix:orders", []);
       const i = orders.findIndex((x) => x && x.id === r.orderId);
       const o = i >= 0 ? orders[i] : null;
+      // Yopilgan oydagi kassaga tushgan pul — faqat rahbar
+      const shut = (p) => p && p.fact && !p.deletedAt && lockedFor(read("uvix:transfers", []), req.user, p.date);
+      if (o && (r.kind === "order_delete" ? (o.payments || []).some(shut) : r.paymentId && (o.payments || []).some((p) => p && p.id === r.paymentId && shut(p)))) return res.status(403).json({ error: "month_closed", message: "Oy yopilgan — faqat rahbar tasdiqlaydi" });
       if (!o || o.deletedAt) return res.status(409).json({ error: "stale", message: "Buyurtma o'chirilgan yoki topilmadi — so'rovni rad eting" });
       let next = { ...o };
       if (r.kind === "payment_edit" || r.kind === "payment_delete") {

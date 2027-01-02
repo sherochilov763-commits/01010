@@ -761,6 +761,7 @@ require("./chat-link").registerChatLink(app, { chatLink, requireAuth, requireSta
 app.get("/api/pul-start", requireAuth, (req, res) => res.json({ start: paidRule.startFrom(getStmt) }));
 const cardSplitApi = require("./card-split")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi });
 const expenseLink = require("./expense-link")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
+const monthClose = require("./month-close");
 const cashBotApi = require("./cash-bot")(app, { atomic, getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, webAppUrl: () => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null), onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)),
   // Savollar (cash-ask.js): akkauntlar, rasmlar, buyurtma kvadrati (RIP), ovozli izoh, karta egasi
   expenseBind: expenseLink.bind, chats: () => chatStore.summaries(), avatars: (ids) => avatars.lookup(ids).avatars,
@@ -1303,6 +1304,8 @@ app.put("/api/me/background", requireAuth, (req, res) => {
 // server hozirgi ro'yxatga faqat shu xodim qo'shgan/o'zgartirgan/o'chirgan yozuvlarni qo'llaydi.
 const MERGE_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:audit", "uvix:customers", "uvix:transfers"]);
 const { guardTransfers } = require("./transfers-guard");
+const transfersNow = () => { try { return JSON.parse(getStmt.get("uvix:transfers")?.value || "[]"); } catch { return []; } };
+const shutFor = (user) => { const tr = transfersNow(); return (date) => monthClose.lockedFor(tr, user, date); };
 const MAX_ITEMS = { "uvix:audit": 500 };
 app.post("/api/kv/:key/merge", (req, res) => {
   const key = req.params.key;
@@ -1359,10 +1362,10 @@ app.post("/api/kv/:key/merge", (req, res) => {
     }
     let next = [...toStart, ...list, ...toEnd];
     if (key === "uvix:leads") next = guardLeadWorkStages(mergeLeadTaskState(next, oldValue ? JSON.parse(oldValue) : []), oldValue ? JSON.parse(oldValue) : [], JSON.parse(getStmt.get("uvix:orders")?.value || "[]"));
-    if (key === "uvix:transactions") next = guardTx(req, next, oldList);
-    if (key === "uvix:transfers") next = guardTransfers(next, oldList);
+    if (key === "uvix:transactions") next = monthClose.guardClosedTxs(guardTx(req, next, oldList), oldList, transfersNow(), req.user);
+    if (key === "uvix:transfers") next = monthClose.guardClosedTransfers(guardTransfers(next, oldList), oldList, req.user);
     if (key === "uvix:orders") {
-      const g = moneyGuard.guardOrders(next, oldList, req.user);
+      const g = moneyGuard.guardOrders(next, oldList, req.user, undefined, shutFor(req.user));
       violations = [...blocked.map((o) => ({ kind: "order_delete", order: o })), ...g.violations];
       next = mergeOrderState(g.list, oldList);
     }
@@ -1483,7 +1486,7 @@ app.put("/api/kv/:key", (req, res) => {
     try {
       const oldList = oldValue ? JSON.parse(oldValue) : [];
       const incoming = linesApi.mergeScopedPut(key, JSON.parse(value), oldList, req.scopeFor(key), oldList);
-      const g = moneyGuard.guardOrders(incoming, oldList, req.user);
+      const g = moneyGuard.guardOrders(incoming, oldList, req.user, undefined, shutFor(req.user));
       const merged = JSON.stringify(mergeOrderState(g.list, oldList));
       upsertStmt.run(key, merged);
       res.json({ key, rev: revOf(key), value: scopedValue(req, key, merged) });
@@ -1508,11 +1511,11 @@ app.put("/api/kv/:key", (req, res) => {
     // Butun ro'yxat (eski ochiq sahifa) — server/bot yozganlari o'chib ketmasin
     try {
       const old = oldValue ? JSON.parse(oldValue) : [];
-      value = JSON.stringify(guardTransfers(linesApi.mergeScopedPut(key, JSON.parse(value), old, req.scopeFor(key), []), old));
+      value = JSON.stringify(monthClose.guardClosedTransfers(guardTransfers(linesApi.mergeScopedPut(key, JSON.parse(value), old, req.scopeFor(key), []), old), old, req.user));
     } catch { return res.status(400).json({ error: "invalid_json" }); }
   }
   if (key === "uvix:transactions" && !isAdmin) {
-    try { value = JSON.stringify(guardTx(req, JSON.parse(value), oldValue ? JSON.parse(oldValue) : [])); } catch { return res.status(400).json({ error: "invalid_json" }); }
+    try { const was = oldValue ? JSON.parse(oldValue) : []; value = JSON.stringify(monthClose.guardClosedTxs(guardTx(req, JSON.parse(value), was), was, transfersNow(), req.user)); } catch { return res.status(400).json({ error: "invalid_json" }); }
   }
   upsertStmt.run(req.params.key, value);
   res.json({ key: req.params.key, rev: revOf(req.params.key), value: scopedValue(req, req.params.key, value) });
