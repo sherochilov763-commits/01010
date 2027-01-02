@@ -53,6 +53,12 @@ async def main():
         r = d.locator(f"[data-order-row='{o['orderNumber']}']")
         ok("qatorda to'lovlar bitta ustunda, qarz 300 000", await r.locator("[data-pay-line=ok]").count() == 2 and "300 000" in (await r.inner_text()).replace("\u00a0", " "), await r.inner_text())
         await d.screenshot(path=OUT + "cb_done.png")
+        # Boshlanish sanasidan oldingi buyurtma va yig'ilganlar bu ko'rinishda yo'q, Ro'yxatda qoladi
+        await d.evaluate("localStorage.setItem('uvix_cust_from','2026-11-01')"); await nav(d, "Pul"); await nav(d, "Buyurtmalar"); await d.locator("[data-view=customers]").click(); await d.wait_for_timeout(1200)
+        ok("boshlanish sanasigacha: blok yo'q, orqaga yurilmaydi", await d.locator("[data-customer]").count() == 0 and await d.locator("[data-month-nav=prev]").is_disabled() and await d.locator("[data-month-label]").get_attribute("data-month-label") == "2026-11")
+        await d.locator("[data-view=list]").click(); await d.wait_for_timeout(600)
+        ok("Ro'yxatda o'sha buyurtma turibdi", await d.locator(f"[data-order='{o['orderNumber']}']").count() == 1)
+        await d.evaluate("localStorage.setItem('uvix_cust_from','2000-01-01')"); await nav(d, "Pul"); await nav(d, "Buyurtmalar"); await d.locator("[data-view=customers]").click(); await d.wait_for_timeout(1000)
         async with d.expect_download() as dl: await T("orders-excel").click()
         f = OUT + "cb.xlsx"; await (await dl.value).save_as(f)
         import openpyxl
@@ -71,11 +77,6 @@ async def main():
             c, w = int(re.search(r"<xdr:col>(\d+)", a).group(1)), int(re.search(r"<xdr:row>(\d+)", a).group(1))
             if c == 1: face.setdefault(str(rows[w][1]).split("\n")[0], set()).add(z.read("xl/" + rel[re.search(r'r:embed="(\w+)"', a).group(1)]))
         ok("Excel: har mijozning hamma qatorida o'z avatari", len(face) >= 4 and all(len(v) == 1 for v in face.values()) and len({next(iter(v)) for v in face.values()}) == len(face), {k: len(v) for k, v in face.items()})
-        # Boshlanish sanasidan oldingi buyurtma va yig'ilganlar bu ko'rinishda yo'q, Ro'yxatda qoladi
-        await d.evaluate("localStorage.setItem('uvix_cust_from','2026-11-01')"); await nav(d, "Pul"); await nav(d, "Buyurtmalar"); await d.locator("[data-view=customers]").click(); await d.wait_for_timeout(1200)
-        ok("boshlanish sanasigacha: blok yo'q, orqaga yurilmaydi", await d.locator("[data-customer]").count() == 0 and await d.locator("[data-month-nav=prev]").is_disabled() and await d.locator("[data-month-label]").get_attribute("data-month-label") == "2026-11")
-        await d.locator("[data-view=list]").click(); await d.wait_for_timeout(600)
-        ok("Ro'yxatda o'sha buyurtma turibdi", await d.locator(f"[data-order='{o['orderNumber']}']").count() == 1)
         ph = await (await b.new_context(viewport={"width": 390, "height": 844}, timezone_id="Asia/Tashkent", has_touch=True, is_mobile=True)).new_page(); ph.on("pageerror", lambda e: errs.append("M:" + str(e)))
         await mob_login(ph, "Administrator", "0000"); await ph.locator(".uvix-bottomnav [data-tab=orders]").click(); await ph.wait_for_timeout(900)
         await ph.locator("[data-view=customers]").click(); await ph.wait_for_timeout(1000); await ph.locator("[data-customer='Zarina Vitraj']").click(); await ph.wait_for_timeout(400)
