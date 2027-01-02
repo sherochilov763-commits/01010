@@ -56,3 +56,28 @@ export async function readPaymeFile(file) {
   try { wb = lib.read(new Uint8Array(await file.arrayBuffer()), { type: "array" }); } catch { throw fail("Fayl ochilmadi. Payme'dan Excel (.xlsx) ko'rinishida yuklab oling"); }
   return parseGrid(lib.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" }));
 }
+
+// ---- Pulga rasxod qilib o'tkazish ----
+// Tur → Puldagi kategoriya (birinchi taklif). Do'kon va Boshqa — har safar o'zi tanlaydi.
+const GUESS = { kraska: [["Kraska"], ["UV kraska"]], material: [["Material"], []], oylik: [["Xodimlar"], ["Oylik"]], taksi: [["Logistika"], ["Taxi", "Taksi"]], ai: [["Dastur va servislar"], ["AI"]], reklama: [["Marketing"], ["Reklama"]] };
+const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+export function catOfKind(kind, map, categories) {
+  const live = (v) => (v?.category && categories[v.category] ? { category: v.category, subcategory: (categories[v.category] || []).includes(v.subcategory) ? v.subcategory : "" } : null);
+  if (map?.[kind]) return live(map[kind]);
+  const g = GUESS[kind]; if (!g) return null;
+  const c = Object.keys(categories).find((x) => g[0].some((y) => same(x, y))); if (!c) return null;
+  return { category: c, subcategory: (categories[c] || []).find((x) => g[1].some((y) => same(x, y))) || "" };
+}
+// Har chiqim bitta guruhda: guruhlar yig'indisi doim kartadan jami chiqqanga teng
+//   go tayyor · type turi aniq emas · sim Pulda o'xshashi bor · miss xabari kelmagan · diff summasi boshqa · busy shaxsiy/buyurtma · apart naqd/konvertatsiya · had Pulda yozilgan · sent shu yerdan o'tgan
+export const GROUPS = ["go", "type", "sim", "miss", "diff", "busy", "apart", "sent", "had"];
+export function groupOut(rows, { map = {}, categories = {}, free = new Set() } = {}) {
+  const g = Object.fromEntries(GROUPS.map((k) => [k, []]));
+  for (const r of rows) {
+    if (r.in) continue;
+    const cat = r.cat && categories[r.cat.category] ? r.cat : catOfKind(r.kd, map, categories), e = r.exp || { k: "free" }, x = { ...r, cat };
+    const k = e.k === "sent" || e.k === "link" ? "sent" : e.k === "had" ? "had" : e.k === "busy" ? "busy" : isApart(r.kd) ? "apart" : r.st === "miss" ? "miss" : r.st === "diff" ? "diff" : e.sim && !free.has(r.id) ? "sim" : !cat ? "type" : "go";
+    g[k].push(x);
+  }
+  return g;
+}

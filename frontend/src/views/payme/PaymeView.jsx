@@ -5,6 +5,7 @@ import { Check, ChevronLeft, ChevronRight, FileSpreadsheet, Lock, Upload } from 
 import { Button, Modal } from "../../components/ui.jsx";
 import { fetchPayme, paymeReq } from "../../storage.js";
 import { KINDS, isApart, kindOf, readPaymeFile } from "../../lib/payme.js";
+import { ToPul, TP_CSS } from "./ToPul.jsx";
 import { todayStr } from "../../lib/format.js";
 import { THEME } from "../../theme.js";
 
@@ -40,7 +41,7 @@ const CSS = `
 @container (max-width:900px){.pm-two{grid-template-columns:minmax(0,1fr)}.pm-ls{max-height:none}}
 @container (max-width:640px){.pm-fig{grid-template-columns:1fr 1fr}.pm-fig div{padding:10px 12px}.pm-fig div+div{border:0}.pm-fig b{font-size:16px}.pm-fig div:first-child b{font-size:18px}.pm-c{padding:10px}.pm-g{gap:3px}.pm-d{min-height:64px;padding:4px!important}.pm-d b{font-size:12.5px}.pm-d em{display:none}.pm-sv{grid-template-columns:minmax(0,1fr)}.pm-sv.hd{display:none}.pm-seg button{min-height:42px}}`;
 
-export function PaymeView({ showToast }) {
+export function PaymeView({ showToast, categories = {}, onTxRefresh = null }) {
   const [data, setData] = useState(null), [err, setErr] = useState(""), [busy, setBusy] = useState("");
   const [card, setCardRaw] = useState(() => { try { return localStorage.getItem(K_CARD) || ""; } catch { return ""; } });
   const [tab, setTab] = useState("cal"), [f, setF] = useState("miss"), [inc, setInc] = useState(false), [ask, setAsk] = useState("");
@@ -55,6 +56,9 @@ export function PaymeView({ showToast }) {
   useEffect(() => { if (!data || !no || placed.current === no) return; placed.current = no; const l = mine.map((r) => r.d.slice(0, 7)).sort().at(-1); setMonth(l || todayStr().slice(0, 7)); }, [data, no, mine]);
   const rows = useMemo(() => mine.filter((r) => r.d.startsWith(month)), [mine, month]), only = useMemo(() => (data?.only || []).filter((t) => t.card === no && t.d.startsWith(month)), [data, no, month]);
   const act = async (key, path, method, body, done) => { setBusy(key); setErr(""); try { const r = await paymeReq(path, method, body); if (r.rows) setData(r); done?.(r); } catch (e) { setErr(e.message); } setBusy(""); };
+
+  // Kategoriya: turga yoki bitta to'lovga. Ekranda darhol, serverda saqlanadi
+  const setCat = (v) => { const val = v.category ? { category: v.category, subcategory: v.subcategory } : null; setData((d) => (v.kind ? { ...d, map: { ...d.map, [v.kind]: val || { category: "", subcategory: "" } } } : { ...d, rows: d.rows.map((x) => (x.id === v.id ? { ...x, cat: val } : x)) })); paymeReq("cat", "PUT", v).catch((e) => { setErr(e.message); load(); }); };
 
   const dark = THEME.isDark, vars = { "--tx": THEME.text, "--mu": THEME.mutedDark || THEME.muted, "--cd": THEME.card, "--sf": THEME.bg, "--ch": THEME.chip, "--on": dark ? "#4A4A50" : THEME.card, "--ln": THEME.border, "--ac": dark ? "#3b7bea" : "#1f5fd6", "--acx": dark ? "#8DB8FF" : "#1f5fd6", "--gr": THEME.greenText, "--am": dark ? "#F0C277" : "#8A4B00", "--amb": dark ? "rgba(224,162,58,.16)" : "#FDF3E3", fontFamily: THEME.font };
   if (!data) return <div className="pm" style={vars}><style>{CSS}</style><div className="pm-c pm-em" role="status">{err || "Yuklanmoqda…"}{err && <Button onClick={load}>Qayta urinish</Button>}</div></div>;
@@ -125,19 +129,20 @@ export function PaymeView({ showToast }) {
     </section>;
   }
 
-  return <div className="pm" style={vars} data-testid="payme-view"><style>{CSS}</style>
+  return <div className="pm" style={vars} data-testid="payme-view"><style>{CSS + TP_CSS}</style>
     <div className="pm-top">
       <div className="pm-seg" role="group" aria-label="Karta" data-testid="pm-cards">{data.cards.map((c) => <button key={c.card} type="button" data-pm-card={c.card} aria-pressed={c.card === no} onClick={() => setCard(c.card)}>{name(c)}{c.miss > 0 && <span className="pm-n" title="Xabari kelmagan to'lovlar">{c.miss}</span>}</button>)}</div>
       {edit && <div className="pm-act"><Button variant="ghost" data-testid="pm-who" onClick={() => setAsk("who")}><Lock size={15} /> {data.who === "me" ? "Faqat siz ko'rasiz" : WHO.find((w) => w[0] === data.who)[1]}</Button><Button data-testid="pm-up" onClick={() => setAsk("up")}><Upload size={15} /> Payme Excel yuklash</Button></div>}
     </div>
-    <div className="pm-tabs" role="tablist">{[["cal", "Kalendar"], ["sv", "Pul bilan sverka"]].map(([k, l]) => <button key={k} type="button" role="tab" data-pm-tab={k} aria-selected={tab === k} onClick={() => setTab(k)}>{l}{k === "sv" && cur.miss > 0 && <span className="pm-n">{cur.miss}</span>}</button>)}</div>
+    <div className="pm-tabs" role="tablist">{[["cal", "Kalendar"], ["sv", "Pul bilan sverka"], ...(edit ? [["tp", "Pulga o'tkazish"]] : [])].map(([k, l]) => <button key={k} type="button" role="tab" data-pm-tab={k} aria-selected={tab === k} onClick={() => setTab(k)}>{l}{k === "sv" && cur.miss > 0 && <span className="pm-n">{cur.miss}</span>}</button>)}</div>
     {err && <div role="alert" className="pm-warn" style={{ marginTop: 12, marginBottom: 0 }}>{err}</div>}
     {!mine.length ? <div className="pm-c pm-em" style={{ marginTop: 14 }} data-testid="pm-empty"><FileSpreadsheet size={30} /><b>{name(cur)} uchun hali Payme Excel yuklanmagan</b>{edit && <Button onClick={() => setAsk("up")}><Upload size={15} /> Payme Excel yuklash</Button>}</div> : <>
       <div className="pm-bar"><div className="pm-mon"><button type="button" aria-label="Oldingi oy" data-pm-nav="-1" onClick={() => go(-1)}><ChevronLeft size={17} /></button><b data-testid="pm-month">{M[mo - 1]} {y}</b><button type="button" aria-label="Keyingi oy" data-pm-nav="1" onClick={() => go(1)}><ChevronRight size={17} /></button></div>
         {tab === "cal" && <label className="pm-tg"><input type="checkbox" checked={inc} onChange={(e) => setInc(e.target.checked)} />Kirim ham ko'rinsin</label>}</div>
       {warn && <div className="pm-warn" data-testid="pm-warn">{warn}</div>}
+      {tab === "tp" ? <ToPul key={`${no}|${month}`} rows={rows} data={data} categories={categories} busy={busy} act={act} setCat={setCat} som={som} add={add} dl={dl} showToast={showToast} onTxRefresh={onTxRefresh} period={`${M[mo - 1]} ${y}, karta ••${no}`} /> : <>
       <div className="pm-fig" data-testid="pm-figs">{figs.map(([a, b, c]) => <div key={a}><span>{a}</span><b>{b}</b>{c && <small>{c}</small>}</div>)}</div>
-      {tab === "cal" ? calendar() : sverka()}</>}
+      {tab === "cal" ? calendar() : sverka()}</>}</>}
     {ask === "up" && <UploadModal data={data} card={no} onClose={() => setAsk("")} onData={(d, c) => { setData(d); setCard(c); placed.current = ""; }} />}
     {ask === "who" && <Modal title="Bu bo'limni kim ko'radi" onClose={() => setAsk("")} width={400}><div role="radiogroup" style={{ display: "grid", gap: 6 }}>{WHO.map(([k, l, h]) => <button key={k} type="button" role="radio" aria-checked={data.who === k} data-pm-who={k} disabled={!!busy} onClick={() => act("who", "who", "PUT", { who: k }, () => { setData((d) => ({ ...d, who: k })); setAsk(""); })}
       style={{ display: "grid", gridTemplateColumns: "20px 1fr", gap: "2px 8px", textAlign: "left", padding: 11, borderRadius: 9, border: `1px solid ${data.who === k ? THEME.violet : THEME.border}`, background: "none", color: THEME.text, font: "inherit", cursor: "pointer" }}><Check size={16} style={{ visibility: data.who === k ? "visible" : "hidden" }} /><b>{l}</b><small style={{ gridColumn: 2, color: THEME.muted, fontSize: 13 }}>{h}</small></button>)}</div></Modal>}

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { kindOf, parseGrid } from "../../frontend/src/lib/payme.js";
+import { GROUPS, catOfKind, groupOut, kindOf, parseGrid } from "../../frontend/src/lib/payme.js";
 const breq = createRequire(new URL("../../backend/package.json", import.meta.url));
 const { createAtomic } = breq("./atomic.js"), Database = breq("better-sqlite3");
 const H = ["Дата платежа", "Время платежа", "Тип операции", "Имя поставщика", "Сумма платежа", "Состояние чека", "Комментарий к платежу", "Категория", "Номер карты"];
@@ -63,4 +63,44 @@ test("kim ko'radi: birinchi yuklagan egasi; yuklashni qaytarish; oradagi kunlar"
   await t.call("PUT /api/payme/who", { who: "managers" }); assert.deepEqual([await see("b"), await see("m")], [true, true]); assert.equal((await t.call("POST /api/payme/to-pul", { ids: ["x"] }, "m")).code, 403);
   const b = (await imp(t, "8313", L("10-12-2026", "10:00", 3))).data; assert.deepEqual(b.cards[0].spans, [["2026-12-01", "2026-12-05"], ["2026-12-10", "2026-12-10"]]);
   const u = (await t.call("POST /api/payme/import/undo", {})).data; assert.deepEqual([u.removed, u.rows.length, u.cards[0].spans.length], [1, 2, 1]);
+});
+
+const TX = (t) => (t.read("uvix:transactions") || []).filter((x) => !x.deletedAt), CATS = { Kraska: ["UV kraska"], Material: ["MDF"], Xodimlar: ["Oylik"], Logistika: ["Taxi"], Boshqa: [] };
+const grp = (d) => groupOut(d.rows.map((r) => ({ ...r, kd: r.in ? "kirim" : r.kind || kindOf(r) })), { map: d.map, categories: CATS });
+test("Pulga rasxod: izoh va kategoriya bilan, bir marta; qayta yuklash va qayta bosish ikkinchisini yozmaydi; qaytarish", async () => {
+  const t = setup(); t.put("uvix:cardTx", { items: [T("1", "2026-12-20T10:16", 50000), T("2", "2026-12-21T09:00", 70000), T("3", "2026-12-22T09:00", 90000), { ...T("4", "2026-12-23T09:00", 11000), personal: true }, { ...T("5", "2026-12-24T09:00", 12000), txId: "old", txIds: ["old"] }, { ...T("6", "2026-12-24T12:00", 13000), txId: "x1", txIds: ["x1"] }], cards: {} });
+  t.put("uvix:transactions", [{ id: "old", type: "chiqim", date: "2026-12-24", amount: 12000, category: "Boshqa", note: "qo'lda" }, { id: "x1", type: "chiqim", date: "2026-12-24", amount: 13000, deletedAt: "z" }]);
+  const file = [L("20-12-2026", "10:15", 50000, { c: "kraska qora" }), L("21-12-2026", "09:00", 70000, { k: "Наличные" }), L("22-12-2026", "09:00", 90000, { k: "Магазин" }), L("23-12-2026", "09:00", 11000), L("24-12-2026", "09:00", 12000), L("24-12-2026", "12:00", 13000), L("25-12-2026", "09:00", 5000, { c: "taksi" }), L("25-12-2026", "10:00", 777, { in: 1 })];
+  const a = (await imp(t, "8313", ...file)).data, g = grp(a), ids = (k) => g[k].map((r) => r.s);
+  assert.deepEqual([ids("go"), ids("type"), ids("apart"), ids("busy"), ids("had"), ids("miss")], [[50000], [90000], [70000], [11000, 13000], [12000], [5000]]);
+  assert.equal(GROUPS.flatMap((k) => g[k]).reduce((x, r) => x + r.s, 0), a.rows.filter((r) => !r.in).reduce((x, r) => x + r.s, 0));
+  assert.deepEqual(g.go[0].cat, { category: "Kraska", subcategory: "UV kraska" }); assert.equal(catOfKind("oylik", { oylik: { category: "", subcategory: "" } }, CATS), null);
+  const items = a.rows.map((r) => ({ id: r.id, category: "Kraska", subcategory: "UV kraska" })), before = t.read("uvix:transactions").length;
+  const r = (await t.call("POST /api/payme/to-expense", { items, line: "UVIXPRINT" })).data; assert.deepEqual([r.added, r.sum], [2, 140000]);
+  const made = TX(t).find((x) => x.amount === 50000); assert.deepEqual([made.date, made.category, made.subcategory, made.paymentType, made.line, made.paidFrom, made.note], ["2026-12-20", "Kraska", "UV kraska", "karta", "UVIXPRINT", "UVIXPRINT", "kraska qora · Do'kon · karta ••8313"]);
+  assert.equal(t.read("uvix:transactions").length, before + 2); assert.equal(TX(t).find((x) => x.id === "old").note, "qo'lda");
+  assert.equal((await t.call("POST /api/payme/to-expense", { items })).code, 409); await imp(t, "8313", ...file); assert.equal((await t.call("POST /api/payme/to-expense", { items })).code, 409); assert.equal(TX(t).length, 3);
+  // karta yozuvidagi bog'lanish yo'qolsa ham — shu to'lovdan yozilgan rasxod bor, ikkinchisi yozilmaydi
+  const c = t.read("uvix:cardTx"); t.put("uvix:cardTx", { ...c, items: c.items.map((x) => (x.id === "1" ? { ...x, txId: null, txIds: null } : x)) }); assert.equal((await t.call("POST /api/payme/to-expense", { items })).code, 409); t.put("uvix:cardTx", c);
+  const u = (await t.call("POST /api/payme/from-expense", { ids: r.ids })).data; assert.equal(u.removed, 2); assert.deepEqual(TX(t).map((x) => x.id), ["old"]); assert.deepEqual(grp(u).go.map((x) => x.s), [50000]);
+  assert.equal((await t.call("POST /api/payme/to-expense", { items }, "m")).code, 403);
+});
+test("Pulda o'xshash rasxod bo'lsa so'raydi; «O'sha rasxod» bog'laydi; farqli summa tasdiqdan keyin Puldagi summa bilan; kategoriya saqlanadi", async () => {
+  const t = setup(); t.put("uvix:cardTx", { items: [T("1", "2026-12-20T10:16", 50000), T("2", "2026-12-20T12:00", 50000), T("3", "2026-12-21T12:03", 102000)], cards: {} });
+  t.put("uvix:transactions", [{ id: "h", type: "chiqim", date: "2026-12-21", amount: 50000, category: "Material", note: "MDF", paymentType: "naqd" }]);
+  let d = (await imp(t, "8313", L("20-12-2026", "10:15", 50000), L("20-12-2026", "12:00", 50000), L("21-12-2026", "12:00", 100000))).data; let g = grp(d);
+  assert.deepEqual([g.sim.length, g.type.length, g.diff.length], [1, 1, 1]); const id = g.sim[0].id, other = g.type[0].id, df = g.diff[0].id, w = (i, x) => ({ id: i, category: "Boshqa", ...x });
+  const r = (await t.call("POST /api/payme/to-expense", { items: [w(id), w(other), w(df)] })).data; assert.deepEqual([r.added, r.left, r.ids], [1, 2, [other]]);
+  d = (await t.call("PUT /api/payme/link-expense", { id, txId: "h" })).data; assert.equal(grp(d).sent.length, 2); assert.equal(TX(t).length, 2); assert.equal((await t.call("PUT /api/payme/link-expense", { id, txId: "h" })).code, 409);
+  assert.equal((await t.call("POST /api/payme/to-expense", { items: [w(id, { free: true })] })).code, 409);
+  d = (await t.call("PUT /api/payme/link-expense", { id, txId: null })).data; assert.equal(grp(d).sim.length, 1); assert.equal(TX(t).length, 2);
+  assert.equal((await t.call("POST /api/payme/to-expense", { items: [w(id, { free: true })] })).data.added, 1);
+  await t.call("PUT /api/payme/agree", { id: df }); await t.call("POST /api/payme/to-expense", { items: [w(df)] }); assert.ok(TX(t).some((x) => x.amount === 102000 && x.paymeId === df));
+  await t.call("PUT /api/payme/cat", { kind: "dokon", category: "Material", subcategory: "MDF" }); await t.call("PUT /api/payme/cat", { id, category: "Boshqa" }); d = (await t.call("GET /api/payme", {})).data;
+  assert.deepEqual([d.map.dokon, d.rows.find((x) => x.id === id).cat], [{ category: "Material", subcategory: "MDF" }, { category: "Boshqa", subcategory: "" }]);
+  assert.equal((await t.call("PUT /api/payme/cat", { kind: "zz", category: "A" })).code, 400);
+});
+test("menejer ko'rsa ham rasxod holati ko'rinmaydi", async () => {
+  const t = setup(); t.put("uvix:cardTx", { items: [T("1", "2026-12-20T10:16", 50000)], cards: {} }); await imp(t, "8313", L("20-12-2026", "10:15", 50000)); await t.call("PUT /api/payme/who", { who: "managers" });
+  assert.equal((await t.call("GET /api/payme", {}, "m")).data.rows[0].exp, undefined);
 });

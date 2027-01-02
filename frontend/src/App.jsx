@@ -1484,7 +1484,7 @@ function AppInner() {
               <PaintView currentUser={currentUser} isAdmin={isAdmin} orders={myOrders} categories={categories}
                 onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} />
             )}
-            {view === "payme" && navCfg.can("payme") && <PaymeView showToast={showToast} />}
+            {view === "payme" && navCfg.can("payme") && <PaymeView showToast={showToast} categories={categories} onTxRefresh={refreshTransactions} />}
             {view === "rip" && navCfg.can("rip") && <RipArchiveView orders={activeOrders} leads={leads} profiles={customers} admin={isAdmin} showToast={showToast} />}
             {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} />}
             {navView === "card" && isAdmin && (
