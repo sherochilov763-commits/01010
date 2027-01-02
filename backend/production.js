@@ -117,6 +117,11 @@ function mergeOrderState(incoming, current) {
       out.prodStage = db.prodStage; out.prodAt = db.prodAt; out.readyAt = db.readyAt; out.deliveredAt = db.deliveredAt;
     }
     for (const f of ["leadId", "groupId", "groupIdx", "groupSize", "quoteNo"]) if (db[f] != null && out[f] == null) { touch(); out[f] = db[f]; }
+    // «Mijoz bo'yicha» ichida o'zgartirilgan nom va narxlar (order-money.js) — eskirgan nusxa bosib ketmaydi
+    if (db.moneyAt && (!out.moneyAt || db.moneyAt > out.moneyAt)) {
+      touch();
+      for (const f of ["title", "agreementUzs", "prevAgreementUzs", "totalAt", "printRate", "printUsd", "moneyAt"]) if (db[f] === undefined) delete out[f]; else out[f] = db[f];
+    }
     // Server kiritgan (umumiy/smeta) to'lovlar — eskirgan nusxada bo'lmasa ham yo'qolmaydi
     const incIds = new Set((out.payments || []).map((p) => p && p.id));
     const purged = new Set(out.purgedPaymentIds || []);

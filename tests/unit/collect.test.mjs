@@ -54,7 +54,7 @@ test("fayl yozilmasa yoki summa kam bo'lsa — hammasi orqaga qaytadi", async ()
   assert.equal((await make(t, { price: 1000000 })).code, 400); assert.equal(t.dump(), d);
   assert.equal((await make(t, { line: "UVONYX" })).code, 400, "naqd boshqa kassada"); assert.equal(t.dump(), d);
   t.s.ripFail = true; assert.equal((await make(t)).code, 500); assert.equal(t.dump(), d);
-  t.s.ripFail = false; assert.equal((await make(t, { title: " " })).code, 400); assert.equal((await make(t, { files: [4] })).code, 409);
+  t.s.ripFail = false; assert.equal((await make(t, { price: 0 })).code, 400); assert.equal((await make(t, { files: [4] })).code, 409);
 });
 test("faqat belgilangani o'tadi, qolgani keyingisiga qoladi; bog'langan pulni mijozga bog'lab bo'lmaydi", async () => {
   const t = setup(); await hold(t); assert.equal((await make(t, { files: [1], pays: [{ src: "card", id: "c1" }] })).code, 200);

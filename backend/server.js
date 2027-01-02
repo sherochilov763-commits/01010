@@ -762,6 +762,8 @@ const cashBotApi = require("./cash-bot")(app, { atomic, getStmt, upsertStmt, rea
   cardChat: (slot) => { try { const k = slot === "CARD" ? "uvix:cardTgSession" : slot === "CARD2" ? "uvix:cardTgSession:CARD2" : null; return k ? JSON.parse(getStmt.get(k)?.value || "null")?.user?.id || null : tgByLine(slot).getStatus()?.me?.id || null; } catch { return null; } } });
 // «Karta rasxodlari» (Payme Excel) — alohida bo'lim, Pul bilan faqat solishtiriladi
 require("./payme")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, readEmployees });
+// Buyurtmalar «Mijoz bo'yicha»: ish nomi, kelishilgan narx va 1 m² print narxini joyida yozish
+require("./order-money")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, getFx: fx.current });
 // Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan fayl va pullar, ulardan buyurtma ochish
 require("./collect")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi, rip: ripArchive, splitCard: cardSplitApi.split, splitCash: cashBotApi.splitIncome });
 

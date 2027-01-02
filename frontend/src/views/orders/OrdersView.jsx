@@ -189,7 +189,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       const words = search.toLowerCase().split(/\s+/).filter(Boolean);
       if (words.length === 1 && (o.groupId || "").toLowerCase() === words[0]) return true;
       const c = custByKey.get(custKey(o.customer));
-      const hay = [o.customer, o.orderNumber, o.title, o.place, o.materialType, o.manager, o.note, c?.phone, String(o.agreementUzs || ""), o.groupId].join(" ").toLowerCase();
+      const hay = [o.customer, o.orderNumber, o.title, o.place, o.materialType, o.manager, o.note, c?.phone, String(o.agreementUzs || ""), o.groupId, ...(customerMode ? (ripBy[o.id] || []).map((j) => j.name) : [])].join(" ").toLowerCase();
       const digits = hay.replace(/[\s+()-]/g, "");
       return words.every((w) => hay.includes(w) || (/^[\d\s+()-]+$/.test(w) && digits.includes(w.replace(/[\s+()-]/g, ""))));
     });
@@ -432,6 +432,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   function renderCustomers() {
     return <CustomerBlocks groups={custGroups(gp.pageItems)} width={custW} boxRef={custBoxRef} isMobile={isMobile} isAdmin={isAdmin} line={line === "UVONYX" ? "UVONYX" : "UVIXPRINT"} canPickLine={line === "all"} expanded={expanded} setExpanded={setExpanded} forceOpen={!!stageF} sort={custSort} setSort={setCustSort}
       chatOf={chatOf} stageOf={stageOf} stageLabel={(o, st) => PROD_LABEL[st] || ""} ripBy={ripBy} chalaBy={chalaBy} areaOf={areaOf} splitIdx={splitIdx} selectedId={selected?.id}
+      dayOf={custDayOf} transactions={transactions} canMoney={isAdmin || can("orders.profit")} monthly={!!effMonth} showToast={showToast} onSaved={(o) => onServerChange?.({ orders: [o] })}
       onOpen={(o) => (isMobile ? openSheet(o) : setSelectedId(selected?.id === o.id ? null : o.id))} onBatch={(g) => setBatchFor({ name: g.name, orders: g.payable })}
       onCreated={async (r) => { const k = custKey(r.order.customer); setExpanded((x) => new Set([...x, custByKey.get(k)?.id || `k:${k}`])); await Promise.all([onServerChange?.({ orders: [r.order], lead: r.leads?.[0] }), reloadRip(), reloadCollect()]); if (effMonth && !String(r.order.date).startsWith(effMonth)) setMonth(String(r.order.date) >= custFrom ? String(r.order.date).slice(0, 7) : null); showToast?.(`Buyurtma ${r.order.orderNumber} ochildi`); }} />;
   }

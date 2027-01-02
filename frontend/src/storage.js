@@ -967,6 +967,7 @@ export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").the
 // Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan, hali buyurtma bo'lmagan fayl va pullar
 export const fetchCollect = () => apiReq("/collect");
 export const holdIncome = (src, id, chat) => apiReq("/collect/hold", "PUT", { src, id, chat });
+export const saveOrderMoney = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/money`, "PUT", body);
 export const orderFromCollected = (body) => apiReq("/collect/order", "POST", body);
 // «Karta rasxodlari» (Payme Excel) — alohida bo'lim
 export const fetchPaymeAccess = () => apiReq("/payme/access");
