@@ -47,10 +47,9 @@ async def main():
         await nav(d, "Kassalar"); await d.wait_for_timeout(900); ok("yangi oy o'zgarmadi", num(await tot.inner_text()) == 2650000, await tot.inner_text())
         r = api("/api/kassa/close?month=" + PREV, token=adm); ok("yopilgan oy summasi yangilandi", r["sums"]["UVIXPRINT"]["naqd"] == 4750000, r)
         # telefon
-        mctx = await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, timezone_id="Asia/Tashkent", storage_state=await d.context.storage_state())
+        mctx = await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, timezone_id="Asia/Tashkent")
         m = await mctx.new_page(); m.on("pageerror", lambda e: errs.append("M:" + str(e)))
-        await m.goto(d.url); await m.wait_for_timeout(1800)
-        if await m.locator("[data-testid=kassa-hero-total]").count() == 0: await mob_login(m, "Administrator", "0000"); await nav(m, "Kassalar"); await m.wait_for_timeout(1000)
+        await mob_login(m, "Administrator", "0000"); await m.wait_for_timeout(2000); await nav(m, "Kassalar"); await m.wait_for_timeout(1200)
         ok("telefon: yangi oy va o'tgan oy tugmasi", num((await m.locator("[data-testid=kassa-hero-total]").inner_text()).split("so")[0]) == 2650000 and await m.locator("[data-testid=hero-prev]").count() == 1)
         await m.screenshot(path=OUT + "mc_phone.png"); await m.locator("[data-testid=hero-prev]").click(); await m.wait_for_timeout(500); await m.screenshot(path=OUT + "mc_phone_closed.png")
         ok("telefon: yon tomonga surilmaydi", await m.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
