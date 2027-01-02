@@ -1039,6 +1039,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     touch(emp, r.kind === "pay" ? null : r.line, d.tplId, d.amount);
     await showSaved(chatId, emp, r, pay.afterText(chatId, emp, d));
     if (r.kind === "pay" && r.due > 0) await askPromise(chatId, r.orderId, r.due);
+    if (r.kind === "pay") await ask.askHas(chatId, emp, r.orderId);
     if (r.kind === "exp" && !d.tplId) await maybeSuggest(chatId, d);
     if (r.kind === "exp") await askMaterial(chatId, emp, r.id);
   }
@@ -1370,11 +1371,12 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
           if (d.date) reconcile(d.line, d.date);
           await say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\n${esc(r.order.orderNumber)} · ${esc(r.order.customer)} — qarz qoldi ${fmt(r.due)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`);
           if (r.due > 0) await askPromise(chatId, r.order.id, r.due);
-          return;
+          return ask.askHas(chatId, emp, r.order.id);
         }
         if (d.kind === "new") {
           const r = quotes.createBareOrder({ customer: d.name, telegramUsername: d.tg, price: d.price, paid: d.amount, stage: d.stage, manager: d.manager, line: d.line, user: emp, comment: "Kassa boti" });
           await say(chatId, `✅ Tayyor!\n• CRM'da mijoz va lid ochildi: <b>${esc(r.order.customer)}</b>\n• Buyurtma <b>${esc(r.order.orderNumber)}</b> yaratildi\n• ${NAME[d.line]} naqdga kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>\n\n📝 Smetani ilovada to'ldiring: Buyurtmalar → ${esc(r.order.orderNumber)} → Tahrirlash.`);
+          if (d.amount > 0) await ask.askHas(chatId, emp, r.order.id);
           return afterNewCustomer(chatId, emp, r.lead, d);
         }
         if (d.kind === "income") { recordIncome({ line: d.line, amount: d.amount, note: d.note, user: emp, date: d.date }); if (d.date) reconcile(d.line, d.date); return say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`); }

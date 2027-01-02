@@ -27,7 +27,8 @@ function setup({ orders = [], settings = {}, link = null } = {}) {
   const app = { get: reg("GET"), put: reg("PUT"), post: reg("POST"), delete: reg("DELETE") };
   const msgs = []; const handlers = []; const dm = [];
   const bot = {
-    api: async (m, b) => { if (m === "sendMessage" || m === "editMessageText") msgs.push(b); return {}; },
+    // «Materiali bormi?» savoli alohida sinaladi (cash-ask.test.mjs) — bu yerda ro'yxatga olinmaydi
+    api: async (m, b) => { if ((m === "sendMessage" || m === "editMessageText") && !/materiali bormi\?/.test(b.text || "")) msgs.push(b); return {}; },
     onMessage: (fn, first) => (first ? handlers.unshift(fn) : handlers.push(fn)),
     sendToEmployee: async (id, text, extra) => { dm.push({ id, text, extra }); return true; },
     isLinked: (id) => id !== "op",

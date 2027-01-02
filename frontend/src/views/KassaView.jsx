@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, ChevronDown, C
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
 import { saveTransfers, setTransfersLocal, useTransfers } from "../lib/transfers.js";
-import { bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, fetchPaySuggest, linkCashIncome, unlinkCashIncome, markCardTx, restoreIncome, saveCashCount } from "../storage.js";
+import { askMaterial, bulkMarkCardTx, deleteIncome, editIncome, fetchCardTx, fetchCashDay, fetchPaySuggest, linkCashIncome, unlinkCashIncome, markCardTx, restoreIncome, saveCashCount } from "../storage.js";
 import { SverkaView } from "./pul/SverkaView.jsx";
 import { BindChatModal } from "./pul/BindChatModal.jsx";
 import { liveSplit, splitRest } from "../lib/cardSplit.js";
@@ -355,7 +355,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       const pend = s.paymentId && (o.payments || []).find((p) => p.id === s.paymentId && !p.deletedAt && !p.fact);
       if (pend) {
         put(await mark(pend.id));
-        onConfirmPayments?.([{ orderId: o.id, paymentId: pend.id, fact }]);
+        onConfirmPayments?.([{ orderId: o.id, paymentId: pend.id, fact }]); askMaterial([o.id]);
         showToast?.(`Bog'landi: ${name}`, async () => { onConfirmPayments?.([{ orderId: o.id, paymentId: pend.id, fact: null }]); put(await bulkMarkCardTx([{ id: c.id, patch: free }])); });
       } else {
         if (Math.round(Number(c.amount) || 0) > orderRoom(o)) { showToast?.("Buyurtma qarzi o'zgargan — «Boshqa» orqali bog'lang"); return; }

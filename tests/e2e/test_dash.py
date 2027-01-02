@@ -119,7 +119,7 @@ async def main():
         sw = await d.evaluate("(()=>{const c=document.querySelector('[data-testid=customer-groups]').parentElement;return c.scrollWidth-c.clientWidth})()")
         ok("1440px: to'liq rejim, gorizontal surgich yo'q", m1 == "full" and sw <= 1, (m1, sw))
         await d.locator("[data-customer]").first.click(); await d.wait_for_timeout(400)
-        await d.locator("[data-order-row]").first.click(); await d.wait_for_timeout(900)
+        await d.locator("[data-order-row]").first.click(); await d.wait_for_timeout(300); await d.locator("[data-open-order]").first.click(); await d.wait_for_timeout(900)
         m2 = await d.locator("[data-testid=customer-groups]").get_attribute("data-mode")
         sw2 = await d.evaluate("(()=>{const c=document.querySelector('[data-testid=customer-groups]').parentElement;return c.scrollWidth-c.clientWidth})()")
         ok("o'ng panel ochiq: ixcham rejim, surgich yo'q", m2 in ("compact", "cards") and sw2 <= 1, (m2, sw2))

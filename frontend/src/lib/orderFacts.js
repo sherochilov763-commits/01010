@@ -11,7 +11,7 @@ export function orderFacts(o, rip = [], idx) {
   for (const j of rip) { const d = day(j.at); if (d && !j.qayta && !j.brak && !j.namuna) by.set(d, (by.get(d) || 0) + 1); } // Qayta RIP, brak va namuna — ish emas
   const prints = [...by.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, n]) => ({ date, n }));
   const paid = pays.filter((p) => !p.waiting && p.date && p.amount > 0), waiting = pays.filter((p) => p.waiting);
-  return { opened: day(o.date), pays, paid, waiting, free: !paid.length, prints, due: day([o.dueDate, o.print?.deadline, o.design?.deadline].find(isDay)), delivered: o.prodStage === "delivered" && o.prodAt ? localDay(o.prodAt) : "" };
+  return { opened: day(o.date), pays, paid, waiting, free: !paid.length, prints, due: day([o.dueDate, o.print?.deadline, o.design?.deadline].find(isDay)), delivered: o.prodStage === "delivered" && (o.deliveredAt || o.prodAt) ? localDay(o.deliveredAt || o.prodAt) : "" };
 }
 export function factDays(f, by) {
   const u = (l) => [...new Set(l.filter(Boolean))];
