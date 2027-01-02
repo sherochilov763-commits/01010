@@ -179,3 +179,10 @@ test("oy yakuni: karta orqali berilgani ham jamida; matn ko'rsatiladi, faqat rah
 test("splitByArea: jami aynan, kvadrati yo'q bo'lsa teng", () => {
   for (const [s, a] of [[1450000, [12, 4.5]], [100001, [1, 2, 3]], [7, [5, 1]], [900000, [0, 3]]]) { const r = splitByArea(s, a); assert.equal(r.reduce((x, y) => x + y, 0), s); assert.ok(r.every((x) => x > 0), JSON.stringify(r)); }
 });
+
+test("o'zidan o'zi xabar faqat rahbarga boradi: menejerning ochiq savoli kechqurun unga yuborilmaydi", async () => {
+  const t = setup(); await t.say("+600 000", "mgr"); await t.tap("Keyin", "mgr"); t.dm.length = 0;
+  await t.cash.askTick(); assert.equal(t.dm.length, 0);
+  t.set("uvix:leads", [{ id: "l9", customer: "Nodir", source: "Kassa boti", askEmp: "mgr" }]); const k = t.msgs.length;
+  await t.cash.onUnknownChat("99", { name: "Nodir" }); assert.equal(t.msgs.length, k);
+});

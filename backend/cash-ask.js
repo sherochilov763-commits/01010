@@ -330,7 +330,7 @@ function createCashAsk(c) {
     if (!c.nameScore || !name) return;
     const l = list("uvix:leads").find((x) => x && !x.deletedAt && !x.telegramChatId && x.source === "Kassa boti" && x.askEmp && c.nameScore(x.customer, name) >= 2);
     const emp = l && c.activeEmps().find((e) => e.id === l.askEmp);
-    if (!emp || !c.canCash(emp) || state().items.some((x) => x.kind === "join" && x.leadId === l.id && x.chat === String(chatId))) return;
+    if (!emp || emp.role !== "admin" || state().items.some((x) => x.kind === "join" && x.leadId === l.id && x.chat === String(chatId))) return;
     const to = c.chatOfEmp?.(emp.id); if (!to) return;
     const a = make(emp, to, { kind: "join", leadId: l.id, chat: String(chatId) });
     await ask(a, `Telegramdan <b>${esc(name)}</b> yozdi. Bu siz qo'shgan <b>${esc(l.customer)}</b>mi?`, [[btn("Ha, bog'la", B(a, "j")), btn("Yo'q", B(a, "0"))]]);

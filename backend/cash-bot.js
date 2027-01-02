@@ -1622,7 +1622,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     const { date, hm } = localNow(now());
     if (hm < time || (readJson("uvix:cashAskSent", {}) || {}).date === date) return false;
     write("uvix:cashAskSent", { date, at: now().toISOString() });
-    for (const e of activeEmps().filter(canCash)) {
+    for (const e of activeEmps().filter((x) => x.role === "admin")) { // o'zidan o'zi faqat rahbarga boradi, xodimlarga emas
       if (!bot?.isLinked?.(e.id)) continue;
       const v = ask.eveningText(e, chatOfEmp?.(e.id) || "");
       if (v) await Promise.resolve(bot.sendToEmployee(e.id, v.text, { reply_markup: { inline_keyboard: v.rows } })).catch(() => false);
