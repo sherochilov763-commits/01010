@@ -1,3 +1,4 @@
+import { CloseReview, CloseStrip, useCloseList } from "./CloseReview.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Rows3, Zap } from "lucide-react";
 import { Button, ConfirmDialog, Field, Incremental, Modal, getInputStyle, initials, useIsMobile } from "../../components/ui.jsx";
@@ -7,7 +8,7 @@ import { LineHeader } from "../../components/LineSelector.jsx";
 import { LEAD_CARD_CSS, LeadCard, PriorityIcon, dealOf, leadSignals } from "./LeadCard.jsx";
 import { LeadPanel } from "./LeadPanel.jsx";
 import { PRIORITIES, PRIORITY_KEYS, priorityOf, sortLeads } from "../../lib/leadPriority.js";
-import { fetchChatTools, fetchJobs, fetchTelegramChats } from "../../storage.js";
+import { closeReq, fetchChatTools, fetchJobs, fetchTelegramChats } from "../../storage.js";
 import { JobForm } from "../jobs/JobsView.jsx";
 import { fmt, money, moneyCompact, uid } from "../../lib/format.js";
 import { LeadArchive } from "./LeadArchive.jsx";
@@ -16,6 +17,7 @@ import { PeriodPicker } from "./PeriodPicker.jsx";
 import { LEAD_SOURCES, sourceMeta } from "../../components/LeadSource.jsx";
 
 import { THEME } from "../../theme.js";
+let navSeen = 0; // buyurtmadan «CRMda ochish» — har bosish bir marta ishlaydi
 
 /* ---------------- PAYMENTS MODAL ---------------- */
 export function LeadForm({ initial, prefill = null, employees, onClose, onSave, leads = [] }) {
@@ -281,7 +283,7 @@ export function CRMView(props) {
   );
 }
 
-function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: allLeads, orders, employees, currentUser, isAdmin, onSaveLead, onDeleteLead, onMoveLead, onSetPriority, onCreateOrderFromLead, onFetchTelegramMessages, onSendTelegramMessage, onAssignTask, onOpenChat, onOpenOrder }) {
+function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: allLeads, orders, employees, currentUser, isAdmin, onSaveLead, onDeleteLead, onMoveLead, onSetPriority, onCreateOrderFromLead, onFetchTelegramMessages, onSendTelegramMessage, onAssignTask, onOpenChat, onOpenOrder, onServerChange, showToast, openLead: navLead = null }) {
   // Bosqichlar yo'nalishga qarab (UVONYX: Murojaat → O'lchov → Smeta ...); lidlar ham tanlangan yo'nalish bo'yicha
   const { line } = useLine();
   const LEAD_STAGES = leadStagesFor(line);
@@ -325,6 +327,13 @@ function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: al
   const sigOf = (lead) => leadSignals(lead, { chat: lead.telegramChatId ? chatMap.get(String(lead.telegramChatId)) : null, sla, custStats: custStats.get(String(lead.customer || "").trim().toLowerCase()) });
   // Lid paneli (o'ngdan / telefonda pastdan)
   const [openId, setOpenId] = useState(null);
+  useEffect(() => { if (navLead?.n && navLead.n !== navSeen) { navSeen = navLead.n; if ((leads || []).some((l) => l.id === navLead.id)) setOpenId(navLead.id); } }, [navLead]); // eslint-disable-line react-hooks/exhaustive-deps
+  // O'tgan oydan ochiq qolganlar va hozir yopsa bo'ladiganlar (close-ask.js)
+  const closeData = useCloseList(leads, orders), [closing, setClosing] = useState(false);
+  const mineIds = useMemo(() => new Set((leads || []).filter((l) => !isClosed(l)).map((l) => l.id)), [leads]);
+  const closeItems = useMemo(() => closeData.items.filter((x) => mineIds.has(x.id)), [closeData, mineIds]);
+  const oldIds = useMemo(() => new Map(closeItems.map((x) => [x.id, x.born])), [closeItems]), nowIds = useMemo(() => new Set(closeData.now.filter((x) => mineIds.has(x.id)).map((x) => x.id)), [closeData, mineIds]);
+  const undoClose = (id) => closeReq("undo", { id }).then((r) => onServerChange?.(r)).then(() => showToast?.("Qaytarildi")).catch((e) => showToast?.(e.message));
   const openLead = openId ? (leads || []).find((l) => l.id === openId) : null;
   useEffect(() => {
     if (!onSetPriority) return undefined;
@@ -452,6 +461,7 @@ function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: al
       {tab === "archive" ? (
         <LeadArchive leads={leads} orders={orders} period={period} periodSel={periodSel} onPeriod={changePeriod} onReopen={(lead) => onMoveLead(lead, "new")} />
       ) : (<>
+      <CloseStrip items={closeItems} ending={closeData.ending} onOpen={() => setClosing(true)} />
       {/* Bitta ixcham boshqaruv qatori: davr · asosiy ko'rsatkichlar · yangi lid.
           Yopilganlar summasi alohida ko'rsatilmaydi — u "Yopilgan" ustuni sarlavhasida bor. */}
       <div className="uvix-crm-toolbar" style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
@@ -484,6 +494,7 @@ function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: al
         <MobileLeadBoard
           leadsByStage={urgentOnly ? Object.fromEntries(Object.entries(leadsByStage).map(([k, v]) => [k, shown(v)])) : leadsByStage}
           onPriority={onSetPriority}
+          nowIds={nowIds} oldIds={oldIds} onCloseLead={(lead) => onMoveLead(lead, "won")}
           stage={mobileStage}
           onStage={setMobileStage}
           orders={orders}
@@ -537,6 +548,7 @@ function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: al
                   const idx = stageIndex(lead.stage);
                   return (
                     <LeadCard key={lead.id} lead={lead} line={leadLineOf(lead)} showLine={line === "all"} orders={orders} jobs={jobs} employees={employees} compact={compact}
+                      closeNow={nowIds.has(lead.id)} oldFrom={oldIds.get(lead.id)} onCloseLead={() => onMoveLead(lead, "won")}
                       sig={sigOf(lead)} selected={openId === lead.id} onOpen={() => setOpenId(lead.id)}
                       dragging={draggedLeadId === lead.id} first={idx === 0} last={idx === LEAD_STAGES.length - 1}
                       menuOpen={menuFor === lead.id} onMenu={setMenuFor} onPriority={(k) => onSetPriority?.(lead, k)}
@@ -567,6 +579,8 @@ function CRMBoard({ quickAddNonce, quickAddPrefill, onQuickAddHandled, leads: al
       </>      )}
       </>)}
 
+      {closing && closeItems.length > 0 && <CloseReview data={closeData} items={closeItems} onClose={() => setClosing(false)} onOpenLead={(id) => { setClosing(false); setOpenId(id); }}
+        onSaved={async (r) => { setClosing(false); await onServerChange?.({}); showToast?.(`${r.won} ta ish yopildi${r.go ? `, ${r.go} ta davom etadi` : ""}${r.lost ? `, ${r.lost} ta yo'qotildi` : ""}`, () => undoClose(r.undo)); }} />}
       {openLead && (
         <LeadPanel me={currentUser} employees={employees} onEditTask={onAssignTask ? (kind) => onAssignTask(openLead, kind) : null} lead={openLead} sig={sigOf(openLead)} stages={LEAD_STAGES} orders={orders} jobs={jobs} phone={isMobile}
           onClose={() => setOpenId(null)}
@@ -617,7 +631,7 @@ function telLink(phone) {
   return digits ? `tel:${digits}` : null;
 }
 
-function MobileLeadBoard({ leadsByStage, stage, onStage, orders, employees, onAssignTask, onPriority, jobs, sigOf, onOpen, showLine, onCreateOrder }) {
+function MobileLeadBoard({ leadsByStage, stage, onStage, orders, employees, onAssignTask, onPriority, jobs, sigOf, onOpen, showLine, onCreateOrder, nowIds, oldIds, onCloseLead }) {
   const [menuFor, setMenuFor] = useState(null);
   const LEAD_STAGES = leadStagesFor(useLine().line);
   const list = leadsByStage[stage] || [];
@@ -652,7 +666,7 @@ function MobileLeadBoard({ leadsByStage, stage, onStage, orders, employees, onAs
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <Incremental list={list} step={30} render={(lead) => (
-            <LeadCard key={lead.id} lead={lead} line={leadLineOf(lead)} showLine={showLine} orders={orders} jobs={jobs} employees={employees} touch
+            <LeadCard key={lead.id} lead={lead} line={leadLineOf(lead)} showLine={showLine} orders={orders} jobs={jobs} employees={employees} touch closeNow={nowIds.has(lead.id)} oldFrom={oldIds.get(lead.id)} onCloseLead={() => onCloseLead(lead)}
               sig={sigOf(lead)} onOpen={() => onOpen(lead)}
               menuOpen={menuFor === lead.id} onMenu={setMenuFor} onPriority={(k) => onPriority?.(lead, k)}
               onCreateOrder={() => onCreateOrder(lead)} onAssignTask={onAssignTask ? (kind) => onAssignTask(lead, kind) : null} />

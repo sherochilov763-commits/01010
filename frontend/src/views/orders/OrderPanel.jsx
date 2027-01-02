@@ -27,7 +27,7 @@ const fmtTime = (iso) => {
 };
 
 // variant="sheet" — telefonda pastki varaq: tutqichdan pastga tortib, fonni bosib yoki «orqaga» bilan yopiladi
-export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, rip = [], chala = null, canLinkRip = false, onRipChanged, onLinkTelegram = null, tgName = "", who = null, phoneHref, pending, onLabel, canFixStage = false, canSeeProfit = false }) {
+export function OrderPanel({ chatId, order, transactions, phone, canDelete, onClose, onPayments, onInvoice, onEdit, onDelete, stage, employees, siblings, onStage, onAssign, onSelectOrder, variant = "panel", onTelegram, rip = [], chala = null, canLinkRip = false, onRipChanged, onLinkTelegram = null, tgName = "", who = null, phoneHref, pending, onLabel, canFixStage = false, canSeeProfit = false, onCrm = null }) {
   const [fixStage, setFixStage] = useState(false);
   const [more, setMore] = useState(false); // 218: «Batafsil» — har buyurtmada yopiq ochiladi
   useEffect(() => { setMore(false); setFixStage(false); }, [order?.id]);
@@ -153,7 +153,7 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
               ) : (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                   <span data-testid="order-stage-chip" style={{ height: 26, display: "inline-flex", alignItems: "center", padding: "0 10px", borderRadius: 13, fontSize: 12.5, fontWeight: 600, color: prodColors(stage).color, background: prodColors(stage).bg }}>{stage ? prodLabel(stage, order.subcategory) : "Navbatda"}</span>
-                  <span style={{ fontSize: 11.5, color: THEME.dim }}>avtomatik</span>
+                  {onCrm ? <button type="button" data-testid="order-crm" onClick={onCrm} title="Holat CRMdagi kartadan olinadi. Bosilsa, karta ochiladi" style={{ border: 0, background: "none", padding: 0, minHeight: 28, color: THEME.blue, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>CRMda ochish</button> : <span style={{ fontSize: 11.5, color: THEME.dim }}>avtomatik</span>}
                   {canFixStage && <button type="button" onClick={() => setFixStage(true)} data-testid="order-stage-fix" title="Faqat xato bo'lsa — rahbar" style={{ border: 0, background: "none", color: THEME.muted, fontSize: 11.5, cursor: "pointer", fontFamily: "inherit", textDecoration: "underline" }}>tuzatish</button>}
                 </span>
               )}
@@ -161,7 +161,7 @@ export function OrderPanel({ chatId, order, transactions, phone, canDelete, onCl
             {!sheet && stage && <StageTimeline order={order} stage={stage} />}
             {sheet && stage && <ProdSteps order={order} stage={stage} employees={employees} />}
             <div data-testid="order-masul" style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 13, marginTop: 10 }}><span style={{ color: THEME.muted }}>{who?.role || "Mas'ul"}</span><b style={{ fontWeight: 600, textAlign: "right", overflowWrap: "anywhere" }}>{who?.name || "Tayinlanmagan"}</b></div>
-            {stage === "ready" && <Button onClick={() => run(() => onStage("delivered"))} disabled={busy} style={{ width: "100%", marginTop: 10 }} data-testid="order-deliver">Mijozga topshirildi</Button>}
+            {(stage === "ready" || (stage && stage !== "delivered" && Number(order.agreementUzs) > 0 && debt <= 0 && rip.some((j) => !j.qayta && !j.brak && !j.namuna))) && <Button onClick={() => run(() => onStage("delivered"))} disabled={busy} style={{ width: "100%", marginTop: 10 }} data-testid="order-deliver">Mijozga topshirildi</Button>}
             {err && <div role="alert" style={{ color: THEME.rose, fontSize: 12.5, marginTop: 6 }}>{err}</div>}
           </div>
         )}

@@ -8,7 +8,7 @@ import { GeoTracker } from "./views/jobs/GeoTracker.jsx";
 import { PermsContext, usePermsState } from "./lib/perms.jsx";
 import { ViewAsBanner } from "./components/ViewAsBanner.jsx";
 import { overHeld } from "./lib/cardSplit.js";
-import { bulkMarkCardTx, fetchPaymeAccess, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
+import { bulkMarkCardTx, closeReq, fetchPaymeAccess, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
 import { LineChip, LineSelector, LineStrip } from "./components/LineSelector.jsx";
 import { LineContext, WorkStatsContext, applyLineProfiles, scopeByLine, useLineState } from "./lib/lines.js";
 import { ExpenseRulesContext, rulesFrom } from "./lib/expenseRules.js";
@@ -158,6 +158,7 @@ function AppInner() {
   const { view, go: setView, back: goBack, canGoBack, from: cameFrom } = useHistoryView("dashboard", !!currentUser && !isWorkerRole(currentUser.role));
   setErrorView(view); // xato hisobotida qaysi bo'lim — render paytida (xato aynan shu yerda chiqishi mumkin)
   const [navFilter, setNavFilter] = useState(null);
+  const [navLead, setNavLead] = useState(null); // buyurtmadan CRM kartasiga o'tish
   const [sidebarOpen, setSidebarOpen] = useState(false);
   useBackToClose(sidebarOpen, () => setSidebarOpen(false));
   const [openChatId, setOpenChatId] = useState(null); // CRM → Chatlar: ochiladigan suhbat
@@ -775,6 +776,10 @@ function AppInner() {
         return;
       }
     }
+    // Holat bitta: buyurtmasi bor lidning ish bosqichi serverda o'zgaradi — buyurtmalari ham o'sha holatga o'tadi (close-ask.js)
+    if (["design", "printing", "ready", "won"].includes(newStage) && orders.some((o) => !o.deletedAt && o.prodStage && (o.leadId === lead.id || [...(lead.orderIds || []), lead.orderId].includes(o.id)))) {
+      return closeReq("stage", { id: lead.id, stage: newStage }).then(async (r) => { await onServerChange(r); showToast(newStage === "won" ? `Yopildi: ${r.date.split("-").reverse().join(".")}` : "CRM va buyurtma holati yangilandi"); }).catch((e) => showToast(e.message));
+    }
     // Smetadan buyurtmaga aylangan bitimda vazifalar har bir buyurtmaning o'zida — lid uchun alohida tayinlash so'ralmaydi
     const viaOrders = lead.quote?.status === "converted";
     if (!viaOrders && newStage === "design" && !lead.design?.assigneeId) return setTaskAssign({ lead, kind: "design", targetStage: newStage });
@@ -1333,6 +1338,7 @@ function AppInner() {
               <OrdersView
                 onNewOrder={(p) => setQuoteSheet(p?.lead ? { lead: leads.find((l) => l.id === p.lead.id) || p.lead } : p?.customer ? { prefill: { customer: p.customer } } : {})}
                 onEditOrder={(o) => setQuoteSheet({ order: o })}
+                onOpenLead={(id) => { setNavLead({ id, n: Date.now() }); setView("crm"); }}
                 orders={lOrders}
                 onNotDup={markNotDup} onTrashOrder={deleteOrder}
                 allOrders={orders}
@@ -1373,6 +1379,7 @@ function AppInner() {
                 onSaveLead={saveLead}
                 onDeleteLead={deleteLead}
                 onMoveLead={moveLead}
+                onServerChange={onServerChange} showToast={showToast} openLead={navLead}
                 onSetPriority={setLeadPriority}
                 onCreateOrderFromLead={createOrderFromLead}
                 onOpenOrder={(o) => navigateWithFilter("orders", { openId: o.id, n: Date.now() })}
