@@ -82,7 +82,6 @@ module.exports = function registerCollect(app, { atomic, getStmt, upsertStmt, re
     const chatId = clip(b.chatId, 60), customer = clip(b.customer, 120), title = clip(b.title, 160), price = Math.round(Number(b.price) || 0);
     const files = [...new Set(arr(b.files))], want = arr(b.pays).map((p) => `${p?.src}:${String(p?.id || "")}`);
     if (!chatId || !customer) return bad("bad_client", "Mijoz topilmadi");
-    if (!title) return bad("bad_title", "Ish nomini yozing");
     if (!(price > 0)) return bad("bad_price", "Kelishilgan summani yozing");
     if (!["UVIXPRINT", "UVONYX"].includes(b.line)) return bad("bad_line", "UVIX yoki ONYX tanlang");
     if (!files.length && !want.length) return bad("empty", "Kamida bitta fayl yoki pulni belgilang");

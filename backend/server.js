@@ -597,6 +597,7 @@ const cardFeed = require("./card-feed")(app, {
   getStmt, upsertStmt, deleteKey: (k) => deleteStmt.run(k), requireAuth, requireAdmin,
   bots: [{ line: "UVIXPRINT", bot: telegramUserbot }, { line: "UVONYX", bot: tgOnyx }],
   cardSlots: [{ id: "CARD", bot: tgCard, login: telegramLoginCard }, { id: "CARD2", bot: tgCard2, login: telegramLoginCard2 }],
+  onOut: (it) => cashBotApi.onCardOut(it), // jonli xabar — server to'liq ishga tushgandan keyin keladi
   readCreds: () => { const st = readSettings(); return { apiId: st.telegramUserApiId || "", apiHash: st.telegramUserApiHash || "" }; },
 });
 // RIP Arxiv: RIP kompyuteridagi «RIP hisobot» Excel'dan PRN ishlar, buyurtma/Telegram bilan qo'lda bog'lash, Qayta RIP va Brak belgilari
@@ -713,10 +714,18 @@ require("./voice-command")(app, { getStmt, upsertStmt, readEmployees, requireAut
 // ==================== Smeta → buyurtmalar, holatlar, umumiy to'lov ====================
 const fx = require("./fx").createFx({ getStmt, upsertStmt });
 const atomic = require("./atomic").createAtomic(db); // pul amallari: yo hammasi, yo hech biri
+// Ishlarni vaqtida yopish: o'tgan oy ro'yxati, CRM bosqichi = buyurtma holati, botdan «Mijozga topshirildimi?»
+const closeAskApi = require("./close-ask")(app, {
+  atomic, getStmt, upsertStmt, requireAuth, requireStaff, readEmployees, ripJobs: () => ripArchive.list(), onOrderReady, nowTashkent: () => tashkentNow(), bot: staffBot,
+  canSend: (id) => { try { return !!JSON.parse(getStmt.get("uvix:staffTg")?.value || "{}")[id]?.chatId && tgAllowed(id, "tasks"); } catch { return false; } },
+  appUrl: () => { try { return JSON.parse(getStmt.get("uvix:attConfig")?.value || "{}").appUrl || ""; } catch { return ""; } },
+  interval: process.env.UVIX_CLOSE_MS ? Number(process.env.UVIX_CLOSE_MS) : 60000,
+});
+staffBot.onMessage(closeAskApi.handle, true);
 const quotesApi = require("./quotes")(app, {
   atomic,
   getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin: requirePerm("sys.sales"), requireStaff, onOrderReady, getFx: fx.current,
-  orderInUse: (id) => ripArchive.linkedTo(id) > 0,
+  orderInUse: (id) => ripArchive.linkedTo(id) > 0, closeDate: (l, o) => closeAskApi.closeDate(l, o),
   bot: staffBot, emit: (cat, item) => notifications.emit(cat, item),
   onSalesChanged: (who, prev, next) => { try { settingsLog.salesChanged(who, prev, next); } catch { /* ixtiyoriy */ } },
   onOrdersWritten: (oldValue, newValue) => {
@@ -733,6 +742,7 @@ const chatLink = require("./chat-link").createChatLink({
   read: (k, def) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : def; } catch { return def; } },
   write: (k, v) => upsertStmt.run(k, JSON.stringify(v)),
   summaries: () => chatStore.summaries(),
+  onLinked: (lead) => cashBotApi.onLeadLinked(lead),
   audit: (who, what) => { try { const a = JSON.parse(getStmt.get("uvix:audit")?.value || "[]"); a.unshift({ id: crypto.randomBytes(6).toString("hex"), who, what, when: new Date().toISOString() }); upsertStmt.run("uvix:audit", JSON.stringify(a.slice(0, 500))); } catch { /* jurnal ixtiyoriy */ } },
   // @username → chat ID (UVIX akkaunti — raqam, ONYX — «on:raqam»)
   resolveUsername: async (u, lines) => {
@@ -750,8 +760,19 @@ require("./chat-link").registerChatLink(app, { chatLink, requireAuth, requireSta
 // Pul hisobi qaysi sanadan (tasdiqlanmagan to'lov qoidasi) — hamma xodimga bir xil, kassani ko'rmasa ham (faqat sana)
 app.get("/api/pul-start", requireAuth, (req, res) => res.json({ start: paidRule.startFrom(getStmt) }));
 const cardSplitApi = require("./card-split")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi });
-require("./expense-link")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
-const cashBotApi = require("./cash-bot")(app, { atomic, getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, webAppUrl: () => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null), onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
+const expenseLink = require("./expense-link")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
+const cashBotApi = require("./cash-bot")(app, { atomic, getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, webAppUrl: () => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null), onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)),
+  // Savollar (cash-ask.js): akkauntlar, rasmlar, buyurtma kvadrati (RIP), ovozli izoh, karta egasi
+  expenseBind: expenseLink.bind, chats: () => chatStore.summaries(), avatars: (ids) => avatars.lookup(ids).avatars,
+  ripAreas: () => { const m = new Map(); for (const j of ripArchive.list()) if (j.link?.kind === "order" && j.qayta !== true && !j.brak && !j.namuna && j.m2 > 0) m.set(j.link.orderId, (m.get(j.link.orderId) || 0) + j.m2); return m; },
+  transcribe: !voiceAi.status().voice ? null : async (f) => { if (f.file_size > 20 * 1024 * 1024) return ""; return String(await voiceAi.transcribe(await staffBot.downloadFile(f.file_id), f.mime_type || "audio/ogg") || "").trim(); },
+  chatOfEmp: (id) => { try { return JSON.parse(getStmt.get("uvix:staffTg")?.value || "{}")[id]?.chatId || null; } catch { return null; } },
+  cardChat: (slot) => { try { const k = slot === "CARD" ? "uvix:cardTgSession" : slot === "CARD2" ? "uvix:cardTgSession:CARD2" : null; return k ? JSON.parse(getStmt.get(k)?.value || "null")?.user?.id || null : tgByLine(slot).getStatus()?.me?.id || null; } catch { return null; } } });
+// «Karta rasxodlari» (Payme Excel) — alohida bo'lim, Pul bilan faqat solishtiriladi
+require("./payme")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, readEmployees });
+// Buyurtmalar «Mijoz bo'yicha»: ish nomi, kelishilgan narx va 1 m² print narxini joyida yozish
+require("./order-material")(app, { atomic, getStmt, upsertStmt, requireAuth, requireStaff });
+require("./order-money")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, getFx: fx.current });
 // Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan fayl va pullar, ulardan buyurtma ochish
 require("./collect")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi, rip: ripArchive, splitCard: cardSplitApi.split, splitCash: cashBotApi.splitIncome });
 
@@ -766,7 +787,7 @@ const SETTINGS_FIELDS_BY_PERM = { "sys.sales": ["lineProfiles", "usdRate", "usdR
 const USER_WRITABLE_KEYS = new Set(["uvix:orders", "uvix:transactions", "uvix:leads", "uvix:audit", "uvix:customers", "uvix:categories", "uvix:settings", "uvix:employees"]);
 // Hech kim KV orqali o'qiy/yoza olmaydigan ichki kalitlar
 function isInternalKey(key) {
-  return key.startsWith("uvix:bizBot") || key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:incomeHold" || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashTemplates" || key === "uvix:catKeywords" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:backupState" || key === "uvix:photoArchive" || key === "uvix:tgOutbox" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
+  return key === "uvix:paySent" || key.startsWith("uvix:bizBot") || key.startsWith("uvix:pinReset:") || key === "uvix:pinHelp" || key === "uvix:passkeys" || key.startsWith("uvix:dash:") || key.startsWith("uvix:ordview:") || key.startsWith("uvix:nav:") || key.startsWith("uvix:tgSession") || key.startsWith("uvix:att") || key === "uvix:staffTg" || key.startsWith("uvix:tgGroup") || key === "uvix:tgLinkTokens" || key.startsWith("uvix:worklog") || key.startsWith("uvix:paint") || key.startsWith("uvix:geo") || key.startsWith("uvix:card") || key === "uvix:incomeHold" || key === "uvix:debtConfig" || key === "uvix:debtSent" || key === "uvix:cashCountSent" || key === "uvix:cashAsk" || key === "uvix:cashAskSent" || key === "uvix:cashTemplates" || key === "uvix:catKeywords" || key === "uvix:cashBotState" || key.startsWith("uvix:custMsg") || key.startsWith("uvix:custRemind") || key.startsWith("uvix:notif") || key === "uvix:pushSubs" || key === "uvix:vapid" || key.startsWith("uvix:bg:") || key.startsWith("uvix:apr:") || key.startsWith("uvix:voicepref:") || key === "uvix:avatars" || key === "uvix:autoReply" || key === "uvix:autoReplyState" || key === "uvix:chatFiles" || key === "uvix:chatFilesLog" || key.startsWith("uvix:telegramMessages") || key === "uvix:chatStoreMeta" || key.startsWith("uvix:chatHistory") || key === "uvix:tgLineDown" || key === "uvix:teamReads" || key === "uvix:feedback" || key === "uvix:approvals" || key === "uvix:orderRequests" || key === "uvix:sessions" || key === "uvix:backupState" || key === "uvix:photoArchive" || key === "uvix:tgOutbox" || key === "uvix:errors" || ["uvix:chatMeta", "uvix:chatNotes", "uvix:quickReplies", "uvix:chatConfig", "uvix:chatSlaSent", "uvix:sales", "uvix:quoteSeq", "uvix:fx", "uvix:settingsLog", "uvix:tgPrefs", "uvix:taskNotified", "uvix:tgOnboard", "uvix:jobs", "uvix:jobsAutoSeen", "uvix:jobsReminded", "uvix:jobsConfig", "uvix:jobsPrefs", "uvix:roles"].includes(key);
 }
 function sanitizeEmployeesForClient(list, user) {
   // PIN (hatto hash ham) hech qachon brauzerga yuborilmaydi; boshqalarning email'ini faqat admin ko'radi
@@ -1734,7 +1755,7 @@ function handleIncomingTelegramMessage(data) {
     // Yangi odam yozsa lid AVTOMATIK ochilmaydi — suhbat Chatlar bo'limida ko'rinadi,
     // kerak bo'lsa xodim "CRM'ga qo'shish" tugmasi bilan qo'shadi.
     // 184: kassa botida / CRM'da @username yoki telefon bilan ochilgan mijoz kutib turgan bo'lsa — shu yerda bog'lanadi
-    if (!existing) { try { chatLink.onIncoming(String(chatId), { username, phone }); } catch (e) { console.error("Chatga bog'lash:", e.message); } return; }
+    if (!existing) { try { if (!chatLink.onIncoming(String(chatId), { username, phone })) cashBotApi.onUnknownChat(String(chatId), { name: fromName }).catch((e) => console.error("Mijozni so'rash:", e.message)); } catch (e) { console.error("Chatga bog'lash:", e.message); } return; }
     {
       let changed = false;
       if ((!existing.customer || existing.customer.startsWith("Noma'lum")) && fromName && !fromName.startsWith("Noma'lum")) {

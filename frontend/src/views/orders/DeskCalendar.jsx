@@ -60,7 +60,7 @@ const CSS = `
 
 const imagesOf = (o, rip) => [...(rip || []).filter((j) => j.thumb && !j.brak && !j.namuna).map((j) => ({ id: `r${j.id}`, url: j.thumb, thumbUrl: j.thumb })), ...(o.photos || []).filter((p) => p && (p.url || p.thumbUrl)).map((p) => ({ id: p.id || p.url, url: p.url || p.thumbUrl, thumbUrl: p.thumbUrl || p.url }))];
 
-export function DeskCalendar({ orders, ripBy, chalaBy, splitIdx, search, month, setMonth, focus, stageOf, whoOf, contactOf, chatOf, areaOf, canFixStage, canEdit, canFiles, canCreate, onNew, onPay, onEdit, onMore, onFiles, onStage }) {
+export function DeskCalendar({ orders, ripBy, chalaBy, splitIdx, search, month, setMonth, focus, stageOf, whoOf, contactOf, chatOf, areaOf, canFixStage, canEdit, canFiles, canCreate, onNew, onPay, onEdit, onMore, onFiles, onStage, crmOf = () => null }) {
   const today = todayStr();
   const [by, setByRaw] = useState(readBy);
   const [day, setDay] = useState(() => (month && !today.startsWith(month) ? `${month}-01` : today));
@@ -148,8 +148,9 @@ export function DeskCalendar({ orders, ripBy, chalaBy, splitIdx, search, month, 
           {err && <div role="alert" style={{ color: "var(--red)", fontWeight: 600, fontSize: 13 }}>{err}</div>}
           <div className="dk-act">
             {debt > 0 && <button type="button" className="p" data-testid="dk-pay" onClick={() => onPay(o)}>To'lov olish</button>}
-            {st === "ready" && <button type="button" data-testid="dk-deliver" disabled={busy} onClick={() => run(() => onStage(o, "delivered"))}>Mijozga topshirildi</button>}
+            {(st === "ready" || (st && st !== "delivered" && Number(o.agreementUzs) > 0 && debt <= 0 && rip.length > 0)) && <button type="button" data-testid="dk-deliver" disabled={busy} onClick={() => run(() => onStage(o, "delivered"))}>Mijozga topshirildi</button>}
             {canEdit(o) && <button type="button" data-testid="dk-edit" onClick={() => onEdit(o)}>Tahrirlash</button>}
+            {crmOf(o) && <button type="button" data-testid="dk-crm" title="Holat CRMdagi kartadan olinadi" onClick={crmOf(o)}>CRMda ochish</button>}
             <button type="button" data-testid="dk-more" onClick={() => onMore(o)}>Batafsil</button>
             {canFiles && <button type="button" data-testid="dk-files" onClick={() => onFiles(o)}>Fayllar{rip.length ? ` · ${rip.length}` : ""}</button>}
             {canFixStage && <select aria-label="Holatini o'zgartirish" data-testid="dk-stage" disabled={busy} value={st || ""} onChange={(e) => { const v = e.target.value; if (v) run(() => onStage(o, v)); }}>{!st && <option value="">Holati</option>}{stagesFor(o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT").map((s) => <option key={s} value={s}>{prodLabel(s, o.subcategory)}</option>)}</select>}

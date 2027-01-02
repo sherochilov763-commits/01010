@@ -22,7 +22,7 @@ function nameScore(a, b) {
   return 0;
 }
 
-function createChatLink({ read, write, summaries, resolveUsername, now = () => new Date(), audit = () => {} }) {
+function createChatLink({ read, write, summaries, resolveUsername, now = () => new Date(), audit = () => {}, onLinked = () => {} }) {
   const leads = () => { const v = read("uvix:leads", []); return Array.isArray(v) ? v : []; };
   const contacts = () => read("uvix:telegramContacts", {}) || {};
   const linkedChats = (ls = leads()) => new Set(ls.filter((l) => l && !l.deletedAt && l.telegramChatId).map((l) => String(l.telegramChatId)));
@@ -74,6 +74,7 @@ function createChatLink({ read, write, summaries, resolveUsername, now = () => n
     lead.updatedAt = now().toISOString();
     write("uvix:leads", ls);
     audit(user?.name || "Tizim", `Mijoz Telegram chatiga bog'landi: ${lead.customer} ↔ ${info.name || chatId}`);
+    try { onLinked(lead); } catch (e) { console.error("Chat bog'langandan keyin:", e.message); }
     return { lead, prev };
   }
   function unlink(leadId, user) {

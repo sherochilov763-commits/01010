@@ -26,6 +26,7 @@ const KEYWORDS = {
   rip: "rip prn pechat chop brak qayta arxiv",
   card: "karta uzcard cardxabar kirim chiqim shaxsiy",
   attendance: "davomat keldi ketdi xodim",
+  payme: "payme karta rasxod excel sverka",
   settings: "sozlama mavzu telegram profil kategoriya",
 };
 const norm = (s) => String(s || "").toLowerCase().replace(/[ʻʼ‘’`']/g, "'");

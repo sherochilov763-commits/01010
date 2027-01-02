@@ -4,7 +4,9 @@
 //    «+1 200 000 UV-261209-002»  — buyurtmaga naqd to'lov
 //    «+1 200 000 Aziz» / «+1 200 000 @aziz» — mijoz qidiriladi: ochiq buyurtmasiga to'lov yoki
 //                                  «➕ Yangi mijoz + buyurtma» (narx → bosqich → menejer → kassa → tasdiq)
-//    «+300 000» / «+300 000 izoh» — buyurtmasiz kirim («Boshqa kirim»)
+//    «+300 000»                  — «Kimdan?» → «Izoh?» (cash-ask.js); «+300 000 izoh» — qidiruv yoki «Boshqa kirim»
+//    «300 000» (belgisiz)        — «Bu nima?»: kirim / material / boshqa rasxod
+//    material rasxodi            — «Bu qaysi buyurtmaga?»
 //    «-180 000 taksi»            — rasxod (turkum so'zdan taxmin qilinadi, o'zgartirsa bo'ladi)
 //    /kassa                      — bugungi naqd hisobi va sanash tugmalari
 //  183: pastdagi doimiy tugmalar «➖ Rasxod · ➕ Prixod · 💵 Kassa» + shablonlar (uvix:cashTemplates).
@@ -16,6 +18,8 @@
 const crypto = require("crypto");
 const { LINES, cashDay, computeKassa, confirmPays, pulStart, lineOfOrder, isFactPay, payType } = require("./cash-calc");
 const ins = require("./cash-insights");
+const { createCashAsk } = require("./cash-ask");
+const { createCashPay } = require("./cash-pay");
 
 const TZ = "Asia/Tashkent";
 const NAME = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
@@ -97,23 +101,45 @@ function guessCategory(note, cats, kw) {
   for (const [re, c, s] of CAT_RULES) if (re.test(note || "") && has(c)) return { category: c, subcategory: s };
   return { category: "Boshqa", subcategory: "Boshqa" };
 }
-// «+1 200 000 izoh», «-45 000 taksi», «+500k Aziz», «+1.5 mln»
-function parseEntry(text) {
-  const m = /^\s*([+\-−–])\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(k|ming|mln|million)?\b\s*(.*)$/is.exec(String(text || ""));
-  if (!m) return null;
-  let n = Number(m[2].replace(/\s/g, "").replace(",", "."));
-  const mult = /^k|ming/i.test(m[3] || "") ? 1000 : /^mln|million/i.test(m[3] || "") ? 1e6 : 1;
+// Yozilgan son → so'm: «1 200 000», «1.500.000», «600,000» (nuqta/vergul — minglik ajratkich), «1.5 mln», «1,5 mln», «45 ming», «500k».
+// Birliksiz kasr («1.5») — tushunarsiz: 0 (2 so'm deb yozib qo'yilmasin)
+function readSum(num, unit) {
+  const t = String(num || "").replace(/\s/g, "").replace(/[.,]+$/, "");
+  const mult = /^(mln|million)/i.test(unit || "") ? 1e6 : /^(k|ming)/i.test(unit || "") ? 1000 : 1;
+  let n;
+  if (/^\d+$/.test(t)) n = Number(t);
+  else if (mult !== 1e6 && /^\d+([.,]\d{3})+$/.test(t)) n = Number(t.replace(/[.,]/g, ""));
+  else if (mult === 1e6 && /^\d+([.,]\d{3}){2,}$/.test(t)) n = Number(t.replace(/[.,]/g, ""));
+  else if (/^\d+([.,]\d{3})+[.,]\d{1,2}$/.test(t)) n = Number(t.replace(/[.,]\d{1,2}$/, "").replace(/[.,]/g, "")); // «1.500.000,00» — tiyin tashlanadi
+  else if (/^\d+[.,]\d+$/.test(t) && (mult > 1 || Number(t.replace(",", ".")) >= 100)) n = Number(t.replace(",", "."));
+  else return 0;
   n = Math.round(n * mult);
-  if (!(n > 0) || n > 10_000_000_000) return null;
-  return { in: m[1] === "+", amount: n, note: m[4].trim().slice(0, 200) };
+  return n > 0 && n <= 10_000_000_000 ? n : 0;
 }
-const parseAmount = (text) => { const d = String(text || "").replace(/[^\d]/g, ""); const n = Number(d); return d && n > 0 && n <= 10_000_000_000 ? n : 0; };
+// «+1 200 000 izoh», «-45 000 taksi», «+500k Aziz», «+1.5 mln», «+600.000 so'm»
+const ENTRY_RE = /^\s*([+\-−–])\s*(\d[\d\s]*(?:[.,]\d[\d\s]*)*[.,]?)\s*(k|ming|mln|million)?(?![\p{L}\d])\s*(.*)$/isu;
+function parseEntry(text) {
+  const m = ENTRY_RE.exec(String(text || ""));
+  if (!m) return null;
+  // «-12 000 2 ta non» — izoh boshidagi son summaga yopishmasin
+  const tail = !m[3] && m[4].trim() && /^(\d{1,3}(?:\s\d{3})+)\s(\d{1,2})\s*$/.exec(m[2]);
+  if (tail) { m[2] = tail[1]; m[4] = `${tail[2]} ${m[4]}`; }
+  const amount = readSum(m[2], m[3]);
+  if (!amount) return null;
+  return { in: m[1] === "+", amount, note: m[4].replace(/^(so['ʻ‘’`]?m|сум|uzs)(?![\p{L}])\.?\s*/iu, "").trim().slice(0, 200) };
+}
+// Faqat summa so'ralgan joyda: «600 000», «600.000 so'm», «1,5 mln», «45 ming»
+const parseAmount = (text) => {
+  const m = /^\D*?(\d[\d\s]*(?:[.,]\d[\d\s]*)*)\s*(k|ming|mln|million)?(?![\p{L}])/iu.exec(String(text || ""));
+  if (m) { const n = readSum(m[1], m[2]); if (n) return n; if (/[.,]/.test(m[1])) return 0; }
+  const d = String(text || "").replace(/[^\d]/g, ""); const n = Number(d); return d && n > 0 && n <= 10_000_000_000 ? n : 0;
+};
 function localNow(d = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
 }
 
-module.exports = function registerCashBot(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, chatLink = null, webAppUrl = null, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true }) {
+module.exports = function registerCashBot(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, bot, quotes, chatLink = null, webAppUrl = null, now = () => new Date(), onExpensesWritten = () => {}, startScheduler = true, expenseBind = null, chats = null, ripAreas = null, avatars = null, transcribe = null, chatOfEmp = null, cardChat = null }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
   const list = (k) => { const v = readJson(k, []); return Array.isArray(v) ? v : []; };
@@ -162,16 +188,18 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     write("uvix:transfers", all);
     return r;
   }
-  function recordIncome({ line, amount, note, user, date, via = "bot" }) {
-    const rec = { id: rid(), kind: "income", date: date || today(), to: { line, type: "naqd" }, amount, note: note || "Boshqa kirim", via, createdBy: user.name, createdAt: now().toISOString() };
+  function recordIncome({ line, amount, note, user, date, via = "bot", who = null }) {
+    const rec = { id: rid(), kind: "income", date: date || today(), to: { line, type: "naqd" }, amount, note: note || "Boshqa kirim", via, createdBy: user.name, createdAt: now().toISOString(), ...(who ? { who } : {}) };
     write("uvix:transfers", [rec, ...list("uvix:transfers")]);
     audit(user.name, `Kassa boti: boshqa kirim ${fmt(amount)} so'm naqd · ${NAME[line]}${note ? ` — ${note}` : ""}`);
     return rec;
   }
-  function recordExpense({ line, amount, note, category, subcategory, user, date, via = "bot", recurringId = null }) {
+  function recordExpense({ line, amount, note, category, subcategory, user, date, via = "bot", recurringId = null, employeeId = null }) {
+    // Oylik/avans: yo'nalish xodimniki (ilovadagi formadek), pul esa yozilgan kassadan chiqadi
+    const staff = employeeId ? activeEmps().find((e) => e.id === employeeId) : null, own = staff && staff.role !== "admin" && ["UVIXPRINT", "UVONYX", "common"].includes(staff.line) ? staff.line : null;
     const raw = getStmt.get("uvix:transactions")?.value || "[]";
     const txs = list("uvix:transactions");
-    const tx = { id: rid(), type: "chiqim", date: date || today(), amount, paymentType: "naqd", note: note || "", category, subcategory, line, createdBy: user.name, createdAt: now().toISOString(), source: via, ...(recurringId ? { recurringId } : {}) };
+    const tx = { id: rid(), type: "chiqim", date: date || today(), amount, paymentType: "naqd", note: note || "", category, subcategory, line: own || line, ...(own && own !== line ? { paidFrom: line } : {}), ...(staff ? { employeeId } : {}), createdBy: user.name, createdAt: now().toISOString(), source: via, ...(recurringId ? { recurringId } : {}) };
     const next = write("uvix:transactions", [tx, ...txs]);
     audit(user.name, `Kassa boti: rasxod ${fmt(amount)} so'm naqd · ${NAME[line]} — ${category}${note ? ` (${note})` : ""}`);
     try { onExpensesWritten(raw, next); } catch (e) { console.error("Rasxod xabarnomasi:", e.message); }
@@ -423,8 +451,9 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   }));
   // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash (bor buyurtmalar + eslab ochilgan yangilari).
   // parts: [{ orderId, amount } | { new: { customer, title, price, date }, amount }]. Qolgani — yangi «Boshqa kirim» bo'lib qoladi.
-  const splitIncome = (req, res) => {
-    const emp = adminOnly(req, res); if (!emp) return;
+  const splitIncome = (req, res) => { const emp = adminOnly(req, res); if (emp) splitCore(emp, req.body, res); };
+  function splitCore(emp, body, res, { comment = "" } = {}) {
+    const req = { body };
     const id = String(req.body?.incomeId || "");
     // Bog'langan kirim qayta taqsimlansa — avval eskisi yechiladi, hammasi bitta yozishda (xato bo'lsa hech narsa o'zgarmaydi)
     let before = null;
@@ -484,7 +513,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
         if (p.kind === "new") {
           orderId = quotes.openSplitOrder({ customer: p.customer, title: p.title, price: p.price, line, date: p.date, user: emp, comment: "Taqsimlash", ...p.tg }).id; created = true;
         }
-        const y = quotes.payOrderCash(orderId, p.amount, emp, `Naqd · taqsimlangan (${String(r.note || "Boshqa kirim").slice(0, 40)})`, r.date, "split");
+        const y = quotes.payOrderCash(orderId, p.amount, emp, comment || `Naqd · taqsimlangan (${String(r.note || "Boshqa kirim").slice(0, 40)})`, r.date, "split");
         done.push({ orderId, orderNumber: y.order.orderNumber, customer: y.order.customer, paymentId: y.payment.id, amount: p.amount, ...(created ? { created: true } : {}), ...(p.chatId ? { chatId: p.chatId } : {}) });
       }
     } catch (e) {
@@ -508,7 +537,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     audit(emp.name, `Naqd kirim taqsimlandi: ${fmt(sum)} / ${fmt(total)} so'm (${r.date}, ${NAME[line]}) → ${done.map((d) => d.orderNumber).join(", ")}${rest ? ` · qoldi ${fmt(rest.amount)}` : ""}`);
     const ids = new Set([...done.map((d) => d.orderId), ...(before?.ids || [])]);
     res.json({ ok: true, split: done, rest, orders: list("uvix:orders").filter((o) => o && ids.has(o.id)), transfers: all2 });
-  };
+  }
   app.post("/api/kassa/income/split", requireAuth, atomic.route(splitIncome));
   // Bog'lanishni yechish (yadro): to'lovlar o'chadi yoki yana «kutilmoqda» bo'ladi, qoldiq yozuv ketadi, kirim qaytadi.
   // keep — shu saqlashda qayta ishlatiladigan buyurtmalar: hozirgina ochilgan bo'lsa ham chiqindiga ketmaydi
@@ -780,7 +809,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     return { chat_id: chat, ...(thread && thread !== "0" ? { message_thread_id: Number(thread) } : {}) };
   };
   async function say(chatId, text, rows) {
-    try { await bot.api("sendMessage", { ...dest(chatId), text, parse_mode: "HTML", disable_web_page_preview: true, ...(rows ? { reply_markup: { inline_keyboard: rows } } : {}) }); } catch (e) { console.error("Kassa boti:", e.message); }
+    try { return await bot.api("sendMessage", { ...dest(chatId), text, parse_mode: "HTML", disable_web_page_preview: true, ...(rows ? { reply_markup: { inline_keyboard: rows } } : {}) }); } catch (e) { console.error("Kassa boti:", e.message); return null; }
   }
   const lineRows = (emp, prefix = "cb:l") => [linesOf(emp).map((l) => btn(`💵 ${NAME[l]} naqd`, `${prefix}:${l}`)), [btn("Bekor", "cb:no")]];
 
@@ -985,6 +1014,12 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (r.kind === "inc") { const t = list("uvix:transfers").find((x) => x && x.id === r.id); return `✅ Yozildi: <b>+${fmt(r.amount)}</b> · ${esc(t?.note || "Boshqa kirim")} · ${NAME[r.line]} naqd${c}`; }
     return `✅ <b>+${fmt(r.amount)}</b> naqd → ${esc(r.orderNumber)} · ${esc(r.customer)} · ${r.due > 0 ? `qarz qoldi ${fmt(r.due)}` : "qarz yopildi"} ✓ Fakt${c}`;
   }
+  async function showSaved(chatId, emp, r, extra = "") { r.at = Date.now(); r.empId = emp.id; recent.set(r.id, r); await say(chatId, savedText(r) + extra, savedRows(emp, r)); }
+  // «Material» rasxodi yozildi — qaysi buyurtmaga ekanini so'raymiz
+  async function askMaterial(chatId, emp, txId) {
+    const t = ask && list("uvix:transactions").find((x) => x && x.id === txId && !x.deletedAt);
+    if (t && t.category === "Material" && !t.relatedOrderId) await ask.startMaterial(chatId, emp, t);
+  }
   // d: { kind: "expense"|"income"|"pay", amount, note, category, subcategory, orderId, line, tplId }
   async function quickSave(chatId, emp, d) {
     sessions.delete(chatId);
@@ -996,17 +1031,17 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (tplCfg().confirmOver > 0 && d.amount > tplCfg().confirmOver) return askConfirm(chatId, { draft: d });
     let r;
     try {
-      if (d.kind === "expense") { const tx = recordExpense({ line: d.line, amount: d.amount, note: d.note, category: d.category, subcategory: d.subcategory, user: emp, date: d.date }); r = { kind: "exp", id: tx.id, line: d.line, amount: d.amount }; }
+      if (d.kind === "expense") { const tx = recordExpense({ line: d.line, amount: d.amount, note: d.note, category: d.category, subcategory: d.subcategory, user: emp, date: d.date, employeeId: d.employeeId }); r = { kind: "exp", id: tx.id, line: d.line, amount: d.amount }; }
       else if (d.kind === "income") { const rec = recordIncome({ line: d.line, amount: d.amount, note: d.note, user: emp, date: d.date }); r = { kind: "inc", id: rec.id, line: d.line, amount: d.amount }; }
       else { const x = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti", d.date); r = { kind: "pay", id: x.payment.id, paymentId: x.payment.id, orderId: x.order.id, orderNumber: x.order.orderNumber, customer: x.order.customer, due: x.due, line: d.line || lineOfOrder(x.order), amount: d.amount }; }
       if (d.date) { r.date = d.date; reconcile(r.line, d.date); }
     } catch (err) { return say(chatId, `❌ Saqlanmadi: ${esc(err.message)}`); }
-    r.at = Date.now(); r.empId = emp.id;
-    recent.set(r.id, r);
     touch(emp, r.kind === "pay" ? null : r.line, d.tplId, d.amount);
-    await say(chatId, savedText(r), savedRows(emp, r));
+    await showSaved(chatId, emp, r, pay.afterText(chatId, emp, d));
     if (r.kind === "pay" && r.due > 0) await askPromise(chatId, r.orderId, r.due);
+    if (r.kind === "pay") await ask.askHas(chatId, emp, r.orderId);
     if (r.kind === "exp" && !d.tplId) await maybeSuggest(chatId, d);
+    if (r.kind === "exp") await askMaterial(chatId, emp, r.id);
   }
   // Bir xil xarajat 3 marta yozilsa — shablon taklifi
   const suggests = new Map(); // chatId → { category, subcategory, amount }
@@ -1043,18 +1078,18 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   async function showIn(chatId, emp, date) {
     if (!date) dateCtx.delete(chatId);
     const hits = debtors(emp);
-    setSess(chatId, { step: "pin", draft: { hits } });
-    const rows = hits.map((h, i) => [btn(`${String(h.customer).slice(0, 20)} · ${h.orderNumber} · qarz ${fmt(h.due)}`, `cb:pd:${i}`)]);
-    await say(chatId, `${date ? `📅 <b>${dayLabel(date)}</b> sanasiga — ` : ""}${hits.length ? "Kimdan? So'nggi qarzdorlar:" : "Qarzdor buyurtma yo'q. Boshqa kirim yoki qidiruv:"}`, [...rows, ...tplButtons("in").map((r) => r.filter((b) => b.callback_data !== "cb:t:t-kirim")).filter((r) => r.length), [btn("🔎 Ism / raqam", "cb:ps"), btn("💼 Boshqa kirim", "cb:pi")]]);
+    setSess(chatId, { step: "pin", draft: { hits, date } });
+    const rows = hits.map((h, i) => [btn(`${String(h.customer).slice(0, 24)} · ${dayLabel(h.date || today()).split(",")[0]} · qarz ${fmt(h.due)}`, `cb:pd:${i}`)]);
+    await say(chatId, `${date ? `📅 <b>${dayLabel(date)}</b> sanasiga — ` : ""}${hits.length ? "Summani yozing, masalan <b>600 000</b>. Yoki qarzdorni tanlang:" : "Summani yozing, masalan <b>600 000</b>."}`, [...rows, ...tplButtons("in").map((r) => r.filter((b) => b.callback_data !== "cb:t:t-kirim")).filter((r) => r.length), [btn("🔎 Ism / raqam", "cb:ps"), btn("💼 Boshqa kirim", "cb:pi")]]);
   }
   async function askTplAmount(chatId, t, extra = {}) {
     const last = (state().amounts || {})[t.id] || [];
     setSess(chatId, { step: "tplamt", draft: { tplId: t.id, ...extra } });
     await say(chatId, `${t.emoji} ${esc(t.name)}${extra.who ? ` · ${esc(extra.who)}` : ""} — summa?`, last.length ? [last.map((a) => btn(fmt(a), `cb:a:${a}`))] : undefined);
   }
-  function tplDraft(t, amount, who) {
+  function tplDraft(t, amount, who, whoId) {
     if (t.kind === "in") return { kind: "income", amount, note: t.name === "Boshqa kirim" ? "" : t.name, tplId: t.id };
-    return { kind: "expense", amount, note: who || "", ...catOf(t), tplId: t.id };
+    return { kind: "expense", amount, note: who || "", ...catOf(t), tplId: t.id, ...(whoId && t.category === "Xodimlar" ? { employeeId: whoId } : {}) };
   }
   async function onQuick(chatId, emp, data) {
     const s = sess(chatId);
@@ -1063,7 +1098,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       if (!r || r.empId !== emp.id || Date.now() - r.at > UNDO_MS) { await say(chatId, "Bu yozuvni endi bot orqali o'zgartirib bo'lmaydi (5 daqiqa o'tdi). Ilovadan o'zgartiring."); return true; }
       if (parts[1] === "u") {
         try {
-          if (r.kind === "exp") { const raw = getStmt.get("uvix:transactions")?.value || "[]"; const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; const next = write("uvix:transactions", txs); try { onExpensesWritten(raw, next); } catch { /* */ } } }
+          if (r.kind === "exp") { const raw = getStmt.get("uvix:transactions")?.value || "[]"; const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { for (const x of t.splitGroup ? txs.filter((y) => y && !y.deletedAt && y.splitGroup === t.splitGroup) : [t]) { x.deletedAt = now().toISOString(); x.deletedBy = emp.name; } const next = write("uvix:transactions", txs); try { onExpensesWritten(raw, next); } catch { /* */ } } }
           else if (r.kind === "inc") { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; write("uvix:transfers", all); } }
           else quotes.undoCashPayment(r.orderId, r.paymentId, emp);
         } catch (err) { await say(chatId, `❌ ${esc(err.message)}`); return true; }
@@ -1076,7 +1111,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       if (parts[1] === "x" && r.kind !== "pay") {
         const to = other(r.line);
         if (!linesOf(emp).includes(to)) return true;
-        if (r.kind === "exp") { const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { t.line = to; write("uvix:transactions", txs); } }
+        if (r.kind === "exp") { const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { if (t.paidFrom) t.paidFrom = to; else t.line = to; write("uvix:transactions", txs); } }
         else { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.to = { ...(t.to || {}), line: to }; write("uvix:transfers", all); } }
         r.line = to; touch(emp, to);
         await say(chatId, savedText(r), savedRows(emp, r));
@@ -1096,6 +1131,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
         let learned = null;
         if (t) { t.category = c; t.subcategory = subs.find((x) => /^Boshqa/i.test(x)) || subs[0] || c; write("uvix:transactions", txs); learned = learnKeyword(t.note, t.category, t.subcategory); }
         await say(chatId, savedText(r) + (learned ? `\n🔑 «${esc(learned)}» so'zi eslab qolindi — keyingi safar o'zi ${esc(c)} bo'ladi.` : ""), savedRows(emp, r));
+        if (c === "Material") await askMaterial(chatId, emp, r.id);
         return true;
       }
       return true;
@@ -1107,9 +1143,9 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       const t = tplCfg().items.find((x) => x.id === data.slice(5));
       if (!t) { await say(chatId, "Bu shablon o'chirilgan."); return true; }
       if (t.who) {
-        const ws = activeEmps().filter((e) => e.id !== emp.id).slice(0, 12).map((e) => e.name);
+        const ws = activeEmps().filter((e) => e.id !== emp.id).slice(0, 40).map((e) => ({ id: e.id, name: e.name }));
         setSess(chatId, { step: "who", draft: { tplId: t.id, ws } });
-        const rows = []; for (let i = 0; i < ws.length; i += 2) rows.push(ws.slice(i, i + 2).map((n, j) => btn(n, `cb:w:${i + j}`)));
+        const rows = []; for (let i = 0; i < ws.length; i += 2) rows.push(ws.slice(i, i + 2).map((w, j) => btn(w.name, `cb:w:${i + j}`)));
         await say(chatId, `${t.emoji} ${esc(t.name)} — kimga?`, rows);
         return true;
       }
@@ -1120,19 +1156,19 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (data.startsWith("cb:w:") && s?.step === "who") {
       const t = tplCfg().items.find((x) => x.id === s.draft.tplId); const who = s.draft.ws[Number(data.slice(5))];
       if (!t || !who) return true;
-      if (t.amount) { await quickSave(chatId, emp, tplDraft(t, t.amount, who)); return true; }
-      await askTplAmount(chatId, t, { who });
+      if (t.amount) { await quickSave(chatId, emp, tplDraft(t, t.amount, who.name, who.id)); return true; }
+      await askTplAmount(chatId, t, { who: who.name, whoId: who.id });
       return true;
     }
     if (data.startsWith("cb:a:") && s?.step === "tplamt") {
       const t = tplCfg().items.find((x) => x.id === s.draft.tplId); const a = parseAmount(data.slice(5));
-      if (t && a) await quickSave(chatId, emp, tplDraft(t, a, s.draft.who));
+      if (t && a) await quickSave(chatId, emp, tplDraft(t, a, s.draft.who, s.draft.whoId));
       return true;
     }
     if (data.startsWith("cb:pd:") && s?.step === "pin") {
       const h = s.draft.hits[Number(data.slice(6))]; if (!h) return true;
       setSess(chatId, { step: "payamt", draft: { hit: h } });
-      await say(chatId, `${esc(h.customer)} · ${esc(h.orderNumber)} — qancha oldingiz?`, [[btn(`To'liq ${fmt(h.due)}`, "cb:pf"), btn("Boshqa summa", "cb:pa")]]);
+      await say(chatId, `${esc(h.customer)} — qancha oldingiz?`, [[btn(`To'liq ${fmt(h.due)}`, "cb:pf"), btn("Boshqa summa", "cb:pa")]]);
       return true;
     }
     if (data === "cb:pf" && s?.step === "payamt") { const h = s.draft.hit; await quickSave(chatId, emp, { kind: "pay", amount: h.due, orderId: h.id, orderNumber: h.orderNumber, customer: h.customer, due: h.due, line: h.line }); return true; }
@@ -1198,9 +1234,18 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       .slice(0, 5);
   }
 
+  // Kalendarda tanlangan o'tgan kun (10 daqiqa) — bitta yozuvga
+  function takeDate(chatId) { const dc = dateCtx.get(chatId); dateCtx.delete(chatId); return dc && Date.now() < dc.until ? { line: dc.line, date: dc.date === today() ? undefined : dc.date } : null; }
+  // Belgisiz summa: «1.500.000», «600 000 so'm», «1,5 mln», «450 000 material». Boshqa matn («5000 dona vizitka») — ish jurnaliga qoladi
+  function parseBare(text) {
+    if (!/^\s*\d/.test(text)) return null;
+    const e = parseEntry(`+${String(text).trim()}`);
+    return e && e.amount >= 1000 && (!e.note || /^material\p{L}*[.!]?$/iu.test(e.note)) ? { amount: e.amount, material: !!e.note } : null;
+  }
   async function startEntry(chatId, emp, e) {
     if (!e.in) {
       const g = guessCategory(e.note, readJson("uvix:categories", null), keywords());
+      if (pay.isStaff(g)) { const w = pay.named(e.note), dc = takeDate(chatId); return pay.start(chatId, emp, { amount: e.amount, sub: g.subcategory, note: /^(oylik|avans|bonus)$/i.test(e.note.trim()) ? "" : e.note, ...(w ? { empId: w.id, empName: w.name } : {}), ...(dc ? { date: dc.date, line: dc.line } : {}) }); }
       return quickSave(chatId, emp, { kind: "expense", amount: e.amount, note: e.note, ...g });
     }
     const no = /\b([A-Z0-9]{2,4}-\d{6}-\d{3})\b/i.exec(e.note);
@@ -1212,11 +1257,11 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       if (e.amount > due) return say(chatId, `${esc(hit.orderNumber)}: summa qarzdan (${fmt(due)}) ko'p. Qoldiq ${fmt(due)} so'm.`);
       return quickSave(chatId, emp, { kind: "pay", amount: e.amount, orderId: hit.id, orderNumber: hit.orderNumber, customer: hit.customer, due, line });
     }
-    if (!e.note) return quickSave(chatId, emp, { kind: "income", amount: e.amount, note: "" });
+    if (!e.note) { const dc = takeDate(chatId); return ask.startIncome(chatId, emp, e.amount, dc?.date, dc?.line); }
     const hits = findOrders(e.note, emp);
-    const s = { step: "pick", draft: { kind: "pick", amount: e.amount, note: e.note, hits: hits.map((h) => ({ id: h.o.id, orderNumber: h.o.orderNumber, customer: h.o.customer, due: h.due, line: h.o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT" })) } };
+    const s = { step: "pick", draft: { kind: "pick", amount: e.amount, note: e.note, hits: hits.map((h) => ({ id: h.o.id, orderNumber: h.o.orderNumber, customer: h.o.customer, date: h.o.date, due: h.due, line: h.o.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT" })) } };
     setSess(chatId, s);
-    const rows = s.draft.hits.map((h, i) => [btn(`${h.orderNumber} · ${String(h.customer).slice(0, 22)} · qoldiq ${fmt(h.due)}`, `cb:o:${i}`)]);
+    const rows = s.draft.hits.map((h, i) => [btn(`${String(h.customer).slice(0, 24)} · ${dayLabel(String(h.date || today())).split(",")[0]} · qoldiq ${fmt(h.due)}`, `cb:o:${i}`)]);
     rows.push([btn("➕ Yangi mijoz + buyurtma", "cb:new")], [btn(`Boshqa kirim («${e.note.slice(0, 20)}»)`, "cb:other")], [btn("Bekor", "cb:no")]);
     await say(chatId, `Kirim <b>${fmt(e.amount)}</b> · «${esc(e.note)}»\n${hits.length ? `Topildi (${hits.length}). Qaysi buyurtmaga?` : "Bunday mijozning ochiq buyurtmasi topilmadi."}`, rows);
   }
@@ -1247,7 +1292,9 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (date < t) { if (m[2]) y++; else { mo++; if (mo > 12) { mo = 1; y++; } } date = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`; }
     return Number(date.slice(8)) === d && new Date(`${date}T12:00:00Z`).getUTCDate() === d ? date : null;
   }
-  async function onCallback(chatId, emp, data) {
+  async function onCallback(chatId, emp, data, msgId) {
+    if (data.startsWith("cb:p:")) return pay.onCallback(chatId, emp, data);
+    if (data.startsWith("cb:q:")) return ask.onCallback(chatId, emp, data, msgId);
     if (data.startsWith("cb:pr:")) {
       const parts = data.slice(6).split(":");
       const act = parts.pop(), orderId = parts.join(":");
@@ -1320,18 +1367,20 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       sessions.delete(chatId);
       try {
         if (d.kind === "pay") {
-          const r = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti");
+          const r = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti", d.date);
+          if (d.date) reconcile(d.line, d.date);
           await say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\n${esc(r.order.orderNumber)} · ${esc(r.order.customer)} — qarz qoldi ${fmt(r.due)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`);
           if (r.due > 0) await askPromise(chatId, r.order.id, r.due);
-          return;
+          return ask.askHas(chatId, emp, r.order.id);
         }
         if (d.kind === "new") {
           const r = quotes.createBareOrder({ customer: d.name, telegramUsername: d.tg, price: d.price, paid: d.amount, stage: d.stage, manager: d.manager, line: d.line, user: emp, comment: "Kassa boti" });
           await say(chatId, `✅ Tayyor!\n• CRM'da mijoz va lid ochildi: <b>${esc(r.order.customer)}</b>\n• Buyurtma <b>${esc(r.order.orderNumber)}</b> yaratildi\n• ${NAME[d.line]} naqdga kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>\n\n📝 Smetani ilovada to'ldiring: Buyurtmalar → ${esc(r.order.orderNumber)} → Tahrirlash.`);
+          if (d.amount > 0) await ask.askHas(chatId, emp, r.order.id);
           return afterNewCustomer(chatId, emp, r.lead, d);
         }
-        if (d.kind === "income") { recordIncome({ line: d.line, amount: d.amount, note: d.note, user: emp }); return say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`); }
-        if (d.kind === "expense") { recordExpense({ line: d.line, amount: d.amount, note: d.note, category: d.category, subcategory: d.subcategory, user: emp }); return say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Chiqim <b>${fmt(d.amount)}</b> · ${esc(d.category)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`); }
+        if (d.kind === "income") { recordIncome({ line: d.line, amount: d.amount, note: d.note, user: emp, date: d.date }); if (d.date) reconcile(d.line, d.date); return say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`); }
+        if (d.kind === "expense") { const tx = recordExpense({ line: d.line, amount: d.amount, note: d.note, category: d.category, subcategory: d.subcategory, user: emp, date: d.date, employeeId: d.employeeId }); if (d.date) reconcile(d.line, d.date); await say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Chiqim <b>${fmt(d.amount)}</b> · ${esc(d.category)}${pay.afterText(chatId, emp, d)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`); return askMaterial(chatId, emp, tx.id); }
       } catch (err) { return say(chatId, `❌ Saqlanmadi: ${esc(err.message)}`); }
     }
   }
@@ -1397,6 +1446,36 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     await say(chatId, `Topildi: <b>${esc(hit.name)}</b> (+${esc(String(hit.phone).replace(/\D/g, ""))})`, [[btn("🔗 Bog'lash", "cb:lk:0"), btn("Bu emas", "cb:ln")]]);
   }
 
+  // ---- savollar: «Kimdan?», «Izoh?», «Bu qaysi buyurtmaga?» (cash-ask.js) ----
+  const baseUrl = () => { const u = typeof webAppUrl === "function" ? webAppUrl() : webAppUrl; return u ? String(u).replace(/\/$/, "") : null; };
+  const pay = createCashPay({ list, readJson, write, now, today, btn, say, setSess, sessions, sess, fmt, esc, activeEmps, readEmployees, bot, audit, quickSave, parseAmount });
+  const ask = createCashAsk({
+    startWage: (chatId, emp, amount) => pay.start(chatId, emp, { amount }),
+    list, readJson, write, atomic, now, today, rid, btn, say, editOrSay, setSess, sessions, linesOf, lineFor, fmt, esc, NAME, LINES, lineOfOrder, parseAmount, audit, activeEmps, canCash, dayLabel, touch, reconcile,
+    recordIncome, recordExpense, splitCore, unlinkIncome, showSaved, askPromise, parseBare: (t) => parseBare(t),
+    startExpense: (chatId, emp, amount, note) => startEntry(chatId, emp, { in: false, amount, note }),
+    kassaLine: (line, date) => (date ? `📅 ${dayLabel(date)} sanasiga yozildi` : `Kassada: <b>${fmt(day(line).expected)}</b> (${NAME[line]})`),
+    localDate: (iso) => localNow(new Date(iso)).date, localHm: (iso) => localNow(new Date(iso)).hm,
+    pickUrl: (id) => (baseUrl() ? `${baseUrl()}/tg/tanlash?ask=${id}` : null),
+    clearButtons: (chatId, msgId) => bot.api("editMessageReplyMarkup", { ...dest(chatId), message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {}),
+    expenseBind, chats, ripAreas, avatars, transcribe, chatLink, chatOfEmp, nameScore: chatLink?.nameScore,
+  });
+  ask.init();
+  const askRoute = (fn) => async (req, res) => {
+    const emp = empOfReq(req);
+    if (!canCash(emp)) return res.status(403).json({ error: "forbidden", message: "Faqat rahbar va menejer" });
+    if (req.method !== "GET" && req.user.ro) return res.status(403).json({ error: "readonly", message: "Ko'rish rejimida saqlab bo'lmaydi" });
+    try { res.json(await fn(req, emp)); } catch (e) { if (!e.status) console.error("Kassa boti, tanlash oynasi:", e.message); res.status(e.status || 500).json({ error: "bad_request", message: e.status ? e.message : "Serverda xato" }); }
+  };
+  app.get("/api/kassa/ask/:id", requireAuth, askRoute((req, emp) => ask.forPick(String(req.params.id), emp)));
+  app.post("/api/kassa/ask/:id/pick", requireAuth, askRoute(async (req, emp) => { await ask.doPick(String(req.params.id), emp, req.body?.v); return { ok: true }; }));
+  // Kartadan pul chiqdi (card-feed): karta ulangan Telegram egasiga; u xodimga bog'lanmagan bo'lsa — bot ulangan rahbarlarga
+  async function onCardOut(item) {
+    const admins = activeEmps().filter((e) => e.role === "admin").map((emp) => ({ emp, chatId: chatOfEmp?.(emp.id) })).filter((x) => x.chatId);
+    const own = cardChat?.(item.line), mine = own && admins.filter((x) => String(x.chatId) === String(own));
+    await ask.onCardOut(item, mine?.length ? mine : admins);
+  }
+
   async function askStage(chatId, s) {
     setSess(chatId, { step: "stage", draft: s.draft });
     await say(chatId, "Buyurtma qaysi bosqichdan boshlansin?", [STAGES.map(([k, l]) => btn(l, `cb:st:${k}`)), [btn("Bekor", "cb:no")]]);
@@ -1410,15 +1489,41 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     const text = !isCb ? String(m.message?.text || "").trim() : "";
     const s = !isCb ? sess(chatId) : null;
     const entry = !isCb ? parseEntry(text) : null;
-    const isCmd = /^\/(kassa|menu|kalendar)\b/i.test(text) || text === MENU.kassa;
+    const isCmd = /^\/(kassa|menu|kalendar|oylik)\b/i.test(text) || text === MENU.kassa;
     const menu = text === MENU.out ? "out" : text === MENU.in ? "in" : null;
+    // Savollarga javob (ism, izoh, telefon, ovoz) va belgisiz summa — faqat kassaga haqi bor xodimga
+    if (!isCb && !entry && !isCmd && !menu && !text.startsWith("/")) {
+      const e0 = m.empId ? activeEmps().find((e) => e.id === m.empId) : null;
+      if (canCash(e0)) {
+        if (!s && /^oylik(lar)?$/i.test(text) && e0.role === "admin") { await pay.monthList(chatId, e0, today().slice(0, 7)); return true; }
+        if (s?.step === "ask" && (await ask.onText(chatId, e0, s, text, m.message))) return true;
+        if (s?.step === "wage" && text && (await pay.onText(chatId, e0, s, text))) return true;
+        const bare = !s || ["ask", "pin", "wage"].includes(s.step) ? parseBare(text) : null;
+        const wage = !bare && (!s || ["ask", "pin", "wage"].includes(s.step)) ? pay.parseText(text) : null;
+        if (wage) {
+          if (s?.step === "ask") await ask.leave(chatId, e0, s);
+          await ensureMenu(chatId, e0); sessions.delete(chatId);
+          await startEntry(chatId, e0, { in: false, amount: wage.amount, note: `${wage.sub.toLowerCase()} ${wage.note}`.trim() }); return true;
+        }
+        if (bare) {
+          await ensureMenu(chatId, e0);
+          if (s?.step === "ask") await ask.leave(chatId, e0, s);
+          if (bare.material) { sessions.delete(chatId); await startEntry(chatId, e0, { in: false, amount: bare.amount, note: "material" }); }
+          else if (s?.step === "pin") { const dc = takeDate(chatId); sessions.delete(chatId); await ask.startIncome(chatId, e0, bare.amount, dc?.date, dc?.line); }
+          else await ask.askWhat(chatId, e0, bare.amount);
+          return true;
+        }
+        const card = !s && /^material\p{L}*[.!]?$/iu.test(text) ? ask.lastCard(e0) : null;
+        if (card) { card.chatId = chatId; await ask.toMat(card, e0); return true; }
+      }
+    }
     if (!isCb && !entry && !isCmd && !menu && !(s && ["price", "count", "reason", "tplamt", "payamt", "inamt", "linkphone", "prdate"].includes(s.step))) return false;
     const emp = m.empId ? activeEmps().find((e) => e.id === m.empId) : null;
     if (isCb) {
       bot.api("answerCallbackQuery", { callback_query_id: m.callback.id }).catch(() => {});
       const msg = m.callback.message;
       // kalendar tugmalari — xabar o'rnida yangilanadi (tugmalar olib tashlanmaydi)
-      if (msg?.message_id && !data.startsWith("cal:") && (!m.group || canCash(emp))) bot.api("editMessageReplyMarkup", { ...dest(chatId), message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      if (msg?.message_id && !data.startsWith("cal:") && !data.startsWith("cb:q:t:") && (!m.group || canCash(emp))) bot.api("editMessageReplyMarkup", { ...dest(chatId), message_id: msg.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
     }
     if (!canCash(emp)) {
       if (m.group) return true; // guruhda — begona yozuvga javob bermaymiz (guruhni to'ldirmaslik uchun)
@@ -1434,8 +1539,9 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     }
     await ensureMenu(chatId, emp);
     if (isCb && data.startsWith("cal:")) { await onCal(chatId, emp, data, m.callback.message?.message_id); return true; }
-    if (isCb) { await onCallback(chatId, emp, data); return true; }
+    if (isCb) { await onCallback(chatId, emp, data, m.callback.message?.message_id); return true; }
     if (/^\/menu\b/i.test(text)) { sessions.delete(chatId); await sendMenu(chatId, `Tugmalar: <b>${MENU.out} · ${MENU.in} · ${MENU.kassa}</b>`); return true; }
+    if (/^\/oylik\b/i.test(text)) { sessions.delete(chatId); await pay.monthList(chatId, emp, today().slice(0, 7)); return true; }
     if (menu === "out") { await showOut(chatId); return true; }
     if (menu === "in") { await showIn(chatId, emp); return true; }
     if (s && s.step === "prdate" && !entry) {
@@ -1448,7 +1554,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (s && s.step === "tplamt" && !entry) {
       const v = parseAmount(text); const t = tplCfg().items.find((x) => x.id === s.draft.tplId);
       if (!v || !t) { await say(chatId, "Faqat summa yozing, masalan: 45 000"); return true; }
-      await quickSave(chatId, emp, tplDraft(t, v, s.draft.who)); return true;
+      await quickSave(chatId, emp, tplDraft(t, v, s.draft.who, s.draft.whoId)); return true;
     }
     if (s && s.step === "payamt" && !entry) {
       const v = parseAmount(text); const h = s.draft.hit;
@@ -1486,6 +1592,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       return true;
     }
     if (s && s.step === "reason" && !entry) { setCountNote(s.draft.id, text); sessions.delete(chatId); await say(chatId, "Sabab yozildi ✅"); return true; }
+    if (s?.step === "ask") await ask.leave(chatId, emp, s);
     sessions.delete(chatId);
     await startEntry(chatId, emp, entry);
     return true;
@@ -1507,6 +1614,22 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       if (!bot?.isLinked?.(e.id)) continue;
       const ls = linesOf(e);
       await bot.sendToEmployee(e.id, `🌙 <b>Kechki naqd sanash · ${date.split("-").reverse().join(".")}</b>\n\n${dayText(ls, date)}\n\nSanab, to'g'ri bo'lsa «Mos»ni bosing yoki haqiqiy summani yozing.`, { reply_markup: { inline_keyboard: countRows(ls) } }).catch(() => false);
+    }
+    return true;
+  }
+  // Kechki sanash vaqtida, alohida xabar: kimdanligi yoki buyurtmasi ochiq qolganlar. Hammasi joyida bo'lsa — jim
+  async function askTick() {
+    const st = readJson("uvix:settings", {}) || {};
+    const time = /^\d{2}:\d{2}$/.test(st.cashCountTime || "") ? st.cashCountTime : "20:00";
+    const { date, hm } = localNow(now());
+    if (hm < time || (readJson("uvix:cashAskSent", {}) || {}).date === date) return false;
+    write("uvix:cashAskSent", { date, at: now().toISOString() });
+    for (const e of activeEmps().filter((x) => x.role === "admin")) { // o'zidan o'zi faqat rahbarga boradi, xodimlarga emas
+      if (!bot?.isLinked?.(e.id)) continue;
+      const v = ask.eveningText(e, chatOfEmp?.(e.id) || "");
+      if (v) await Promise.resolve(bot.sendToEmployee(e.id, v.text, { reply_markup: { inline_keyboard: v.rows } })).catch(() => false);
+      const w = pay.monthEnd(e, date);
+      if (w) await Promise.resolve(bot.sendToEmployee(e.id, w.text, { reply_markup: { inline_keyboard: w.rows } })).catch(() => false);
     }
     return true;
   }
@@ -1550,13 +1673,15 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   if (startScheduler) {
     const t = setInterval(() => {
       eveningTick().catch((e) => console.error("Kechki sanash:", e.message));
+      askTick().catch((e) => console.error("Ochiq qolganlar eslatmasi:", e.message));
       morningTick().catch((e) => console.error("Ertalabki eslatma:", e.message));
     }, 30 * 1000);
     t.unref?.();
   }
 
-  return { handle, eveningTick, morningTick, morningText, checkRepeat, makePromise, recordCount, day, splitIncome, _sessions: sessions };
+  return { handle, eveningTick, askTick, onCardOut, onLeadLinked: ask.onLeadLinked, onUnknownChat: ask.onUnknownChat, morningTick, morningText, checkRepeat, makePromise, recordCount, day, splitIncome, _sessions: sessions };
 };
 module.exports.parseEntry = parseEntry;
+module.exports.parseAmount = parseAmount;
 module.exports.guessCategory = guessCategory;
 module.exports.cleanKeywords = cleanKeywords;

@@ -13,7 +13,8 @@ module.exports = function registerExpenseLink(app, { atomic, getStmt, upsertStmt
   const read = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const list = (k) => { const v = read(k, []); return Array.isArray(v) ? v : []; };
 
-  app.put("/api/expense-bind", requireAuth, requireAdmin, atomic.route((req, res) => {
+  // Yadro: route va kassa boti (cash-ask.js) bitta yo'ldan yozadi
+  const handler = (req, res) => {
     const bad = (code, message, status = 400) => res.status(status).json({ error: code, message });
     const b = req.body || {}, who = req.user.name || "", at = new Date().toISOString();
     const rawOld = getStmt.get(TX)?.value || "[]", txs = list(TX), state = b.src === "card" ? read(KEY, null) : null;
@@ -94,5 +95,7 @@ module.exports = function registerExpenseLink(app, { atomic, getStmt, upsertStmt
     try { onExpensesWritten(rawOld, next); } catch (e) { console.error("Rasxod xabarnomasi:", e.message); }
     const pub = card ? (({ sig, ...x }) => x)(card) : null; // eslint-disable-line no-unused-vars
     res.json({ ok: true, item: pub, transactions: txs, ids: out.map((x) => x.id) });
-  }));
+  };
+  app.put("/api/expense-bind", requireAuth, requireAdmin, atomic.route(handler));
+  return { bind: atomic.route(handler) };
 };

@@ -11,7 +11,7 @@ const breq = createRequire(path.resolve(here, "../../backend/package.json"));
 const registerQuotes = breq("./quotes.js");
 const registerCashBot = breq("./cash-bot.js");
 const calc = breq("./cash-calc.js");
-const { parseEntry, guessCategory } = registerCashBot;
+const { parseEntry, parseAmount, guessCategory } = registerCashBot;
 const { createChatLink } = breq("./chat-link.js");
 
 const EMPS = [
@@ -27,7 +27,8 @@ function setup({ orders = [], settings = {}, link = null } = {}) {
   const app = { get: reg("GET"), put: reg("PUT"), post: reg("POST"), delete: reg("DELETE") };
   const msgs = []; const handlers = []; const dm = [];
   const bot = {
-    api: async (m, b) => { if (m === "sendMessage" || m === "editMessageText") msgs.push(b); return {}; },
+    // «Materiali bormi?» savoli alohida sinaladi (cash-ask.test.mjs) — bu yerda ro'yxatga olinmaydi
+    api: async (m, b) => { if ((m === "sendMessage" || m === "editMessageText") && !/materiali bormi\?/.test(b.text || "")) msgs.push(b); return {}; },
     onMessage: (fn, first) => (first ? handlers.unshift(fn) : handlers.push(fn)),
     sendToEmployee: async (id, text, extra) => { dm.push({ id, text, extra }); return true; },
     isLinked: (id) => id !== "op",
@@ -67,6 +68,17 @@ test("matn tahlili: +/− summa, izoh, ming/mln", () => {
   assert.deepEqual(guessCategory("non"), { category: "Boshqa", subcategory: "Boshqa" });
 });
 
+test("nuqta yoki vergul bilan yozilgan minglik summa 1000 marta kichrayib ketmaydi", () => {
+  const sum = { "+600.000": 600000, "+1.500.000": 1500000, "+600,000": 600000, "+1.500.000 so'm": 1500000, "+1 500.000": 1500000, "+1.500.000,00": 1500000, "+1.5 mln": 1500000, "+1,5 mln": 1500000, "+1,25 mln": 1250000, "+45 ming": 45000, "+2.500 ming": 2500000, "+500k": 500000, "+600 000": 600000, "+600000.": 600000, "+45000": 45000 };
+  for (const [t, n] of Object.entries(sum)) { assert.equal(parseEntry(t)?.amount, n, t); assert.equal(parseAmount(t.slice(1)), n, `faqat summa: ${t}`); }
+  assert.deepEqual(parseEntry("-1.450.000 material"), { in: false, amount: 1450000, note: "material" });
+  assert.deepEqual(parseEntry("+600.000 so'm Kamron"), { in: true, amount: 600000, note: "Kamron" });
+  assert.deepEqual(parseEntry("+1.200.000 UV-261209-002"), { in: true, amount: 1200000, note: "UV-261209-002" });
+  assert.deepEqual(parseEntry("-12 000 2 ta non"), { in: false, amount: 12000, note: "2 ta non" });
+  assert.equal(parseEntry("+1.5"), null, "birliksiz kasr 2 so'm bo'lib yozilmaydi");
+  assert.equal(parseAmount("1.5"), 0);
+});
+
 test("buyurtma raqami bilan to'lov: 183 — savolsiz darhol yoziladi («↩ Bekor» bilan), qarzdan ko'p bo'lmaydi", async () => {
   const t = setup({ orders: [ORDER] });
   await t.say("adm", "+900 000 UV-261205-003");
@@ -85,7 +97,8 @@ test("mijoz ismi / @telegram bilan qidirish → ochiq buyurtmaga to'lov", async 
   const t = setup({ orders: [ORDER] });
   await t.say("adm", "+300 000 Aziz");
   assert.match(t.last().text, /Topildi \(1\)/);
-  await t.tap("adm", "UV-261205-003");
+  assert.ok(!t.btns().some((b) => /UV-/.test(b.text)), "tugmada buyurtma raqami emas, mijoz nomi");
+  await t.tap("adm", "Aziz (Mebel Pro)");
   assert.equal(t.read("uvix:orders")[0].payments.length, 2);
   await t.say("adm", "+100 000 @aziz_mebel");
   assert.match(t.last().text, /Topildi \(1\)/);
@@ -124,6 +137,9 @@ test("chiqim → rasxod (naqd, yo'nalish), turkumni o'zgartirish; buyurtmasiz ki
   const [tx] = t.read("uvix:transactions");
   assert.deepEqual([tx.type, tx.amount, tx.paymentType, tx.line, tx.category, tx.subcategory, tx.note], ["chiqim", 45000, "naqd", "UVIXPRINT", "Material", "Boshqa material", "benzin"]);
   await t.say("adm", "+300 000");
+  assert.match(t.last().text, /Kimdan\?/);
+  assert.equal(t.read("uvix:transfers").length, 0, "javobsiz hech narsa yozilmaydi");
+  await t.tap("adm", "Keyin");
   await t.tap("adm", "⇄ ONYX");
   const [inc] = t.read("uvix:transfers");
   assert.deepEqual([inc.kind, inc.amount, inc.to.line, inc.to.type], ["income", 300000, "UVONYX", "naqd"]);
@@ -230,7 +246,7 @@ test("183: pastki tugmalar, shablon (1 bosish / summa so'raladi), prixod — qar
   assert.match(t.btns()[0].text, /Taksi/, "ko'p ishlatilgani tepada");
   // prixod: qarzdor → «To'liq»
   await t.say("adm", "➕ Prixod");
-  await t.tap("adm", "UV-261205-003");
+  await t.tap("adm", "Aziz (Mebel Pro)");
   await t.tap("adm", "To'liq 800 000");
   const o = t.read("uvix:orders")[0];
   assert.deepEqual([o.payments.length, o.payments[1].amount, o.payments[1].fact.by], [2, 800000, "cash"]);

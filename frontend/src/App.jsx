@@ -8,7 +8,7 @@ import { GeoTracker } from "./views/jobs/GeoTracker.jsx";
 import { PermsContext, usePermsState } from "./lib/perms.jsx";
 import { ViewAsBanner } from "./components/ViewAsBanner.jsx";
 import { overHeld } from "./lib/cardSplit.js";
-import { bulkMarkCardTx, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
+import { askMaterial, bulkMarkCardTx, closeReq, fetchPaymeAccess, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
 import { LineChip, LineSelector, LineStrip } from "./components/LineSelector.jsx";
 import { LineContext, WorkStatsContext, applyLineProfiles, scopeByLine, useLineState } from "./lib/lines.js";
 import { ExpenseRulesContext, rulesFrom } from "./lib/expenseRules.js";
@@ -50,6 +50,7 @@ import { localDateStr, money, paymentTypeLabel, todayStr, uid } from "./lib/form
 import { resumePending, storageGet, storageRefresh, storageSet, subscribeRemote } from "./lib/kv.js";
 import { refreshTransfers } from "./lib/transfers.js";
 import { SaveStatus } from "./components/SaveStatus.jsx";
+import { MaterialAsk } from "./components/MaterialAsk.jsx";
 import { VoiceAssistant, VoiceHeaderButton, VOICE_CSS } from "./components/VoiceAssistant.jsx";
 import { FeedbackButton, FEEDBACK_CSS } from "./components/FeedbackButton.jsx";
 import { canonicalCustomer, expensePreset, jobPreset, leadPrefill, paymentPrefill } from "./lib/voice.js";
@@ -81,6 +82,7 @@ const SettingsView = lazy(() => import("./views/settings/SettingsView.jsx").then
 const AttendanceView = lazy(() => import("./views/attendance/AttendanceView.jsx").then((m) => ({ default: m.AttendanceView })));
 const CustomersView = lazy(() => import("./views/customers/CustomersView.jsx").then((m) => ({ default: m.CustomersView })));
 const PaintView = lazy(() => import("./views/paint/PaintView.jsx").then((m) => ({ default: m.PaintView })));
+const PaymeView = lazy(() => import("./views/payme/PaymeView.jsx").then((m) => ({ default: m.PaymeView })));
 const RipArchiveView = lazy(() => import("./views/rip/RipArchiveView.jsx").then((m) => ({ default: m.RipArchiveView })));
 const CardView = lazy(() => import("./views/card/CardView.jsx").then((m) => ({ default: m.CardView })));
 const QuoteSheet = lazy(() => import("./views/quotes/QuoteSheet.jsx").then((m) => ({ default: m.QuoteSheet })));
@@ -157,6 +159,7 @@ function AppInner() {
   const { view, go: setView, back: goBack, canGoBack, from: cameFrom } = useHistoryView("dashboard", !!currentUser && !isWorkerRole(currentUser.role));
   setErrorView(view); // xato hisobotida qaysi bo'lim — render paytida (xato aynan shu yerda chiqishi mumkin)
   const [navFilter, setNavFilter] = useState(null);
+  const [navLead, setNavLead] = useState(null); // buyurtmadan CRM kartasiga o'tish
   const [sidebarOpen, setSidebarOpen] = useState(false);
   useBackToClose(sidebarOpen, () => setSidebarOpen(false));
   const [openChatId, setOpenChatId] = useState(null); // CRM → Chatlar: ochiladigan suhbat
@@ -421,7 +424,10 @@ function AppInner() {
     await storageSet("uvix:settings", true, next);
   }
   // Menyu: joylashuv, tartib, yashirilganlar, telefon paneli (xodimning o'zi yoki admin standarti)
-  const navCfg = useNavPrefs({ currentUser, settings, onSaveSettings: persistSettings, isAdmin: currentUser?.role === "admin", can: permsCtx.can });
+  // «Karta rasxodlari»: kim ko'rishini server aytadi (egasi belgilaydi)
+  const [paymeSee, setPaymeSee] = useState(false);
+  useEffect(() => { let on = true; setPaymeSee(false); if (currentUser?.id && ["admin", "manager"].includes(currentUser.role)) fetchPaymeAccess().then((r) => on && setPaymeSee(!!r.see)).catch(() => {}); return () => { on = false; }; }, [currentUser?.id, currentUser?.role]);
+  const navCfg = useNavPrefs({ gates: { payme: paymeSee }, currentUser, settings, onSaveSettings: persistSettings, isAdmin: currentUser?.role === "admin", can: permsCtx.can });
 
   async function persistTx(next) {
     setTransactions(next);
@@ -771,6 +777,10 @@ function AppInner() {
         return;
       }
     }
+    // Holat bitta: buyurtmasi bor lidning ish bosqichi serverda o'zgaradi — buyurtmalari ham o'sha holatga o'tadi (close-ask.js)
+    if (["design", "printing", "ready", "won"].includes(newStage) && orders.some((o) => !o.deletedAt && o.prodStage && (o.leadId === lead.id || [...(lead.orderIds || []), lead.orderId].includes(o.id)))) {
+      return closeReq("stage", { id: lead.id, stage: newStage }).then(async (r) => { await onServerChange(r); showToast(newStage === "won" ? `Yopildi: ${r.date.split("-").reverse().join(".")}` : "CRM va buyurtma holati yangilandi"); }).catch((e) => showToast(e.message));
+    }
     // Smetadan buyurtmaga aylangan bitimda vazifalar har bir buyurtmaning o'zida — lid uchun alohida tayinlash so'ralmaydi
     const viaOrders = lead.quote?.status === "converted";
     if (!viaOrders && newStage === "design" && !lead.design?.assigneeId) return setTaskAssign({ lead, kind: "design", targetStage: newStage });
@@ -829,6 +839,7 @@ function AppInner() {
     const methods = [...new Set(list.map((p) => paymentTypeLabel(p.paymentType)))].join(" + ");
     addLog(`To'lov qo'shildi: ${order?.orderNumber || ""} — ${money(total)} (${methods})`);
     showToast(list.length > 1 ? "To'lovlar qo'shildi" : "To'lov qo'shildi");
+    askMaterial([orderId]);
   }
   function deletePayment(orderId, paymentId) {
     const order = orders.find((o) => o.id === orderId);
@@ -1329,6 +1340,7 @@ function AppInner() {
               <OrdersView
                 onNewOrder={(p) => setQuoteSheet(p?.lead ? { lead: leads.find((l) => l.id === p.lead.id) || p.lead } : p?.customer ? { prefill: { customer: p.customer } } : {})}
                 onEditOrder={(o) => setQuoteSheet({ order: o })}
+                onOpenLead={(id) => { setNavLead({ id, n: Date.now() }); setView("crm"); }}
                 orders={lOrders}
                 onNotDup={markNotDup} onTrashOrder={deleteOrder}
                 allOrders={orders}
@@ -1369,6 +1381,7 @@ function AppInner() {
                 onSaveLead={saveLead}
                 onDeleteLead={deleteLead}
                 onMoveLead={moveLead}
+                onServerChange={onServerChange} showToast={showToast} openLead={navLead}
                 onSetPriority={setLeadPriority}
                 onCreateOrderFromLead={createOrderFromLead}
                 onOpenOrder={(o) => navigateWithFilter("orders", { openId: o.id, n: Date.now() })}
@@ -1480,6 +1493,7 @@ function AppInner() {
               <PaintView currentUser={currentUser} isAdmin={isAdmin} orders={myOrders} categories={categories}
                 onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} />
             )}
+            {view === "payme" && navCfg.can("payme") && <PaymeView showToast={showToast} />}
             {view === "rip" && navCfg.can("rip") && <RipArchiveView orders={activeOrders} leads={leads} profiles={customers} admin={isAdmin} showToast={showToast} />}
             {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} />}
             {navView === "card" && isAdmin && (
@@ -1508,6 +1522,7 @@ function AppInner() {
                 {view === "attendance" ? <AttendanceView currentUser={currentUser} isAdmin={isAdmin} /> : (
                   <EmployeesView
                     employees={employees}
+                    transactions={transactions}
                     onSave={persistEmployees}
                     auditLog={auditLog}
                     currentUser={currentUser}
@@ -1519,6 +1534,7 @@ function AppInner() {
               {view === "employees" && (isAdmin || C("staff.view")) && (
                 <EmployeesView
                   employees={employees}
+                  transactions={transactions}
                   onSave={persistEmployees}
                   auditLog={auditLog}
                   currentUser={currentUser}
@@ -1600,6 +1616,8 @@ function AppInner() {
         onNewLead={visibleNav.some((n) => n.key === "crm") ? () => { setNavFilter(null); setView("crm"); setQuickAdd({ kind: "lead", n: Date.now() }); } : null}
       />
       <SaveStatus />
+      {!permsCtx.viewAs && !isWorkerRole(currentUser.role) && <MaterialAsk orders={orders} transactions={transactions} showToast={showToast}
+        onSaved={(s) => setOrders((prev) => prev.map((o) => (o.id === s.id ? { ...o, matNone: s.matNone, matHas: s.matHas, materialSum: s.materialSum, matAt: s.matAt } : o)))} />}
       {!permsCtx.viewAs && <VoiceAssistant orders={orders} onAction={onVoiceAction} />}
       {quoteSheet && (
         <Suspense fallback={null}>

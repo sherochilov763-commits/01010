@@ -92,7 +92,7 @@ def admin_token():
     aid = [e for e in api("/api/auth/employees")["employees"] if e["role"] == "admin"][0]["id"]
     return api("/api/auth/login", {"employeeId": aid, "pin": "0000"})["token"]
 
-LIST_DEFAULT = "localStorage.setItem('uvix_orders_view_def','list')"  # eski testlar «Ro'yxat» bilan boshlanadi
+LIST_DEFAULT = "localStorage.setItem('uvix_orders_view_def','list'), localStorage.setItem('uvix_cust_from','2000-01-01')"  # «Mijoz bo'yicha» 2027-yanvardan, testlar 2026-oktabrda; eski testlar «Ro'yxat» bilan boshlanadi
 
 async def dlogin(pg, name, pin):
     await pg.goto(B); await pg.evaluate(LIST_DEFAULT); await pg.wait_for_selector("[data-testid=desktop-login]"); await pg.wait_for_timeout(400)
@@ -119,7 +119,7 @@ NAV_INSIDE = {
 }
 async def nav(pg, name):
     name = NAV_ALIAS.get(name, name)
-    found = await pg.evaluate(f"(() => {{ const b = [...document.querySelectorAll('.uvix-nav-item')].find(b=>b.textContent.trim().startsWith({name!r})); if (b) b.click(); return !!b; }})()")
+    found = await pg.evaluate(f"(() => {{ const b = [...document.querySelectorAll('.uvix-nav-item')].find(b=>b.textContent.trim().startsWith({name!r}) && ({name!r} !== 'Karta' || !b.textContent.includes('rasxodlari'))); if (b) b.click(); return !!b; }})()")
     if not found and name in NAV_INSIDE:
         parent, steps = NAV_INSIDE[name]
         await nav(pg, parent)
