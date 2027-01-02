@@ -7,7 +7,8 @@ TODAY = "2026-10-31"
 
 async def main():
     adm = admin_token()
-    dbset("uvix:transactions", [{"id": "ra1", "type": "chiqim", "date": TODAY, "amount": 150000, "paymentType": "naqd", "category": "Ijara", "line": "UVIXPRINT", "paidFrom": "UVIXPRINT", "note": "e2e rowact rasxod", "createdBy": "Administrator", "createdAt": TODAY + "T08:00:00Z"}])
+    dbset("uvix:transactions", [{"id": "ra1", "type": "chiqim", "date": TODAY, "amount": 150000, "paymentType": "naqd", "category": "Ijara", "line": "UVIXPRINT", "paidFrom": "UVIXPRINT", "note": "e2e rowact rasxod", "createdBy": "Administrator", "createdAt": TODAY + "T08:00:00Z"},
+        {"id": "ra2", "type": "chiqim", "date": TODAY, "amount": 700000, "paymentType": "naqd", "category": "Xodimlar", "subcategory": "Oylik", "line": "common", "note": "e2e oylik", "createdBy": "Administrator", "createdAt": TODAY + "T08:05:00Z"}])
     kvj = lambda k: json.loads(api("/api/kv/" + k, token=adm)["value"])
     errs = []
     async with async_playwright() as p:
@@ -29,6 +30,19 @@ async def main():
         await d.locator("[role=tab][data-tab=rx]").first.click(); await d.wait_for_timeout(900)
         rr = d.locator("[data-kind=tx]", has_text="e2e rowact rasxod").first
         ok("Rasxodlar: ijarada faqat ⋯ (mijozga faqat material bog'lanadi)", await rr.locator("[data-testid=an-row-more]").count() == 1 and await rr.locator("[data-testid=an-row-bind]").count() == 0)
+        # Oylik: «Bog'lash» → xodim tanlanadi (mijoz emas), jami «Kimga qancha berildi»da
+        wr = d.locator("[data-kind=tx]", has_text="e2e oylik").first
+        await wr.locator("[data-testid=an-row-bind]").click(); await d.wait_for_timeout(400)
+        ok("oylik: xodim tanlash oynasi, chat oynasi emas", await d.locator("[data-testid=wage-picker]").count() == 1 and await d.locator("[data-testid=bind-chat]").count() == 0)
+        emp = await d.locator("[data-wage-emp]").first.get_attribute("data-wage-emp")
+        await d.locator("[data-wage-emp]").first.click(); await d.wait_for_timeout(1500)
+        w = [t for t in kvj("uvix:transactions") if t.get("id") == "ra2"][0]
+        ok("oylik: xodim rasxodga yozildi, pul o'z hamyonida", w.get("employeeId") == emp and w.get("paidFrom") == "UVIXPRINT" and w.get("amount") == 700000, w)
+        ok("oylik: qatorda xodim ismi", await wr.locator("[data-testid=an-row-worker]").count() == 1)
+        await d.locator("[data-testid=an-view] [data-v=cal], [data-v=cal]").first.click(); await d.wait_for_timeout(800)
+        ok("Vizual: kimga qancha berildi", "700 000" in (await d.locator(f"[data-wage='{emp}']").inner_text()).replace("\u00a0", " "))
+        await d.locator(f"[data-wage='{emp}']").click(); await d.wait_for_timeout(300)
+        ok("ism bosilsa faqat o'shaniki", "e2e oylik" in await d.locator("[data-testid=vz-panel]").inner_text() and "e2e rowact" not in await d.locator("[data-testid=vz-panel]").inner_text())
         # Harakatlar jadvali
         await d.locator("[role=tab][data-tab=moves]").first.click(); await d.wait_for_timeout(900)
         hr = d.locator("[data-testid=kassa-moves] tr", has_text="e2e rowact rasxod").first

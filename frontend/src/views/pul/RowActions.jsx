@@ -3,7 +3,7 @@
 //   income   — Boshqa kirim:   Bog'lash · Tahrirlash · O'chirish
 //   card     — Karta xabari:   Bog'lash / O'zgartirish · Shaxsiy · Ko'rildi · 🔒 bankdan (o'chirilmaydi)
 //   pay      — Buyurtma to'lovi: Bog'lanishni o'zgartirish · Buyurtmani ochish · To'lovni o'chirish (rahbar)
-//   tx       — Rasxod:         Bog'lash tugmasi faqat materialda (boshqasida kerak bo'lsa ⋯ ichida) · Tahrirlash · O'chirish
+//   tx       — Rasxod:         Bog'lash: materialda — buyurtmaga, oylik/avans/bonusda — xodimga; boshqasida kerak bo'lsa ⋯ ichida · Tahrirlash · O'chirish
 //   transfer — O'tkazma:       O'chirish (rahbar)
 // «Bog'lash» hamma joyda bitta oynani ochadi (BindChatModal) — kirim ham, rasxod ham.
 // api — KassaView beradi (useRowApi); qaysi funksiya yo'q bo'lsa — o'sha amal ko'rinmaydi (huquq).
@@ -12,6 +12,8 @@ import { createPortal } from "react-dom";
 import { Eye, Link2, Lock, MoreHorizontal, Pencil, ExternalLink, Trash2, User } from "lucide-react";
 import { THEME } from "../../theme.js";
 import { isMaterial } from "../../lib/catPics.js";
+import { isWage } from "../../lib/wages.js";
+import { WorkerDot } from "./Wages.jsx";
 
 const menuItem = (danger) => ({ display: "flex", alignItems: "center", gap: 9, width: "100%", textAlign: "left", border: 0, background: "none", color: danger ? THEME.rose : THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: THEME.font, fontSize: 13 });
 const miniBtn = { border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.muted, borderRadius: 8, padding: "4px 8px", cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center" };
@@ -20,7 +22,7 @@ const miniBtn = { border: `1px solid ${THEME.border}`, background: THEME.card, c
 export function rowActions(row, api = {}) {
   const s = row.src || {};
   const items = [];
-  let bind = null, linked = false;
+  let bind = null, linked = false, worker = null;
   if (row.kind === "income") {
     // naqd «Boshqa kirim» — buyurtmaga bog'lash/taqsimlash (Kirimlardagi kabi)
     if (row.cashBind !== false && api.bindIncome) bind = () => api.bindIncome(s);
@@ -43,21 +45,24 @@ export function rowActions(row, api = {}) {
     if (oid && api.openOrder) items.push({ k: "order", label: "Buyurtmani ochish", Icon: ExternalLink, fn: () => api.openOrder(oid) });
     if (oid && api.delPay) items.push({ k: "del", label: "To'lovni o'chirish…", Icon: Trash2, fn: () => api.delPay(oid, row.paymentId || s.id), danger: true });
   } else if (row.kind === "tx") {
-    if (!s.relatedOrderId && api.linkTx && isMaterial(s.category)) bind = () => api.linkTx(s);
+    const wage = api.linkWorker && isWage(s);
+    if (wage) { bind = () => api.linkWorker(s); if (s.employeeId) { linked = true; worker = { id: s.employeeId, name: api.workerName?.(s.employeeId) || "Xodim" }; } }
+    else if (!s.relatedOrderId && api.linkTx && isMaterial(s.category)) bind = () => api.linkTx(s);
     if (api.editTx) items.push({ k: "edit", label: "Tahrirlash", Icon: Pencil, fn: () => api.editTx(s) });
-    if (api.linkTx) items.push({ k: "bind", label: s.relatedOrderId ? "Boshqa buyurtmaga bog'lash" : "Buyurtmaga bog'lash", Icon: Link2, fn: () => api.linkTx(s) });
+    if (wage) items.push({ k: "worker", label: worker ? "Xodimni o'zgartirish" : "Xodimga bog'lash", Icon: User, fn: bind });
+    if (api.linkTx && (!wage || s.relatedOrderId)) items.push({ k: "bind", label: s.relatedOrderId ? "Boshqa buyurtmaga bog'lash" : "Buyurtmaga bog'lash", Icon: Link2, fn: () => api.linkTx(s) });
     if (s.relatedOrderId && api.openOrder) items.push({ k: "order", label: "Buyurtmani ochish", Icon: ExternalLink, fn: () => api.openOrder(s.relatedOrderId) });
     if (api.delTx) items.push({ k: "del", label: "O'chirish…", Icon: Trash2, fn: () => api.delTx(s), danger: true });
   } else if (row.kind === "transfer") {
     if (api.delTransfer) items.push({ k: "del", label: "O'tkazmani o'chirish…", Icon: Trash2, fn: () => api.delTransfer(s), danger: true });
   }
-  return { bind, linked, items };
+  return { bind, linked, worker, items };
 }
 
 export function RowActions({ row, api, compact = false }) {
   const [open, setOpen] = useState(null); // "more"
   const [anchor, setAnchor] = useState(null);
-  const { bind, linked, items } = rowActions(row, api || {});
+  const { bind, linked, worker, items } = rowActions(row, api || {});
   const place = (el) => { const b = el.getBoundingClientRect(); const up = window.innerHeight - b.bottom < 240; setAnchor({ right: Math.max(8, window.innerWidth - b.right), ...(up ? { bottom: window.innerHeight - b.top + 4 } : { top: b.bottom + 4 }) }); };
   useEffect(() => {
     if (!open) return undefined;
@@ -73,7 +78,9 @@ export function RowActions({ row, api, compact = false }) {
   const box = { position: "fixed", ...anchor, zIndex: 2000, fontFamily: THEME.font, color: THEME.text, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, padding: 5, boxShadow: "0 16px 36px rgba(0,0,0,.28)" };
   return (
     <span data-row-actions={row.kind} style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }} onClick={stop}>
-      {bind && <button type="button" data-testid="an-row-bind" data-an-menu-btn="" data-bind-kind={row.kind} onClick={doBind}
+      {worker ? <button type="button" data-testid="an-row-worker" data-an-menu-btn="" title="Xodimni o'zgartirish" onClick={doBind}
+        style={{ border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.text, borderRadius: 8, padding: "3px 9px 3px 4px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center", gap: 6, maxWidth: 160 }}><WorkerDot id={worker.id} name={worker.name} size={20} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{worker.name}</span></button>
+        : bind && <button type="button" data-testid="an-row-bind" data-an-menu-btn="" data-bind-kind={row.kind} onClick={doBind}
         style={{ border: `1px solid ${linked ? THEME.border : THEME.blue}`, background: linked ? THEME.card : THEME.blueBg, color: linked ? THEME.muted : THEME.blueText, borderRadius: 8, padding: compact ? "3px 8px" : "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{linked ? "O'zgartirish" : row.kind === "card" && (row.card || row.src || {}).dir === "out" ? "Yozish" : "Bog'lash"}</button>}
       {real.length > 0 && <button type="button" data-testid="an-row-more" data-an-menu-btn="" aria-label="Amallar" onClick={(e) => { stop(e); place(e.currentTarget); setOpen(open === "more" ? null : "more"); }} style={{ ...miniBtn, padding: compact ? "3px 7px" : "4px 8px" }}><MoreHorizontal size={15} /></button>}
       {open === "more" && createPortal(

@@ -1,6 +1,6 @@
 // KassaView.jsx — yo'nalishlar bo'yicha alohida kassalar (UVIXPRINT / UVONYX × naqd / karta / bank) va ichki o'tkazma.
 // Rahbar hammasini ko'radi va o'tkazma qiladi; katta menejer (kassa huquqi bilan) — faqat o'z yo'nalishi kassasini.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowRight, ArrowRightLeft, ArrowUpRight, ChevronDown, ChevronRight, CreditCard, FileSpreadsheet, FileText, Landmark, List, Plus, Send, Settings2, Trash2, TrendingUp, Wallet } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, getIconBtn, getInputStyle, useIsMobile } from "../components/ui.jsx";
 import { LineTag } from "../components/LineSwitcher.jsx";
@@ -20,7 +20,9 @@ import { IncomeOrderModal } from "./pul/IncomeOrderModal.jsx";
 import { LineHeader } from "../components/LineSelector.jsx";
 import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
 import { monthsBetween } from "../lib/pnl.js";
-import { LINE_META, LINES, lineColor, useLine } from "../lib/lines.js";
+import { LINE_META, LINES, lineColor, lineOfOrder, useLine } from "../lib/lines.js";
+import { setWorker, wageGroups } from "../lib/wages.js";
+import { WagePicker } from "./pul/Wages.jsx";
 import { PAY_LABEL, PAY_TYPES, computeKassa, isTransfer, kassaMoves, kassaReport, pulStart } from "../lib/kassa.js";
 import { orderRoom } from "../lib/finance.js";
 import { fmt, localDateStr, money, shortDateUz, todayStr, uid } from "../lib/format.js";
@@ -376,6 +378,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       seen: async (c) => { try { mergeCard([await markCardTx(c.id, { seen: true })]); } catch (e) { showToast?.(e.message); } },
       delPay: (orderId, paymentId) => setRowEdit({ kind: "pay-del", orderId, paymentId }),
       delTransfer: (rec) => setRowEdit({ kind: "tr-del", rec }),
+      linkWorker: (tx) => setRowEdit({ kind: "tx-worker", tx }), // oylik, avans, bonus → xodim
+      workerName: (id) => (employees || []).find((e) => e.id === id)?.name || "O'chirilgan xodim",
     } : {}),
     ...(canTxEdit ? {
       editTx: (tx) => setRowEdit({ kind: "tx-edit", tx }),
@@ -384,7 +388,14 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       delTx: (tx) => setRowEdit({ kind: "tx-del", tx }),
     } : {}),
     ...(onOpenOrder ? { openOrder: (id) => { const o = orders.find((x) => x.id === id); if (o) onOpenOrder(o); } } : {}),
-  }), [isAdmin, canTxEdit, onOpenOrder, orders, cardData, suggestions, active, bindList]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [isAdmin, canTxEdit, onOpenOrder, orders, cardData, suggestions, active, bindList, employees]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Xodimga bog'lash va «Qaytarish»: har doim rasxodning oxirgi holati ustiga yoziladi
+  const txNow = useRef({}); txNow.current = { transactions, onUpdateTxs, orders };
+  function setRowWorker(id, emp) {
+    const put = (make) => { const c = txNow.current, cur = (c.transactions || []).find((t) => t.id === id && !t.deletedAt); if (cur) c.onUpdateTxs?.([make(cur, c)]); return cur; };
+    const was = put((t, c) => setWorker(t, emp, { by: currentUser?.name || "", lineById: new Map((c.orders || []).map((o) => [o.id, lineOfOrder(o)])) })); if (!was) return showToast?.("Rasxod topilmadi");
+    return showToast?.(emp ? `${money(was.amount)}: ${emp.name}` : "Bog'lanish olib tashlandi", () => put((t) => { const x = { ...t, editedBy: currentUser?.name || "", editedAt: new Date().toISOString() }; for (const k of ["employeeId", "line", "paidFrom", "wageLine0"]) if (was[k] === undefined) delete x[k]; else x[k] = was[k]; return x; }));
+  }
   const rowModals = rowEdit && (() => {
     const close = () => setRowEdit(null);
     const r = rowEdit;
@@ -392,6 +403,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
     if (r.kind === "inc-del") return <IncomeDeleteModal inc={r.rec} onClose={close} onDelete={async (reason) => { if (await incomeApi.remove(r.rec.id, reason)) close(); }} />;
     if (r.kind === "tx-edit") return <TransactionForm initial={r.tx} currentUser={currentUser} categories={categories} orders={orders} employees={employees} onAddSubcategory={onAddSubcategory} onClose={close}
       onSave={(tx) => { onUpdateTxs?.([{ ...r.tx, ...tx, id: r.tx.id, editedBy: currentUser?.name || "", editedAt: new Date().toISOString() }]); showToast?.("Rasxod tahrirlandi"); close(); }} />;
+    if (r.kind === "tx-worker") return <WagePicker tx={r.tx} employees={employees} onClose={close} sums={new Map(wageGroups((transactions || []).filter((t) => t && String(t.date).slice(0, 7) === String(r.tx.date).slice(0, 7)).map((t) => ({ src: t, amount: Number(t.amount) || 0 })), employees).list.map((g) => [g.id, g.sum]))}
+      onPick={(e) => { setRowWorker(r.tx.id, e); close(); }} />;
     if (r.kind === "tx-link") return <LinkOrderModal orders={orders} rows={[{ amount: r.tx.amount }]} onClose={close} onPick={(o) => { onUpdateTxs?.([{ ...r.tx, relatedOrderId: o.id, editedBy: currentUser?.name || "", editedAt: new Date().toISOString() }]); showToast?.(`Rasxod ${o.orderNumber} ga bog'landi`); close(); }} />;
     const ask = (title, text, go) => <ConfirmDialog title={title} message={text} confirmLabel="O'chirish" onCancel={close} onConfirm={() => { go(); close(); }} />;
     if (r.kind === "tx-del") return ask("Rasxodni o'chirish", `${money(r.tx.amount)} · ${[r.tx.category, r.tx.note].filter(Boolean).join(" · ")}`, () => onDeleteTxIds?.([r.tx.id]));
@@ -529,7 +542,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0}
         removed={isAdmin ? removedInc : []} incomeApi={isAdmin ? incomeApi : null} rowApi={rowApi} leads={leads} customerProfiles={customerProfiles} bindOpen={!!bind} />}
       {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} openCards={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
-        onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} rowApi={rowApi} onPayme={isAdmin ? onPayme : null} />}
+        onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} rowApi={rowApi} onPayme={isAdmin ? onPayme : null} employees={isAdmin ? employees : null} />}
       {rowModals}
       {bind && <BindChatModal key={bind.n} items={bindList} startDir={bind.dir} startId={bind.id} startDay={bind.day} onServerChange={onServerChange} orders={orders} leads={leads} customerProfiles={customerProfiles} categories={categories} transactions={transactions}
         onCardItems={(list) => { mergeCard(list); bind.onItems?.(list); }} onTransfers={(list) => setTransfersLocal(list)} onTransactions={onTxRefresh} onClose={() => setBind(null)} />}

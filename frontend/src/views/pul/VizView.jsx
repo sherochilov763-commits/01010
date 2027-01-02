@@ -45,7 +45,7 @@ function Ring({ parts, label }) {
 }
 
 // rows — oy bo'yicha (kun va kategoriya tanlovisiz); pay/day/pick — tanlovlar; prev — o'tgan oy jami (bo'lmasa null)
-export function VizView({ isIn, rows, month, day, setDay, pay, setPay, pick: pick0, setPick, prev, prevLabel, openOut = null, onBind = null, rowApi = null, onExcel = null }) {
+export function VizView({ isIn, rows, month, day, setDay, pay, setPay, pick: pick0, setPick, prev, prevLabel, openOut = null, onBind = null, rowApi = null, onExcel = null, only = null }) {
   const dark = THEME.isDark, vars = { "--tx": THEME.text, "--mu": THEME.mutedDark || THEME.muted, "--cd": THEME.card, "--sf": THEME.bg, "--ch": THEME.chip, "--ln": THEME.border, "--ac": dark ? "#3b7bea" : "#1f5fd6", "--acx": dark ? "#8DB8FF" : "#1f5fd6", "--acs": dark ? "#1b2538" : "#eef3fc", "--gr": THEME.greenText, "--am": dark ? "#F0C277" : "#8A4B00", "--amL": dark ? "#b8842f" : "#d08a1d", "--amb": dark ? "rgba(224,162,58,.16)" : "#FDF3E3", "--wb": dark ? "#f0b04a" : "#b45309", "--wf": dark ? "#231804" : "#fff", "--vt": isIn ? THEME.greenText : THEME.text, fontFamily: THEME.font };
   const k = useMemo(() => (pay ? rows.filter((r) => r.pay === pay) : rows), [rows, pay]), T = sum(k);
   const looks = useMemo(() => (isIn ? null : catLooks(rows.map((r) => r.cat || "Kategoriyasiz"))), [isIn, rows]);
@@ -56,7 +56,7 @@ export function VizView({ isIn, rows, month, day, setDay, pay, setPay, pick: pic
     return { groups: [...m].map(([n, l]) => ({ k: n, l: n, v: sum(l), rows: l, c: looks.get(n).color })).sort((a, b) => b.v - a.v), none: [] };
   }, [k, isIn, looks]);
   const pick = groups.some((g) => g.k === pick0) ? pick0 : ""; // boshqa oyda yo'q bo'lsa — hammasi
-  const f = pick ? k.filter((r) => keyOf(r) === pick) : k, by = {}; for (const r of f) (by[String(r.date).slice(0, 10)] ||= []).push(r);
+  const f = k.filter((r) => (!pick || keyOf(r) === pick) && (!only || only.test(r))), by = {}; for (const r of f) (by[String(r.date).slice(0, 10)] ||= []).push(r);
   const mx = Math.max(1, ...Object.values(by).map(sum)), [y, mo] = month.split("-").map(Number), lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7;
   const list = [...(day ? by[day] || [] : f)].sort((a, b) => (day && isIn ? !!a.acc - !!b.acc : 0) || String(b.date).localeCompare(String(a.date)) || b.amount - a.amount);
   const word = isIn ? "kirim" : "rasxod", d = prev ? Math.round(((T - prev) / prev) * 100) : null, pickL = groups.find((g) => g.k === pick)?.l;
@@ -89,7 +89,7 @@ export function VizView({ isIn, rows, month, day, setDay, pay, setPay, pick: pic
             <span className="vz-ds">{ps.slice(0, 3).map((r) => <span key={keyOf(r)} style={{ display: "contents" }}>{pic(r, 20)}<u style={{ "--c": isIn ? avatarColor(r.acc.name) : looks.get(keyOf(r)).color }} /></span>)}{ps.length > 3 && <s>+{ps.length - 3}</s>}</span></button>;
         })}</div>
         <p className="vz-mu" style={{ marginTop: 12 }}>Rang to'q bo'lsa, o'sha kuni ko'p {isIn ? "pul kirgan" : "sarflangan"}. {isIn ? "Sariq belgi: o'sha kuni akkauntga bog'lanmagan kirim bor." : `Kassalar orasidagi o'tkazma rasxodga kirmaydi.${openOut ? " Sariq belgi: o'sha kuni rasxodga yozilmagan karta chiqimi bor." : ""}`}</p></section>
-      <section className="vz-c" data-testid="vz-panel" aria-live="polite"><div className="vz-h"><h2>{day ? dl(day) : pick ? pickL : `Butun oy ${word}lari`}</h2>{(day || pick) && <button type="button" className="vz-lk" data-testid="vz-clear" onClick={() => { setDay(""); setPick(""); }}>Hammasi</button>}</div>
+      <section className="vz-c" data-testid="vz-panel" aria-live="polite"><div className="vz-h"><h2>{day ? dl(day) : only ? only.label : pick ? pickL : `Butun oy ${word}lari`}</h2>{(day || pick || only) && <button type="button" className="vz-lk" data-testid="vz-clear" onClick={() => { setDay(""); setPick(""); only?.clear(); }}>Hammasi</button>}</div>
         <p className="vz-mu"><b style={{ color: "var(--tx)" }}>{fmt(sum(list))} so'm</b>, {list.length} ta</p><div className="vz-ls">{list.slice(0, 300).map((r) => row(r, !day))}{list.length > 300 && <p className="vz-mu" style={{ padding: "10px 0" }}>Yana {list.length - 300} ta. Hammasi «Ro'yxat»da.</p>}{!list.length && <p className="vz-mu" style={{ padding: "10px 0" }}>Bu tanlovda yozuv yo'q.</p>}</div></section>
     </div>
     {groups.length > 0 && <section className="vz-c"><div className="vz-h"><h2>{isIn ? "Kim ko'p to'ladi" : "Nimaga ketdi"}</h2>{onExcel && <button type="button" className="vz-x" data-testid="vz-excel" onClick={onExcel}><Download size={15} /> Excel hisobot</button>}</div>

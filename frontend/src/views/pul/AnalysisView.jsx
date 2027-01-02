@@ -16,6 +16,8 @@ import { KORXONA } from "./QuickExpense.jsx";
 import { LineTag } from "../../components/LineSwitcher.jsx";
 import { RowActions } from "./RowActions.jsx";
 import { PaySuggest } from "./PaySuggest.jsx";
+import { WageBox, WageWarn } from "./Wages.jsx";
+import { WAGE_CAT, isWage, wageGroups } from "../../lib/wages.js";
 import { THEME } from "../../theme.js";
 import { openMarks, isOpenCard } from "../../lib/openMarks.js";
 import { splitRest } from "../../lib/cardSplit.js";
@@ -65,7 +67,7 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
   return out;
 }
 
-export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, removed = [], incomeApi = null, rowApi = null, openCards = null, leads = [], customerProfiles = [], bindOpen = false, onPayme = null }) {
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, employees = null, removed = [], incomeApi = null, rowApi = null, openCards = null, leads = [], customerProfiles = [], bindOpen = false, onPayme = null }) {
   const [more, setMore] = useState(null); // 198: «Boshqa kirim» ⋯ menyusi
   // Menyular ro'yxat kartasi (overflow: hidden) ichida qirqilmasin — ekranga nisbatan (fixed), pastda joy bo'lmasa tepaga ochiladi
   const [anchor, setAnchor] = useState(null);
@@ -122,7 +124,14 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   const only = !viz && onlyOpen && openMonth.length > 0; // «Vizual»da bog'lanmaganlari o'z joyida turadi
   const flagN = isIn ? 0 : inMonth.filter(isUncat).length;
   const uncatOn = flag && flagN > 0;
-  const base = inMonth.filter((r) => inK(r.korxona) && (!fCat || (r.cat || UNCAT) === fCat) && (!fW || r.wallet === fW) && (!uncatOn || isUncat(r)) && (!only || !isIn || openIds.has(r.id)) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql) || (!!qn && String(Math.round(r.amount)).includes(qn))));
+  // Oylik, avans, bonus: kimga berilgani (faqat rahbar). who — xodim id, "?" — belgilanmaganlari
+  const [who0, setWho0] = useState("");
+  const wages = useMemo(() => (!isIn && employees ? wageGroups(inMonth.filter((r) => fK === "all" || r.korxona === fK), employees) : null), [isIn, employees, inMonth, fK]);
+  const who = wages && (who0 === "?" ? wages.none.length > 0 : wages.list.some((g) => g.id === who0)) ? who0 : "";
+  const mine = (r) => !who || (isWage(r.src) && (who === "?" ? !r.src.employeeId : r.src.employeeId === who));
+  const whoL = who === "?" ? "Xodimi belgilanmagan" : who ? wages.list.find((g) => g.id === who).name : "";
+  const setWho = (v) => { setWho0(v); setDay(""); if (v && fCat && fCat !== WAGE_CAT) setFCat(""); };
+  const base = inMonth.filter((r) => mine(r) && inK(r.korxona) && (!fCat || (r.cat || UNCAT) === fCat) && (!fW || r.wallet === fW) && (!uncatOn || isUncat(r)) && (!only || !isIn || openIds.has(r.id)) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql) || (!!qn && String(Math.round(r.amount)).includes(qn))));
   const remRows = useMemo(() => (isIn && incomeApi ? (removed || []).filter((r) => String(r.date).startsWith(month)).map((r) => ({ id: `x:${r.id}`, kind: "removed", src: r, date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "O'chirilgan", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.removed?.by || "" })) : []), [isIn, incomeApi, removed, month]);
   const remOn = showRem && remRows.length > 0;
   const shown = remOn ? remRows : (day ? base.filter((r) => r.date === day) : base).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.split?.id || "").localeCompare(String(a.split?.id || "")));
@@ -152,10 +161,10 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
     const x = r.kind === "pay" ? rowApi?.payBind?.(r.orderId, r.paymentId) : null;
     return x ? { label: "Akkauntga bog'lash", fn: x } : r.orderId && rowApi?.openOrder ? { label: "Buyurtmani ochish", open: true, fn: () => rowApi.openOrder(r.orderId) } : null;
   };
-  const xMeta = [fK !== "all" ? SHORT[fK] : "", fCat, fW, day ? `${Number(day.slice(8))}-${MONTHS[mo - 1].toLowerCase()}` : "", viz && pay ? PAY_LABEL[pay] : "", q.trim() ? `qidiruv: ${q.trim()}` : ""].filter(Boolean);
+  const xMeta = [fK !== "all" ? SHORT[fK] : "", fCat, whoL, fW, day ? `${Number(day.slice(8))}-${MONTHS[mo - 1].toLowerCase()}` : "", viz && pay ? PAY_LABEL[pay] : "", q.trim() ? `qidiruv: ${q.trim()}` : ""].filter(Boolean);
   async function pictureExcel() { // ekrandagi rasxodlar — jami bir xil chiqadi
     const cat = vRows.some((r) => (r.cat || UNCAT) === fCat) ? fCat : "";
-    const rows = viz ? vRows.filter((r) => (!pay || r.pay === pay) && (!cat || (r.cat || UNCAT) === cat) && (!day || r.date === day)) : shown; if (!rows.length || xlBusy) return;
+    const rows = viz ? vRows.filter((r) => (!pay || r.pay === pay) && (!cat || (r.cat || UNCAT) === cat) && mine(r) && (!day || r.date === day)) : shown; if (!rows.length || xlBusy) return;
     setXlBusy("pic"); const by = (k) => fmt(rows.filter((r) => r.pay === k).reduce((a, r) => a + r.amount, 0));
     try { await (await import("../../lib/pulExcel.js")).exportPulBook(rows, { title: `Rasxodlar, ${MONTHS[mo - 1].toLowerCase()} ${y}`, sub: `Naqd ${by("naqd")}, karta ${by("karta")}, bank ${by("bank")} so'm${xMeta.length ? `. Tanlov: ${xMeta.join(", ")}` : ""}`, file: `rasxod-hisobot-${MONTHS[mo - 1].toLowerCase()}-${y}.xlsx` }); setXlBusy(""); }
     catch (e) { console.error(e); setXlBusy("err"); setTimeout(() => setXlBusy(""), 5000); }
@@ -188,7 +197,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
     if (opts.korx) sheets.push({ name: "Korxona", rows: grp((r) => SHORT[r.korxona] || r.korxona, "Korxona") });
     if (isIn && opts.cust) sheets.push({ name: "Mijozlar", rows: grp((r) => r.customer || "—", "Mijoz") });
     if (opts.days) sheets.push({ name: "Kunlar", rows: Object.entries(sumBy(shown, (r) => r.date)).sort((a, b) => a[0].localeCompare(b[0])).map(([d, v]) => ({ Sana: d, "Summa (so'm)": v })) });
-    await exportSheets(sheets, `${label.toLowerCase()}-${MONTHS[mo - 1].toLowerCase()}-${y}`, { title: `${label} · ${MONTHS[mo - 1]} ${y}`, user: currentUser?.name, meta: [fK !== "all" ? `Korxona: ${SHORT[fK]}` : "", fCat ? `${isIn ? "Manba" : "Kategoriya"}: ${fCat}` : "", fW ? `Hamyon: ${fW}` : "", day ? `Kun: ${day}` : ""].filter(Boolean) });
+    await exportSheets(sheets, `${label.toLowerCase()}-${MONTHS[mo - 1].toLowerCase()}-${y}`, { title: `${label} · ${MONTHS[mo - 1]} ${y}`, user: currentUser?.name, meta: [fK !== "all" ? `Korxona: ${SHORT[fK]}` : "", fCat ? `${isIn ? "Manba" : "Kategoriya"}: ${fCat}` : "", whoL ? `Xodim: ${whoL}` : "", fW ? `Hamyon: ${fW}` : "", day ? `Kun: ${day}` : ""].filter(Boolean) });
     setXl(false);
   }
 
@@ -297,6 +306,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
 
         {(fN > 0 || (flagN > 0 && !viz)) && <div data-testid="an-active" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: -4 }}>
           {flagN > 0 && !viz && chip(uncatOn, () => setFlag(!uncatOn), <><AlertTriangle size={13} /> {UNCAT} · {flagN}</>, { "data-testid": "an-flag" })}
+          {whoL && !viz && chip(false, () => setWho0(""), <>{whoL} <X size={12} /></>, { "data-clear": "who", "aria-label": `${whoL}, filtrni olib tashlash` })}
           {fCat && chip(false, () => setFCat(""), <>{fCat} <X size={12} /></>, { "data-clear": "cat", "aria-label": `${fCat} — filtrni olib tashlash` })}
           {fW && chip(false, () => setFW(""), <>{fW} <X size={12} /></>, { "data-clear": "w", "aria-label": `${fW} — filtrni olib tashlash` })}
         </div>}
@@ -313,8 +323,10 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
           {!isIn && onPayme && openMonth.length > 0 && <button type="button" onClick={onPayme} data-testid="an-payme" style={{ ...openBtn, border: `1px solid ${THEME.amber}66`, background: "transparent", color: THEME.text }}>Karta rasxodlaridan o'tkazish</button>}
         </div>}
 
-        {viz && <VizView isIn={isIn} rows={vRows} month={month} day={day} setDay={setDay} pay={pay} setPay={setPay} pick={isIn ? acc : fCat} setPick={isIn ? setAcc : setFCat} prev={prevT || null} prevLabel={nowM ? "o'tgan oyning shu kunlaridan" : "o'tgan oydan"}
+        {wages?.none.length > 0 && <WageWarn g={wages} on={who === "?"} onShow={() => setWho(who === "?" ? "" : "?")} />}
+        {viz && <VizView only={who ? { label: whoL, test: mine, clear: () => setWho0("") } : null} isIn={isIn} rows={vRows} month={month} day={day} setDay={setDay} pay={pay} setPay={setPay} pick={isIn ? acc : fCat} setPick={isIn ? setAcc : setFCat} prev={prevT || null} prevLabel={nowM ? "o'tgan oyning shu kunlaridan" : "o'tgan oydan"}
           openOut={!isIn && onBindChat ? aMarks : null} onBind={bindOf} rowApi={rowApi} onExcel={isIn ? null : pictureExcel} />}
+        {wages?.total > 0 && (viz || who || fCat === WAGE_CAT) && <WageBox g={wages} month={month} who={who} setWho={setWho} />}
 
         {dayOpenOut.length > 0 && <Card data-testid="an-day-open" style={{ padding: 0, overflow: "hidden", border: `1px solid ${THEME.rose}` }}>
           <div style={{ padding: "8px 14px", fontSize: 11.5, fontWeight: 800, letterSpacing: ".04em", color: THEME.rose, borderBottom: `1px solid ${THEME.border}` }}>RASXODGA YOZILMAGAN · {dayOpenOut.length} ta</div>
