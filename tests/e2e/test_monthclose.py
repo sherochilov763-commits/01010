@@ -38,7 +38,7 @@ async def main():
         await L("[data-testid=close-back]").click(); await d.wait_for_timeout(400); ok("yangi oyga faqat yozilgan summa o'tdi", num(await tot.inner_text()) == 2650000, await tot.inner_text())
         # kechikkan rasxod
         await L("[data-testid=wallet-add]").click(); await d.wait_for_timeout(300); await L("[data-testid=wallet-add-expense]").click(); await d.wait_for_timeout(800)
-        fm = L("[role=dialog]").last
+        fm = L(".uvix-modal-panel").last
         await fm.locator("input[type=date]").fill(PDAY); await fm.locator("input[inputmode=numeric]").first.fill("100000"); await fm.get_by_text("Naqd", exact=True).first.click()
         await fm.get_by_role("button", name="Saqlash").click(); await d.wait_for_selector("[data-testid=late-modal]"); await d.wait_for_timeout(250); await d.screenshot(path=OUT + "mc_late.png")
         ok("javobsiz yozilmaydi", len(kv("uvix:transactions", adm)) == 1)
@@ -56,7 +56,7 @@ async def main():
         ok("telefon: yon tomonga surilmaydi", await m.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
         # qayta ochish
         await L("[data-testid=hero-prev]").click(); await d.wait_for_timeout(300); await L("[data-testid=close-reopen]").click(); await d.wait_for_timeout(300)
-        await L("[role=dialog]").last.get_by_role("button", name="Qayta ochish").click(); await d.wait_for_timeout(1000)
+        await L(".uvix-modal-panel").last.get_by_role("button", name="Qayta ochish").click(); await d.wait_for_timeout(1000)
         ok("qayta ochildi: avvalgi hisob", await L("[data-testid=close-banner]").count() == 1 and api("/api/kassa/cash-day?line=UVIXPRINT", token=adm)["expected"] == 5400000)
         await b.close()
     az = api("/api/auth/login", {"employeeId": "aziza", "pin": "1234"})["token"]
