@@ -4,33 +4,7 @@
 // kun oynasi (vaqt chizig'i va har yozuvdan keyingi qoldiq), bir qatorli aqlli forma («−45k taksi»), «↩ Bekor».
 // 190 (193-eskiz): ⚡ g'ayrioddiy kun, 🔁 takroriy farq, 📌 doimiy xarajatlar, 💰 va'dalar («Qolgani qachon?»).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-const API = import.meta.env.VITE_API_BASE || "/api";
-let TOKEN = null;
-async function call(path, { method = "GET", body } = {}) {
-  const res = await fetch(`${API}${path}`, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(d.message || d.error || `Xato: ${res.status}`), { code: d.error });
-  return d;
-}
-
-const tg = () => (typeof window !== "undefined" ? window.Telegram?.WebApp : null);
-function loadTgScript() {
-  return new Promise((resolve) => {
-    if (tg()) return resolve(tg());
-    // tg.html skriptni o'zi (async) yuklaydi — borini kutamiz, bo'lmasa qo'shamiz
-    let s = document.querySelector('script[src*="telegram-web-app.js"]');
-    if (!s) { s = document.createElement("script"); s.src = "https://telegram.org/js/telegram-web-app.js"; document.head.appendChild(s); }
-    s.addEventListener("load", () => resolve(tg()));
-    s.addEventListener("error", () => resolve(null));
-    setTimeout(() => resolve(tg()), 2500);
-  });
-}
-// Skript yuklanmasa ham — Telegram initData'ni URL fragmentida beradi
-function initDataFromHash() {
-  try { return new URLSearchParams(window.location.hash.slice(1)).get("tgWebAppData") || ""; } catch { return ""; }
-}
-const haptic = (k = "light") => { try { tg()?.HapticFeedback?.impactOccurred(k); } catch { /* */ } };
+import { call, haptic, initDataFromHash, loadTgScript, setToken, tg } from "./tgApi.js";
 
 const fmt = (n) => Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 const shortK = (n) => { const a = Math.abs(n); return a >= 1e6 ? short(n) : a ? `${Math.round(a / 1000)}k` : "0"; };
@@ -492,7 +466,7 @@ export default function TgKalendar() {
       if (!init) { if (alive) setSt({ phase: "out", msg: "Bu sahifa Telegram'da, UVIX boti orqali ochiladi: botda /kalendar yoki «📅 Kalendar» tugmasi." }); return; }
       try {
         const a = await call("/tg-webapp/auth", { method: "POST", body: { initData: init } });
-        TOKEN = a.token;
+        setToken(a.token);
         await load(null, null);
         if (alive) setSt({ phase: "ready" });
       } catch (e) { if (alive) setSt({ phase: "out", msg: e.message }); }

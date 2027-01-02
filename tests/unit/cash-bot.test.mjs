@@ -96,7 +96,8 @@ test("mijoz ismi / @telegram bilan qidirish → ochiq buyurtmaga to'lov", async 
   const t = setup({ orders: [ORDER] });
   await t.say("adm", "+300 000 Aziz");
   assert.match(t.last().text, /Topildi \(1\)/);
-  await t.tap("adm", "UV-261205-003");
+  assert.ok(!t.btns().some((b) => /UV-/.test(b.text)), "tugmada buyurtma raqami emas, mijoz nomi");
+  await t.tap("adm", "Aziz (Mebel Pro)");
   assert.equal(t.read("uvix:orders")[0].payments.length, 2);
   await t.say("adm", "+100 000 @aziz_mebel");
   assert.match(t.last().text, /Topildi \(1\)/);
@@ -135,6 +136,9 @@ test("chiqim → rasxod (naqd, yo'nalish), turkumni o'zgartirish; buyurtmasiz ki
   const [tx] = t.read("uvix:transactions");
   assert.deepEqual([tx.type, tx.amount, tx.paymentType, tx.line, tx.category, tx.subcategory, tx.note], ["chiqim", 45000, "naqd", "UVIXPRINT", "Material", "Boshqa material", "benzin"]);
   await t.say("adm", "+300 000");
+  assert.match(t.last().text, /Kimdan\?/);
+  assert.equal(t.read("uvix:transfers").length, 0, "javobsiz hech narsa yozilmaydi");
+  await t.tap("adm", "Keyin");
   await t.tap("adm", "⇄ ONYX");
   const [inc] = t.read("uvix:transfers");
   assert.deepEqual([inc.kind, inc.amount, inc.to.line, inc.to.type], ["income", 300000, "UVONYX", "naqd"]);
@@ -241,7 +245,7 @@ test("183: pastki tugmalar, shablon (1 bosish / summa so'raladi), prixod — qar
   assert.match(t.btns()[0].text, /Taksi/, "ko'p ishlatilgani tepada");
   // prixod: qarzdor → «To'liq»
   await t.say("adm", "➕ Prixod");
-  await t.tap("adm", "UV-261205-003");
+  await t.tap("adm", "Aziz (Mebel Pro)");
   await t.tap("adm", "To'liq 800 000");
   const o = t.read("uvix:orders")[0];
   assert.deepEqual([o.payments.length, o.payments[1].amount, o.payments[1].fact.by], [2, 800000, "cash"]);

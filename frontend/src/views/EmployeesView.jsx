@@ -8,6 +8,7 @@ import { fmt, todayStr, uid } from "../lib/format.js";
 import { roleLabel } from "../constants.js";
 import { EMP_LINE_OPTIONS, WorkStatsContext, empLineLabel, lineColor } from "../lib/lines.js";
 import { THEME } from "../theme.js";
+import { StaffPay } from "./StaffPay.jsx";
 import { usePerms } from "../lib/perms.jsx";
 
 /* ---------------- EMPLOYEES VIEW ---------------- */
@@ -29,7 +30,7 @@ const ROLE_BADGE = (role) => ({
   installer: { color: THEME.amber || "#B45309", bg: THEME.amberBg || "#FDF3E3" },
 }[role] || { color: THEME.greenText, bg: THEME.greenBg });
 
-export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
+export function EmployeesView({ employees, transactions, onSave, auditLog, currentUser }) {
   const work = useContext(WorkStatsContext);
   const curMonth = todayStr().slice(0, 7);
   const [modal, setModal] = useState(false);
@@ -257,6 +258,8 @@ export function EmployeesView({ employees, onSave, auditLog, currentUser }) {
           )}
         </Card>
       )}
+
+      {tab === "list" && isAdmin && <StaffPay transactions={transactions} employees={employees} />}
 
       {sel && isMobile && !editEmp && !confirmDel && !temp && (
         <Modal title={sel.name} onClose={() => setSelId(null)} width={440}>

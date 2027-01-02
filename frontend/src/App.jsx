@@ -1513,6 +1513,7 @@ function AppInner() {
                 {view === "attendance" ? <AttendanceView currentUser={currentUser} isAdmin={isAdmin} /> : (
                   <EmployeesView
                     employees={employees}
+                    transactions={transactions}
                     onSave={persistEmployees}
                     auditLog={auditLog}
                     currentUser={currentUser}
@@ -1524,6 +1525,7 @@ function AppInner() {
               {view === "employees" && (isAdmin || C("staff.view")) && (
                 <EmployeesView
                   employees={employees}
+                  transactions={transactions}
                   onSave={persistEmployees}
                   auditLog={auditLog}
                   currentUser={currentUser}
