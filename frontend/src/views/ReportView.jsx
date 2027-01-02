@@ -11,6 +11,7 @@ import { downloadAnalyticsPdf, fetchAnalytics, sendAnalyticsPdf } from "../stora
 import { useLine } from "../lib/lines.js";
 import { LineHeader } from "../components/LineSelector.jsx";
 import { KIND_LABEL, KINDS } from "../lib/quoteCalc.js";
+import { ExcelBuilder } from "./report/ExcelBuilder.jsx";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
 const pad = (n) => String(n).padStart(2, "0");
@@ -47,7 +48,8 @@ function Delta({ v, invert = false, suffix = "%", abs }) {
   return <span style={{ fontSize: 12, fontWeight: 700, color: good ? THEME.green : THEME.rose, whiteSpace: "nowrap" }}>{v > 0 ? "▲" : "▼"} {abs != null ? abs : `${Math.abs(v).toFixed(1).replace(".", ",")}${suffix}`}</span>;
 }
 
-export function ReportView({ orders, transactions, categories }) {
+// builder — Excel konstruktori uchun to'liq ma'lumot (faqat rahbar; yo'nalishga qaramaydi)
+export function ReportView({ orders, transactions, categories, builder = null }) {
   const isMobile = useIsMobile(900);
   const [kind, setKind] = useState("month");
   const [offset, setOffset] = useState(() => (new Date().getDate() <= 5 ? -1 : 0)); // oy boshida — o'tgan oy
@@ -111,7 +113,8 @@ export function ReportView({ orders, transactions, categories }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {seg([["general", "Umumiy"], ["services", "Xizmatlar va ustama"]], tab, setTab, "an-tab")}
+      {seg([["general", "Umumiy"], ["services", "Xizmatlar va ustama"], ...(builder ? [["excel", "Excel"]] : [])], tab, setTab, "an-tab")}
+      {tab === "excel" && builder ? <ExcelBuilder {...builder} /> : <>
       {/* boshqaruv paneli */}
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         {seg([["month", "Oy"], ["quarter", "Chorak"], ["year", "Yil"], ["custom", "Oraliq"]], kind, setPeriod, "an-period")}
@@ -136,13 +139,14 @@ export function ReportView({ orders, transactions, categories }) {
       </div>
       {msg && <div style={{ fontSize: 13, color: msg.ok ? THEME.green : THEME.rose }}>{msg.text}</div>}
       {tab === "services" && <ServicesReport orders={orders} range={range} prevRange={kind === "custom" ? null : rangeFor(kind, offset - 1, custom)} line={split ? "all" : line} isMobile={isMobile} />}
-      {tab === "general" && <>
+      {tab !== "services" && <>
       {err && <Card><div style={{ color: THEME.rose, fontSize: 13 }}>{err}</div></Card>}
       {!data && !err && <Card><div style={{ color: THEME.muted, fontSize: 13, display: "flex", gap: 8, alignItems: "center" }}><RefreshCw size={14} className="uvix-spin" /> Hisoblanmoqda…</div></Card>}
       {data && !split && <Report d={data} isMobile={isMobile} />}
       {split && data && dataB && [["UVIXPRINT", data], ["UVONYX", dataB]].map(([l, d]) => (
         <div key={l} data-report-line={l} style={{ display: "flex", flexDirection: "column", gap: 14 }}><LineHeader line={l} /><Report d={d} isMobile={isMobile} /></div>
       ))}
+      </>}
       </>}
     </div>
   );

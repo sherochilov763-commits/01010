@@ -1496,7 +1496,7 @@ function AppInner() {
             )}
             {view === "payme" && navCfg.can("payme") && <PaymeView showToast={showToast} />}
             {view === "rip" && navCfg.can("rip") && <RipArchiveView orders={activeOrders} leads={leads} showToast={showToast} />}
-            {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} />}
+            {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} builder={isAdmin ? { orders: activeOrders, transactions: activeTransactions, leads, profiles: customers } : null} />}
             {navView === "card" && isAdmin && (
               <CardView currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
                 onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}

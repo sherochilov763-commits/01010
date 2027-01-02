@@ -1,9 +1,10 @@
 // ExportMenu.jsx — har bo'limdagi bitta «Yuklash ▾» tugmasi: Excel yoki PDF (professional ko'rinishda).
+// pdfOnly — shu joyning Exceli olib tashlangan (o'rniga Hisobot → «Excel» konstruktori): bitta «PDF» tugmasi qoladi.
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { THEME } from "../theme.js";
 
-export function ExportMenu({ onExport, disabled, label = "Yuklash", testid = "export-menu" }) {
+export function ExportMenu({ onExport, disabled, label = "Yuklash", testid = "export-menu", pdfOnly = false }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
   const ref = useRef(null);
@@ -26,9 +27,9 @@ export function ExportMenu({ onExport, disabled, label = "Yuklash", testid = "ex
   );
   return (
     <div ref={ref} style={{ position: "relative", display: "inline-flex" }}>
-      <button type="button" disabled={disabled || !!busy} onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open} data-testid={testid}
+      <button type="button" disabled={disabled || !!busy} onClick={() => (pdfOnly ? run("pdf") : setOpen((v) => !v))} aria-haspopup={pdfOnly ? undefined : "menu"} aria-expanded={pdfOnly ? undefined : open} data-testid={testid}
         style={{ height: 36, padding: "0 12px", borderRadius: 10, border: `1px solid ${THEME.border2}`, background: THEME.card, color: THEME.text, display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13, fontFamily: "inherit", cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1, whiteSpace: "nowrap" }}>
-        {busy ? <Loader2 size={15} className="uvix-spin" /> : <Download size={15} />} {label} <ChevronDown size={14} />
+        {busy ? <Loader2 size={15} className="uvix-spin" /> : <Download size={15} />} {pdfOnly ? "PDF" : <>{label} <ChevronDown size={14} /></>}
       </button>
       {open && (
         <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 60, width: 230, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, boxShadow: THEME.shadowLg, padding: 5 }}>

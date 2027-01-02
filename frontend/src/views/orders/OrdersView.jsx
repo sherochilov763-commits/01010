@@ -2,7 +2,7 @@ import { usePerms } from "../../lib/perms.jsx";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Download, Users, List, ListFilter, ChevronDown, ChevronLeft, ChevronRight, MoreHorizontal, Wallet, FileText, Landmark, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button, Card, ConfirmDialog, EmptyState, Modal, Pagination, getIconBtn, getInputStyle, usePagination, useIsMobile } from "../../components/ui.jsx";
-import { exportWorkbook, loadXLSX } from "../../lib/excel.js";
+import { loadXLSX } from "../../lib/excel.js";
 import { generateOrderNumber, orderBrakSum, orderDebt, orderTotalPaid } from "../../lib/finance.js";
 import { lineColor, lineOfOrder, useLine } from "../../lib/lines.js";
 import { fmt, money, todayStr, uid, usd, shortDateUz, moneyCompact } from "../../lib/format.js";
@@ -269,10 +269,6 @@ export function OrdersView({ onNewOrder, onEditOrder, onOpenLead = null, orders,
     return c?.phone || "";
   }, [selected?.id, selected?.customer, allOrders, orders, leads, customerProfiles]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function exportExcel(kind = "xlsx") {
-    return exportWorkbook(list, [], categories, "Buyurtmalar", `UVIX_buyurtmalar_${effMonth || todayStr()}.xlsx`, { kind, split: globalLine.split, user: currentUser?.name, meta: [`Yo'nalish: ${globalLine.split ? "yonma-yon" : globalLine.line === "all" ? "barchasi" : globalLine.line}`, ...(effMonth ? [`Oy: ${effMonth}`] : []), `Buyurtmalar: ${list.length} ta`] });
-  }
-
   async function downloadImportTemplate() {
     const XLSX = await loadXLSX();
     const wb = XLSX.utils.book_new();
@@ -476,7 +472,7 @@ export function OrdersView({ onNewOrder, onEditOrder, onOpenLead = null, orders,
             <Card style={{ position: "absolute", right: isMobile ? 16 : 0, top: "calc(100% + 4px)", zIndex: 41, width: 260, maxHeight: "70vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2, fontSize: 13 }} data-testid="orders-filter-menu">
               {[["PUL", statusChips.map((c) => ({ k: c.k, l: c.l, n: c.n, on: c.on && !stageF, act: () => { c.set(); setStageF(null); } }))],
                 ["BOSQICH", stageOpts.map((k) => ({ k, l: PROD_LABEL[k], n: stageCounts[k] || 0, on: stageF === k, dot: prodColors(k).color, act: () => setStageF(stageF === k ? null : k) }))],
-                ["EXCEL", [{ k: "x1", l: "Yuklab olish", act: () => exportExcel(), dis: !list.length }, ...(canCreate ? [{ k: "x2", l: "Excel'dan import", act: () => fileInputRef.current?.click() }, { k: "x3", l: "Import namunasi", act: downloadImportTemplate }] : [])]],
+                ["EXCEL", [...(canCreate ? [{ k: "x2", l: "Excel'dan import", act: () => fileInputRef.current?.click() }, { k: "x3", l: "Import namunasi", act: downloadImportTemplate }] : [])]],
               ].map(([h, items]) => items.length > 0 && (
                 <Fragment key={h}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: THEME.muted, letterSpacing: ".04em", padding: "6px 8px 2px" }}>{h}</div>

@@ -58,7 +58,7 @@ export function ExpenseView({ quickAddNonce, quickAddPrefill, onQuickAddHandled,
     return <>{curLine === "all" || l === "common" ? <LineTag line={l} /> : null}{isBigExpense(t, bigLimit) && <BigTag />}</>;
   };
 
-  function exportExcel(kind = "xlsx") {
+  function exportPdf(kind = "pdf") {
     return exportWorkbook([], list, categories, "Rasxodlar", `UVIX_rasxodlar_${todayStr()}.xlsx`, { kind, split: lineCtx.split, user: currentUser?.name, meta: [`Rasxodlar: ${list.length} ta`] });
   }
 
@@ -86,7 +86,7 @@ export function ExpenseView({ quickAddNonce, quickAddPrefill, onQuickAddHandled,
             Faqat yiriklar
           </button>
         )}
-        <ExportMenu onExport={exportExcel} disabled={list.length === 0} />
+        <ExportMenu pdfOnly onExport={exportPdf} disabled={list.length === 0} />
         {can("expense.add") && <Button onClick={() => setModal({})}><Plus size={15} /> Yangi rasxod</Button>}
       </div>
       <Card style={{ padding: 0, overflowX: "auto" }} className="uvix-scroll">

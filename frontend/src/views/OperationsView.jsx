@@ -58,7 +58,7 @@ export function OperationsView({ orders, transactions, isAdmin, onDeletePayment,
   }, [allOps, typeFilter, payFilter, catFilter, from, to, search]);
   const { page, setPage, totalPages, pageItems } = usePagination(filtered, [typeFilter, payFilter, catFilter, from, to, search]);
 
-  function exportExcel(kind = "xlsx") {
+  function exportPdf(kind = "pdf") {
     const filteredOrderIds = new Set(filtered.filter((o) => o.type === "kirim").map((o) => o.orderId));
     const relatedOrders = orders.filter((o) => filteredOrderIds.has(o.id));
     const filteredExpenses = transactions.filter((t) => filtered.some((f) => f.type === "chiqim" && f.txId === t.id));
@@ -126,7 +126,7 @@ export function OperationsView({ orders, transactions, isAdmin, onDeletePayment,
         {filterOpen && (
           <OpsFilterSheet count={filtered.length} onClose={() => setFilterOpen(false)} onClear={clearAll}
             payFilter={payFilter} setPayFilter={setPayFilter} catFilter={catFilter} setCatFilter={setCatFilter} catNames={catNames}
-            from={from} to={to} setFrom={setFrom} setTo={setTo} exportMenu={<ExportMenu onExport={exportExcel} disabled={filtered.length === 0} />} />
+            from={from} to={to} setFrom={setFrom} setTo={setTo} exportMenu={<ExportMenu pdfOnly onExport={exportPdf} disabled={filtered.length === 0} />} />
         )}
         {confirmDel && (
           <ConfirmDialog
@@ -185,7 +185,7 @@ export function OperationsView({ orders, transactions, isAdmin, onDeletePayment,
               Tozalash
             </Button>
           )}
-          <ExportMenu onExport={exportExcel} disabled={filtered.length === 0} />
+          <ExportMenu pdfOnly onExport={exportPdf} disabled={filtered.length === 0} />
         </div>
       </Card>
 
