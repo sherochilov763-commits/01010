@@ -65,14 +65,21 @@ async def main():
         ok("hammasi kategoriyalangach belgi yo'qoladi, ro'yxat to'liq", await an.locator("[data-testid=an-flag]").count() == 0 and await an.locator("[data-an-row]").count() == 2)
         await an.locator("[data-testid=an-view] [data-v=cal]").click(); await d.wait_for_timeout(300)
         cell = an.locator(f"[data-testid=an-calendar] [data-day='{TODAY}']")
-        ok("kalendar: bugun — summa", "103" in await cell.inner_text(), await cell.inner_text())
+        ok("Vizual: bugun — summa", "103" in await cell.inner_text(), await cell.inner_text())
         await cell.click(); await d.wait_for_timeout(300)
-        ok("kun bosilsa — jadval shu kunga", await an.locator("[data-testid=an-day-clear]").count() == 1)
+        ok("kun bosilsa — shu kun yozuvlari; jami o'sha oy bilan bir xil", await an.locator("[data-testid=vz-clear]").count() == 1 and await an.locator("[data-testid=vz-panel] [data-vz-row]").count() >= 1)
         await d.screenshot(path=OUT + "pul_rasxodlar.png")
         await an.locator("[data-testid=an-more]").click(); await an.locator("[data-testid=an-excel]").click(); await d.wait_for_timeout(300)
         async with d.expect_download() as dl:
             await d.locator("[data-testid=an-excel-go]").click()
         ok("Excel yuklandi (rasxodlar-oktabr-2026.xlsx)", (await dl.value).suggested_filename.startswith("rasxodlar-oktabr-2026"), (await dl.value).suggested_filename)
+        await d.keyboard.press("Escape"); await an.locator("[data-testid=vz-clear]").click(); await d.wait_for_timeout(300)
+        vt = await an.locator("[data-testid=vz-total]").inner_text()
+        async with d.expect_download() as dl:
+            await an.locator("[data-testid=vz-excel]").click()
+        f = await dl.value; pth = OUT + "rasxod-hisobot.xlsx"; await f.save_as(pth)
+        import openpyxl; wb = openpyxl.load_workbook(pth, data_only=True); dig = lambda s: "".join(c for c in str(s) if c.isdigit())
+        ok("rasmli Excel: jami ekrandagiga teng, rasmlar bor", f.suggested_filename == "rasxod-hisobot-oktabr-2026.xlsx" and dig(wb["Hisobot"]["B6"].value) == dig(vt) and len(wb["Hisobot"]._images) >= 1, (f.suggested_filename, wb["Hisobot"]["B6"].value, vt))
         await an.locator("[data-testid=an-view] [data-v=list]").click()
         # Kirimlar: bog'lanmagan karta kirimi → buyurtmaga
         await d.locator("[role=tab][data-tab=in]").click(); await d.wait_for_timeout(900)

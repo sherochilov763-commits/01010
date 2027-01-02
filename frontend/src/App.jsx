@@ -1414,7 +1414,7 @@ function AppInner() {
                 section={view} onSection={goView}
                 onQuickExpense={(prefill) => setQuickAdd({ kind: "expense", n: Date.now(), prefill })}
                 categories={categories} employees={employees} settings={settings} onSaveTx={saveTransaction} onUpdateTxs={updateTransactions} onLinkCard={linkCardToOrder}
-                onConfirmPayments={confirmPayments} onOrdersFromServer={ordersFromServer} onTxRefresh={refreshTransactions} onAddPayment={addPayment} onAddSubcategory={addSubcategory} onDeletePayment={deletePayment} onDeleteTxIds={deleteTransactionIds} leads={leads} customerProfiles={customers} onServerChange={onServerChange}
+                onConfirmPayments={confirmPayments} onOrdersFromServer={ordersFromServer} onTxRefresh={refreshTransactions} onPayme={navCfg.can("payme") ? () => setView("payme") : null} onAddPayment={addPayment} onAddSubcategory={addSubcategory} onDeletePayment={deletePayment} onDeleteTxIds={deleteTransactionIds} leads={leads} customerProfiles={customers} onServerChange={onServerChange}
                 cardView={isAdmin ? (card, onData, extra = {}) => (
                   <CardView key={card} fixedCard={card} embedded onData={onData} onBindChat={extra.onBindChat || null} rowApi={extra.rowApi || null} currentUser={currentUser} settings={settings} orders={activeOrders} categories={categories} employees={employees} action={cardAction} onNewOrder={(t) => setQuoteSheet({ payment: { amount: Math.round(t.amount), paymentType: "karta", locked: true }, cardTx: t })}
                     onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} onAddPayment={addPayment}

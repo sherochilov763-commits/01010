@@ -43,6 +43,15 @@ async def main():
         await d.locator("[data-pm-f=miss]").click(); await T("pm-all").click(); await T("pm-all-ok").click(); await d.wait_for_timeout(800); ok("hammasi tasdiq bilan qo'shildi", len(api("/api/card-tx", token=adm)["items"]) == 7)
         await d.locator("[data-pm-f=diff]").click(); await d.locator("[data-pm-sv] button").first.click(); await d.wait_for_timeout(700); ok("farqli to'lov bitta deb belgilandi", await d.locator("[data-pm-f=ok]").inner_text() == "Mos keldi 2")
         ok("rasxod va buyurtmalarga tegmadi", len(json.loads(api("/api/kv/uvix:transactions", token=adm).get("value") or "[]")) == n_tx and json.loads(api("/api/kv/uvix:orders", token=adm)["value"]) == cur)
+        # Pulga o'tkazish: turi → kategoriya, tasdiq bilan; ikkinchi marta yozilmaydi; qaytariladi
+        tx_ = lambda: [x for x in json.loads(api("/api/kv/uvix:transactions", token=adm).get("value") or "[]") if x.get("paymeId") and not x.get("deletedAt")]
+        await d.locator("[data-pm-tab=tp]").click(); await d.wait_for_timeout(600); await d.screenshot(path=OUT + "tp.png", full_page=True)
+        n = int("".join(c for c in await d.locator("[data-tp-n=go]").first.inner_text() if c.isdigit())); ok("tayyor to'lovlar bor, hali hech narsa yozilmagan", n >= 2 and not tx_(), n)
+        await T("tp-go").click(); await T("tp-ok").click(); await d.wait_for_timeout(1200); made = tx_()
+        ok("tasdiqdan keyin Pulga rasxod bo'lib yozildi: izohi va kategoriyasi bilan", len(made) == n and any(x["category"] == "Kraska" and "Kraska oq" in x["note"] for x in made) and all(x["paymentType"] == "karta" for x in made), made)
+        ok("o'tganlari tayyorlardan chiqdi, yig'indi o'zgarmadi", await T("tp-go").count() == 0 and await d.locator("[data-tp-group=sent]").count() == 1); await d.screenshot(path=OUT + "tp2.png", full_page=True)
+        await nav(d, "Pul"); await d.wait_for_timeout(1200); await d.locator("[role=tab][data-tab=rx]").click(); await d.wait_for_timeout(900); ok("Pul → Rasxodlarda ko'rinadi", await d.locator("[data-testid=an-out]", has_text="Kraska oq").count() == 1)
+        await nav(d, "Karta rasxodlari"); await d.wait_for_timeout(900); await d.locator("[data-pm-tab=tp]").click(); await d.wait_for_timeout(400); await d.locator("[data-tp-group=sent] .tp-gh").click(); await d.locator("[data-tp-group=sent] [data-tp-row] button").first.click(); await d.wait_for_timeout(900); ok("qaytarish — bittasi Puldan chiqdi", len(tx_()) == n - 1)
         await d.reload(); await d.wait_for_timeout(2500); await nav(d, "Karta rasxodlari"); await d.wait_for_timeout(900); await d.locator("[data-pm-day='2026-10-20']").click(); await d.wait_for_timeout(300); ok("turi saqlangan", "boshqa" in [await s.input_value() for s in await T("pm-panel").locator("select").all()])
         ok("KV orqali o'qib bo'lmaydi", "value" not in api("/api/kv/uvix:cardPayme", token=adm) or not api("/api/kv/uvix:cardPayme", token=adm).get("value"))
         await nav(d, "Pul"); await d.wait_for_timeout(1500); await d.screenshot(path=OUT + "pm_pul.png")
@@ -50,6 +59,7 @@ async def main():
         await mob_login(m, "Administrator", "0000"); await m.wait_for_selector(".uvix-bottomnav"); await m.wait_for_timeout(1500)
         await m.locator(".uvix-bottomnav [data-tab=__more]").click(); await m.wait_for_timeout(700); await m.locator("[data-tile=payme]").click(); await m.wait_for_timeout(1500); await m.screenshot(path=OUT + "pm_m.png", full_page=True)
         await m.locator("[data-pm-tab=sv]").click(); await m.locator("[data-pm-f=ok]").click(); await m.wait_for_timeout(400); await m.screenshot(path=OUT + "pm_m2.png")
+        await m.locator("[data-pm-tab=tp]").click(); await m.wait_for_timeout(500); await m.screenshot(path=OUT + "tp_m.png", full_page=True)
         ok("telefon: yon tomonga chiqib ketmaydi", await m.evaluate("document.documentElement.scrollWidth") <= 390)
         await b.close()
     ok("xatosiz", not errs, errs)

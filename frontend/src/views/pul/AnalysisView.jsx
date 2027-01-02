@@ -1,6 +1,6 @@
 // AnalysisView.jsx — 171: «Pul» → Kirimlar / Rasxodlar tahlili (eskiz 171).
-// Ro'yxat yoki kalendar (har kun: summa, eng katta 2 kategoriya, rang to'qligi); kunni bossangiz jadval shu kunga.
-// 217: tepa ikki qatorda — oy | Ro'yxat/Kalendar | ⋯ (Excel); korxona | qidiruv | Filtr (kategoriya/manba, hamyon). Ochiq pullar — alohida sariq qator.
+// Ro'yxat yoki «Vizual» (VizView.jsx: kalendar, rasmlar, halqa); kunni bossangiz shu kun yozuvlari.
+// 217: tepa ikki qatorda — oy | Ro'yxat/Vizual | ⋯ (Excel); korxona | qidiruv | Filtr (kategoriya/manba, hamyon). Ochiq pullar — alohida sariq qator.
 // O'ngda: kategoriya/manba bo'yicha (o'tgan oy bilan %), korxona jami, Top mijozlar. Excel — joriy filtr bilan.
 // Yangi rasxod bu yerda yozilmaydi — faqat hamyonda.
 import { Fragment, useEffect, useMemo, useState } from "react";
@@ -19,10 +19,11 @@ import { PaySuggest } from "./PaySuggest.jsx";
 import { THEME } from "../../theme.js";
 import { openMarks, isOpenCard } from "../../lib/openMarks.js";
 import { splitRest } from "../../lib/cardSplit.js";
-import { DayMarks, DayClean } from "../../components/OpenMarks.jsx";
+import { VizView } from "./VizView.jsx";
+import { withAccounts } from "../../lib/incomeAcc.js";
+import { fetchCollect } from "../../storage.js";
 
 const MONTHS = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
-const WD = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"];
 const SHORT = { UVIXPRINT: "UVIX", UVONYX: "ONYX", common: "Umumiy" };
 const PAY = (v) => (v === "perechisleniye" ? "bank" : PAY_LABEL[v] ? v : "naqd");
 const addMonth = (m, d) => { const [y, mo] = m.split("-").map(Number); const x = new Date(y, mo - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; };
@@ -38,7 +39,7 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
     return transactions.filter((t) => t && !t.deletedAt && (t.type || "chiqim") === "chiqim").map((t) => {
       const k = txLine(t, lineById);
       const wl = ["UVIXPRINT", "UVONYX"].includes(t.paidFrom) ? t.paidFrom : k === "common" ? "UVIXPRINT" : k;
-      return { id: t.id, kind: "tx", date: t.date, amount: Number(t.amount) || 0, title: t.note || t.subcategory || t.category || "—", cat: t.category || "", sub: t.subcategory || "", korxona: k, wallet: `${PAY_LABEL[PAY(t.paymentType)]} ${SHORT[wl]}`, who: t.createdBy || "", src: t };
+      return { id: t.id, kind: "tx", pay: PAY(t.paymentType), date: t.date, amount: Number(t.amount) || 0, title: t.note || t.subcategory || t.category || "—", cat: t.category || "", sub: t.subcategory || "", korxona: k, wallet: `${PAY_LABEL[PAY(t.paymentType)]} ${SHORT[wl]}`, who: t.createdBy || "", src: t };
     });
   }
   const out = [];
@@ -48,23 +49,23 @@ export function pulRows(mode, { orders = [], transactions = [], transfers = [], 
     if (!o || o.deletedAt) continue;
     const l = lineOfOrder(o);
     // 174: kirim — faqat fakt (karta xabari / sanalgan naqd / bank / rahbar tasdig'i); fakti yo'qlari — «Sverka»da
-    for (const p of activePayments(o).filter((x) => x.fact)) out.push({ ...(splitBy.has(p.id) ? { split: splitBy.get(p.id) } : {}), id: `p:${p.id}`, kind: "pay", orderId: o.id, paymentId: p.id, date: p.date, amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), cat: "Buyurtma to'lovi", customer: o.customer || "", korxona: l, wallet: `${PAY_LABEL[PAY(p.paymentType)]} ${SHORT[l]}`, who: p.createdBy || "" });
+    for (const p of activePayments(o).filter((x) => x.fact)) out.push({ ...(splitBy.has(p.id) ? { split: splitBy.get(p.id) } : {}), id: `p:${p.id}`, kind: "pay", pay: PAY(p.paymentType), chatId: p.chatId || null, orderId: o.id, paymentId: p.id, date: p.date, amount: Number(p.amount) || 0, title: `${o.orderNumber || ""} · ${o.customer || ""}`.trim(), cat: "Buyurtma to'lovi", customer: o.customer || "", korxona: l, wallet: `${PAY_LABEL[PAY(p.paymentType)]} ${SHORT[l]}`, who: p.createdBy || "" });
   }
   for (const r of transfers) {
     if (!r || r.deletedAt || r.kind !== "income") continue;
-    out.push({ id: `i:${r.id}`, kind: "income", src: r, cashBind: PAY(r.to?.type) === "naqd", date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "Boshqa kirim", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.createdBy || "" });
+    out.push({ id: `i:${r.id}`, kind: "income", pay: PAY(r.to?.type), src: r, cashBind: PAY(r.to?.type) === "naqd", date: r.date, amount: Number(r.amount) || 0, title: r.note || "Boshqa kirim", cat: "Boshqa kirim", korxona: r.to?.line || "UVIXPRINT", wallet: `${PAY_LABEL[PAY(r.to?.type)]} ${SHORT[r.to?.line] || ""}`, who: r.createdBy || "" });
   }
   for (const t of cardItems) {
     const rest = splitRest(t);
     if (!t || t.dir !== "in" || t.personal || ((t.orderId || t.txId) && !rest)) continue;
     if (t.card && cardsCfg[t.card]?.hidden) continue;
     const cfg = cardsCfg[t.card] || {};
-    out.push({ id: `c:${t.id}`, kind: "card", date: localDateStr(new Date(t.at)), amount: rest || Number(t.amount) || 0, title: rest ? "Qolgani — hali bog'lanmagan" : t.merchant || t.kind || "Karta kirimi", ...(rest ? { split: t } : {}), cat: UNLINKED, korxona: cfg.line || "UVIXPRINT", wallet: cfg.name || `Karta ••${t.card || ""}`, who: "CardXabar", card: t });
+    out.push({ id: `c:${t.id}`, kind: "card", pay: "karta", date: localDateStr(new Date(t.at)), amount: rest || Number(t.amount) || 0, title: rest ? "Qolgani — hali bog'lanmagan" : t.merchant || t.kind || "Karta kirimi", ...(rest ? { split: t } : {}), cat: UNLINKED, korxona: cfg.line || "UVIXPRINT", wallet: cfg.name || `Karta ••${t.card || ""}`, who: "CardXabar", card: t });
   }
   return out;
 }
 
-export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, removed = [], incomeApi = null, rowApi = null, openCards = null }) {
+export function AnalysisView({ mode, orders, transactions, transfers, cardItems, cardsCfg, categories = {}, currentUser, onUpdateTxs, onLinkCard, onBindChat = null, bindCount = 0, removed = [], incomeApi = null, rowApi = null, openCards = null, leads = [], customerProfiles = [], bindOpen = false, onPayme = null }) {
   const [more, setMore] = useState(null); // 198: «Boshqa kirim» ⋯ menyusi
   // Menyular ro'yxat kartasi (overflow: hidden) ichida qirqilmasin — ekranga nisbatan (fixed), pastda joy bo'lmasa tepaga ochiladi
   const [anchor, setAnchor] = useState(null);
@@ -117,7 +118,8 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
     : oCards.filter((t) => t.dir === "out" && isOpenCard(t) && !(t.card && cardsCfg?.[t.card]?.hidden) && inK(cardsCfg?.[t.card]?.line || "UVIXPRINT")).map((t) => ({ id: t.id, date: localDateStr(new Date(t.at)), amount: Number(t.amount) || 0, card: t }));
   const openMonth = openAll.filter((r) => String(r.date).startsWith(month));
   const openIds = new Set(openMonth.map((r) => r.id));
-  const only = onlyOpen && openMonth.length > 0;
+  const viz = view === "cal";
+  const only = !viz && onlyOpen && openMonth.length > 0; // «Vizual»da bog'lanmaganlari o'z joyida turadi
   const flagN = isIn ? 0 : inMonth.filter(isUncat).length;
   const uncatOn = flag && flagN > 0;
   const base = inMonth.filter((r) => inK(r.korxona) && (!fCat || (r.cat || UNCAT) === fCat) && (!fW || r.wallet === fW) && (!uncatOn || isUncat(r)) && (!only || !isIn || openIds.has(r.id)) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql) || (!!qn && String(Math.round(r.amount)).includes(qn))));
@@ -128,17 +130,36 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   const cats = [...new Set(inMonth.map((r) => r.cat || UNCAT))].sort();
   const wallets = [...new Set(inMonth.map((r) => r.wallet))].sort();
 
-  // Kalendar: kun → { sum, cats }
-  const byDay = useMemo(() => { const m = new Map(); for (const r of base) { if (!m.has(r.date)) m.set(r.date, { sum: 0, cats: {} }); const x = m.get(r.date); x.sum += r.amount; const c = r.cat || UNCAT; x.cats[c] = (x.cats[c] || 0) + r.amount; } return m; }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
-  const maxDay = Math.max(1, ...[...byDay.values()].map((x) => x.sum));
   // 215: kalendar belgilari — kirimda ↙N bog'lanmagan (naqd «Boshqa kirim» + karta), rasxodda ↗N rasxodga yozilmagan karta chiqimi
   const oDir = isIn ? "in" : "out";
   const aMarks = useMemo(() => openMarks({ transfers, cardItems: oCards, cardsCfg: cardsCfg || {}, dirs: [oDir], cash: isIn }), [transfers, oCards, cardsCfg, oDir, isIn]);
   const dayOpenOut = !isIn && (day || only) ? openMonth.filter((r) => !day || r.date === day).sort((a, b) => String(b.card.at).localeCompare(String(a.card.at))).map((r) => r.card) : [];
   const [y, mo] = month.split("-").map(Number);
-  const lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7, days = new Date(y, mo, 0).getDate();
-  const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
-  while (cells.length % 7) cells.push(null);
+
+  // ---- «Vizual» ----
+  const [pay, setPay] = useState(""), [acc, setAcc] = useState(""), [holds, setHolds] = useState({}), [xlBusy, setXlBusy] = useState("");
+  const admin = isIn && !!onBindChat;
+  // Buyurtmasiz, faqat mijozga bog'langan pullar (server faqat rahbarga beradi); bog'lash oynasi yopilganda yangilanadi
+  useEffect(() => { if (admin && viz && !bindOpen) fetchCollect().then((d) => setHolds(d.holds || {})).catch(() => {}); }, [admin, viz, bindOpen]);
+  const hit = (r) => inK(r.korxona) && (!fW || r.wallet === fW) && (!ql || `${r.title} ${r.cat} ${r.sub || ""} ${r.who}`.toLowerCase().includes(ql) || (qn && String(Math.round(r.amount)).includes(qn)));
+  const vRows = useMemo(() => { if (!viz) return []; const l = inMonth.filter((r) => hit(r) && (!isIn || !fCat || r.cat === fCat)); return isIn ? withAccounts(l, { orders, leads, profiles: customerProfiles, holds }) : l; }, [viz, inMonth, fK, fW, fCat, ql, orders, leads, customerProfiles, holds]); // eslint-disable-line react-hooks/exhaustive-deps
+  // O'tgan oy bilan: oy tugamagan bo'lsa — faqat shu kungacha
+  const nowM = month === todayStr().slice(0, 7), cut = `${prevM}-${todayStr().slice(8)}`, prevT = viz && !fW && !ql && !(isIn && fCat) ? inPrev.filter((r) => inK(r.korxona) && (!nowM || r.date <= cut)).reduce((a, r) => a + r.amount, 0) : 0;
+  const bindOf = (r) => { // bog'lanmagan kirim → CRM'dagi mavjud bog'lash oynasi
+    if (!onBindChat) return null;
+    if (r.kind === "card") return { label: "Akkauntga bog'lash", fn: () => onBindChat(r.card) };
+    if (r.kind === "income") return r.cashBind ? { label: "Akkauntga bog'lash", fn: () => onBindChat({ id: `cash:${r.src.id}`, at: r.src.createdAt && localDateStr(new Date(r.src.createdAt)) === r.date ? r.src.createdAt : `${r.date}T12:00:00` }) } : null;
+    const x = r.kind === "pay" ? rowApi?.payBind?.(r.orderId, r.paymentId) : null;
+    return x ? { label: "Akkauntga bog'lash", fn: x } : r.orderId && rowApi?.openOrder ? { label: "Buyurtmani ochish", fn: () => rowApi.openOrder(r.orderId) } : null;
+  };
+  const xMeta = [fK !== "all" ? SHORT[fK] : "", fCat, fW, day ? `${Number(day.slice(8))}-${MONTHS[mo - 1].toLowerCase()}` : "", viz && pay ? PAY_LABEL[pay] : "", q.trim() ? `qidiruv: ${q.trim()}` : ""].filter(Boolean);
+  async function pictureExcel() { // ekrandagi rasxodlar — jami bir xil chiqadi
+    const cat = vRows.some((r) => (r.cat || UNCAT) === fCat) ? fCat : "";
+    const rows = viz ? vRows.filter((r) => (!pay || r.pay === pay) && (!cat || (r.cat || UNCAT) === cat) && (!day || r.date === day)) : shown; if (!rows.length || xlBusy) return;
+    setXlBusy("pic"); const by = (k) => fmt(rows.filter((r) => r.pay === k).reduce((a, r) => a + r.amount, 0));
+    try { await (await import("../../lib/pulExcel.js")).exportPulBook(rows, { title: `Rasxodlar, ${MONTHS[mo - 1].toLowerCase()} ${y}`, sub: `Naqd ${by("naqd")}, karta ${by("karta")}, bank ${by("bank")} so'm${xMeta.length ? `. Tanlov: ${xMeta.join(", ")}` : ""}`, file: `rasxod-hisobot-${MONTHS[mo - 1].toLowerCase()}-${y}.xlsx` }); setXlBusy(""); }
+    catch (e) { console.error(e); setXlBusy("err"); setTimeout(() => setXlBusy(""), 5000); }
+  }
 
   // O'ng panel
   const sumBy = (rows, key) => rows.reduce((m, r) => { const k = key(r); m[k] = (m[k] || 0) + r.amount; return m; }, {});
@@ -187,7 +208,6 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   const sel2 = { ...getInputStyle(), width: "auto", height: 34, fontSize: 13, padding: "0 8px" };
   const amtColor = isIn ? THEME.greenText : THEME.rose;
   const sign = isIn ? "+" : "−";
-  const heat = isIn ? "79,203,122" : "255,122,107";
 
   const side = (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
@@ -231,7 +251,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
   );
 
   return (
-    <div data-testid={`an-${mode}`} style={wide ? { display: "grid", gridTemplateColumns: "minmax(0, 1.55fr) minmax(300px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
+    <div data-testid={`an-${mode}`} style={wide && !viz ? { display: "grid", gridTemplateColumns: "minmax(0, 1.55fr) minmax(300px, 1fr)", gap: 16, alignItems: "start" } : { display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <button type="button" onClick={() => { setMonth(addMonth(month, -1)); setDay(""); }} aria-label="Oldingi oy" data-testid="an-prev" style={navBtn()}><ChevronLeft size={16} /></button>
@@ -240,12 +260,13 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
           <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
             <div role="tablist" aria-label="Ko'rinish" data-testid="an-view" style={segBox}>
               {seg(view === "list", () => setView("list"), <><List size={14} />{!isMobile && " Ro'yxat"}</>, { "data-v": "list", role: "tab", "aria-label": "Ro'yxat" })}
-              {seg(view === "cal", () => setView("cal"), <><CalendarDays size={14} />{!isMobile && " Kalendar"}</>, { "data-v": "cal", role: "tab", "aria-label": "Kalendar" })}
+              {seg(view === "cal", () => setView("cal"), <><CalendarDays size={14} />{!isMobile && " Vizual"}</>, { "data-v": "cal", role: "tab", "aria-label": "Vizual" })}
             </div>
             <span data-an-pop="" style={{ position: "relative" }}>
               <button type="button" onClick={() => setPop(pop === "more" ? "" : "more")} aria-label="Yana" aria-expanded={pop === "more"} data-testid="an-more" style={{ ...navBtn(), width: 38, height: 38, borderRadius: 10 }}><MoreHorizontal size={16} /></button>
-              {pop === "more" && <div style={{ ...popBox, width: 190, padding: 5 }}>
+              {pop === "more" && <div style={{ ...popBox, width: 220, padding: 5 }}>
                 <button type="button" onClick={() => { setPop(""); setXl(true); }} data-testid="an-excel" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Excel yuklash</button>
+                {!isIn && <button type="button" onClick={() => { setPop(""); pictureExcel(); }} data-testid="an-excel-pic" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Rasmli Excel hisobot</button>}
               </div>}
             </span>
           </div>
@@ -274,44 +295,26 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
           </span>
         </div>
 
-        {(fN > 0 || flagN > 0) && <div data-testid="an-active" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: -4 }}>
-          {flagN > 0 && chip(uncatOn, () => setFlag(!uncatOn), <><AlertTriangle size={13} /> {UNCAT} · {flagN}</>, { "data-testid": "an-flag" })}
+        {(fN > 0 || (flagN > 0 && !viz)) && <div data-testid="an-active" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: -4 }}>
+          {flagN > 0 && !viz && chip(uncatOn, () => setFlag(!uncatOn), <><AlertTriangle size={13} /> {UNCAT} · {flagN}</>, { "data-testid": "an-flag" })}
           {fCat && chip(false, () => setFCat(""), <>{fCat} <X size={12} /></>, { "data-clear": "cat", "aria-label": `${fCat} — filtrni olib tashlash` })}
           {fW && chip(false, () => setFW(""), <>{fW} <X size={12} /></>, { "data-clear": "w", "aria-label": `${fW} — filtrni olib tashlash` })}
         </div>}
 
-        {onBindChat && openAll.length > 0 && <div data-testid="an-open" style={{ display: "flex", alignItems: "center", gap: "8px 10px", flexWrap: "wrap", border: `1px solid ${THEME.amber}66`, background: THEME.amberBg, borderRadius: 12, padding: "9px 10px 9px 14px" }}>
+        {xlBusy && <div role="status" style={{ fontSize: 13, color: xlBusy === "err" ? THEME.rose : THEME.muted }}>{xlBusy === "err" ? "Excel tayyorlanmadi, qayta urinib ko'ring" : "Excel tayyorlanyapti…"}</div>}
+        {onBindChat && openAll.length > 0 && !(viz && isIn) && <div data-testid="an-open" style={{ display: "flex", alignItems: "center", gap: "8px 10px", flexWrap: "wrap", border: `1px solid ${THEME.amber}66`, background: THEME.amberBg, borderRadius: 12, padding: "9px 10px 9px 14px" }}>
           <AlertTriangle size={16} color={THEME.amber} style={{ flexShrink: 0 }} />
           <span style={{ flex: isMobile ? "1 1 calc(100% - 40px)" : "1 1 180px", minWidth: 0 }}>
             <b data-testid="an-open-n" style={{ display: "block", fontSize: 13.5 }}>{openMonth.length ? `${openMonth.length} ta ${isIn ? "kirim bog'lanmagan" : "karta chiqimi yozilmagan"}` : `Bu oyda hammasi ${isIn ? "bog'langan" : "yozilgan"}`}</b>
             <span style={{ display: "block", fontSize: 12, color: THEME.muted }}>{openMonth.length ? `shu oyda · ${fmt(openMonth.reduce((a, r) => a + r.amount, 0))} so'm · jami ${openAll.length} ta` : `boshqa oylarda ${openAll.length} ta qolgan`}</span>
           </span>
-          {openMonth.length > 0 && <button type="button" aria-pressed={only} onClick={() => setOnlyOpen(!only)} data-testid="an-only-open" style={{ ...openBtn, border: `1px solid ${only ? THEME.text : `${THEME.amber}66`}`, background: only ? THEME.text : "transparent", color: only ? THEME.card : THEME.text }}>{only ? "Hammasini ko'rsat" : "Faqat shular"}</button>}
+          {openMonth.length > 0 && !viz && <button type="button" aria-pressed={only} onClick={() => setOnlyOpen(!only)} data-testid="an-only-open" style={{ ...openBtn, border: `1px solid ${only ? THEME.text : `${THEME.amber}66`}`, background: only ? THEME.text : "transparent", color: only ? THEME.card : THEME.text }}>{only ? "Hammasini ko'rsat" : "Faqat shular"}</button>}
           <button type="button" onClick={() => onBindChat(null)} data-testid="an-bind-chat" style={{ ...openBtn, border: 0, background: THEME.blue, color: THEME.isDark ? "#06121E" : "#fff", fontWeight: 700 }}>{isIn ? "Bog'lash" : "Rasxodga yozish"}</button>
+          {!isIn && onPayme && openMonth.length > 0 && <button type="button" onClick={onPayme} data-testid="an-payme" style={{ ...openBtn, border: `1px solid ${THEME.amber}66`, background: "transparent", color: THEME.text }}>Karta rasxodlaridan o'tkazish</button>}
         </div>}
 
-        {view === "cal" && (
-          <Card data-testid="an-calendar" style={{ padding: 0, overflow: "hidden" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" }}>
-              {WD.map((d) => <div key={d} style={{ padding: "7px 0", textAlign: "center", fontSize: 11.5, color: THEME.muted, borderBottom: `1px solid ${THEME.border}` }}>{d}</div>)}
-              {cells.map((d, i) => {
-                const x = d && byDay.get(d), on = d && d === day;
-                const om = d && aMarks.get(d), dim = only && d && !(om && om[oDir]);
-                const top = x ? Object.entries(x.cats).sort((a, b) => b[1] - a[1]).slice(0, 2) : [];
-                const a = x ? 0.08 + 0.42 * (x.sum / maxDay) : 0;
-                return (
-                  <button key={i} type="button" disabled={!d} onClick={() => d && setDay(on ? "" : d)} data-day={d || undefined} data-sum={x ? x.sum : undefined}
-                    style={{ position: "relative", opacity: dim ? 0.35 : 1, minHeight: isMobile ? 56 : 74, padding: "6px 7px", textAlign: "left", fontFamily: "inherit", border: 0, borderRight: (i % 7) < 6 ? `1px solid ${THEME.border}` : 0, borderBottom: `1px solid ${THEME.border}`, background: x ? `rgba(${heat},${a})` : "transparent", outline: on ? `2px solid ${THEME.blue}` : 0, outlineOffset: -2, cursor: d ? "pointer" : "default", color: THEME.text, minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
-                    {d && <span style={{ fontSize: 12, fontWeight: d === todayStr() ? 800 : 600, color: d === todayStr() ? THEME.blue : THEME.text }}>{Number(d.slice(8))}</span>}
-                    {x && <span style={{ fontSize: 11.5, fontWeight: 700, color: amtColor, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{short(x.sum)}</span>}
-                    {!isMobile && top.map(([c]) => <span key={c} style={{ fontSize: 10.5, color: THEME.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c}</span>)}
-                    {d && (om ? <DayMarks x={om} show={oDir} /> : x && d <= todayStr() ? <span style={{ position: "absolute", top: 6, right: 6 }}><DayClean /></span> : null)}
-                  </button>
-                );
-              })}
-            </div>
-          </Card>
-        )}
+        {viz && <VizView isIn={isIn} rows={vRows} month={month} day={day} setDay={setDay} pay={pay} setPay={setPay} pick={isIn ? acc : fCat} setPick={isIn ? setAcc : setFCat} prev={prevT || null} prevLabel={nowM ? "o'tgan oyning shu kunlaridan" : "o'tgan oydan"}
+          openOut={!isIn && onBindChat ? aMarks : null} onBind={bindOf} rowApi={rowApi} onExcel={isIn ? null : pictureExcel} />}
 
         {dayOpenOut.length > 0 && <Card data-testid="an-day-open" style={{ padding: 0, overflow: "hidden", border: `1px solid ${THEME.rose}` }}>
           <div style={{ padding: "8px 14px", fontSize: 11.5, fontWeight: 800, letterSpacing: ".04em", color: THEME.rose, borderBottom: `1px solid ${THEME.border}` }}>RASXODGA YOZILMAGAN · {dayOpenOut.length} ta</div>
@@ -323,7 +326,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
             </div>
           ))}
         </Card>}
-        {!(only && !isIn) && <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
+        {!viz && !(only && !isIn) && <Card data-testid="an-list" style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: `1px solid ${THEME.border}`, fontSize: 13 }}>
             <b>{shown.length} ta{remOn ? " o'chirilgan" : ""}</b><span style={{ color: THEME.muted }}>·</span><b data-testid="an-total" style={{ color: remOn ? THEME.muted : amtColor, textDecoration: remOn ? "line-through" : "none", fontVariantNumeric: "tabular-nums" }}>{sign}{fmt(total)}</b>
             {day && onBindChat && bindCount > 0 && <button type="button" onClick={() => onBindChat(null, day)} data-testid="an-day-bind" style={{ marginLeft: "auto", border: `1px solid ${THEME.blue}`, background: THEME.blueBg, color: THEME.blueText, borderRadius: 999, padding: "3px 11px", fontFamily: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}><MessageCircle size={13} /> Shu kunni chat orqali bog'lash</button>}
@@ -393,7 +396,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
         </Card>}
         {!isIn && <div style={{ fontSize: 12, color: THEME.muted }}>Yangi rasxod — «Hamyonlar»da, kerakli hamyon ichida yoziladi. Bu yerda: ko'rish, filtr, belgilab tuzatish va Excel.</div>}
       </div>
-      {side}
+      {!viz && side}
       {xl && <ExcelModal isIn={isIn} n={shown.length} label={`${isIn ? "kirimlar" : "rasxodlar"}-${MONTHS[mo - 1].toLowerCase()}-${y}.xlsx`} onClose={() => setXl(false)} onGo={doExport} />}
       {editInc && <IncomeEditModal inc={editInc} onClose={() => setEditInc(null)} onSave={async (patch, reason) => { if (await incomeApi.edit(editInc.id, patch, reason)) setEditInc(null); }} />}
       {delInc && <IncomeDeleteModal inc={delInc} onClose={() => setDelInc(null)} onDelete={async (reason) => { if (await incomeApi.remove(delInc.id, reason)) setDelInc(null); }} />}
