@@ -103,6 +103,7 @@ test("Pulda o'xshash rasxod bo'lsa so'raydi; «O'sha rasxod» bog'laydi; farqli 
 test("menejer ko'rsa ham rasxod holati ko'rinmaydi", async () => {
   const t = setup(); t.put("uvix:cardTx", { items: [T("1", "2026-12-20T10:16", 50000)], cards: {} }); await imp(t, "8313", L("20-12-2026", "10:15", 50000)); await t.call("PUT /api/payme/who", { who: "managers" });
   assert.equal((await t.call("GET /api/payme", {}, "m")).data.rows[0].exp, undefined);
+});
 test("tur: bir nechta to'lov birdan; odam uchun eslab qolinadi, lekin izohi aniq, qarz va umumiy nomga tegmaydi", async () => {
   const t = setup(), a = (await imp(t, "8313", L("20-12-2026", "10:15", 1, { n: "Ali" }), L("21-12-2026", "10:15", 2, { n: "Ali" }), L("21-12-2026", "11:15", 3, { n: "Vali" }), L("21-12-2026", "12:15", 4, { n: "Ali", in: 1 }))).data.rows, k = (b, w) => t.call("PUT /api/payme/kind", b, w);
   const r = (await k({ ids: [a[0].id, a[1].id], kind: "oylik", who: "Ali" })).data; assert.equal(r.marked, 2); assert.deepEqual(r.rules, { Ali: "oylik" }); assert.deepEqual(r.rows.map((x) => x.kind), ["oylik", "oylik", null, null]);
