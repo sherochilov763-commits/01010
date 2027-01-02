@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowDownLeft, ArrowRightLeft, ArrowUpRight, Calculator, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CreditCard, Landmark, Link2, List, Plus, RotateCcw, Wallet, X } from "lucide-react";
 import { Button, Card, Field, Modal, getInputStyle } from "../../components/ui.jsx";
 import { LINE_META } from "../../lib/lines.js";
-import { lastCount } from "../../lib/kassa.js";
+import { activeCloses, closedTill, lastCount } from "../../lib/kassa.js";
 import { fmt, money, todayStr, uid } from "../../lib/format.js";
 import { fetchCardTx, fetchKassaCalendar } from "../../storage.js";
 import { openMarks, openTotals } from "../../lib/openMarks.js";
@@ -75,6 +75,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
   const att = useMemo(() => {
     if (!naqdFixed || month !== today.slice(0, 7)) return null;
     let start = ""; for (const x of transfers || []) if (x && !x.deletedAt && x.kind === "opening" && String(x.date) > start) start = String(x.date);
+    const till = closedTill(transfers, wLine); if (till > start) start = till; // yopilgan oydagisi sanashda so'ralmaydi
     const lineOfO = (o) => (o?.subcategory === "UVONYX" ? "UVONYX" : "UVIXPRINT");
     const pending = [];
     for (const o of orders || []) {
@@ -325,6 +326,7 @@ export function WalletPanel({ lines, rep, kassa, moves, transfers, month, setMon
         <button type="button" onClick={() => setMonth(addMonth(month, -1))} aria-label="Oldingi oy" data-testid="w-prev" style={navBtn()}><ChevronLeft size={16} /></button>
         <b data-testid="w-month" style={{ fontSize: 15.5, minWidth: 120, textAlign: "center" }}>{MONTHS[mo - 1]} {y}</b>
         <button type="button" onClick={() => setMonth(addMonth(month, 1))} aria-label="Keyingi oy" data-testid="w-next" disabled={isCurMonth} style={{ ...navBtn(), opacity: isCurMonth ? 0.4 : 1 }}><ChevronRight size={16} /></button>
+        {activeCloses(transfers, wLine).some((c) => c.month === month) && <span data-testid="w-closed" style={pill(THEME.greenBg, THEME.greenText)}><CheckCircle2 size={12} /> Yopilgan</span>}
         <div role="tablist" aria-label="Ko'rinish" data-testid="w-view" style={{ marginLeft: "auto", display: "inline-flex", background: THEME.chip, borderRadius: 10, padding: 3 }}>
           {seg(view === "cal", () => setView("cal"), <><CalendarDays size={14} /> Kalendar</>, { "data-v": "cal", role: "tab" })}
           {seg(view === "list", () => setView("list"), <><List size={14} /> Ro'yxat</>, { "data-v": "list", role: "tab" })}

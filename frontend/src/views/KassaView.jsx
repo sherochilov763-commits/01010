@@ -16,6 +16,7 @@ import { TransactionForm } from "./expenses/TransactionForm.jsx";
 import { RowActions } from "./pul/RowActions.jsx";
 import { CardsManager } from "./pul/CardsManager.jsx";
 import { WalletPanel } from "./kassa/WalletPanel.jsx";
+import { ClosedCard, CloseBanner, monthName, useLateEntry, useMonthClose } from "./kassa/MonthClose.jsx";
 import { IncomeOrderModal } from "./pul/IncomeOrderModal.jsx";
 import { LineHeader } from "../components/LineSelector.jsx";
 import { ProfitLoss } from "./dashboard/ProfitLoss.jsx";
@@ -122,6 +123,10 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   }, [per.mode, per.month, per.range.from, per.range.to, orders, transactions]);
   async function save(next) { await saveTransfers(next); }
 
+  // Oyni yopish: tanlangan oy (kompyuterda — tepadagi davr, pastda — hamyon oyi)
+  const mc = useMonthClose({ transfers: active, raw: transfers, isAdmin, showToast, month: per.mode === "month" ? per.month : "" });
+  const prevRep = useMemo(() => kassaReport(orders, transactions, active, { from: `${mc.prev}-01`, to: monthEnd(mc.prev) }), [orders, transactions, active, mc.prev]);
+  const goMonth = (m) => { per.setMode("month"); per.setMonth(m); setWMonth(m); };
   const { can } = usePerms();
   const canTransfer = isAdmin || can("kassa.transfer");
   const canPnl = isAdmin || can("report.view");
@@ -131,6 +136,12 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const td = { padding: "10px 12px", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
   const sumLines = (ls) => ls.reduce((a, l) => { const x = rep.lines[l]; for (const kk of Object.keys(a)) a[kk] += x[kk]; return a; }, { open: 0, in: 0, out: 0, tin: 0, tout: 0, close: 0 });
   const tot = sumLines(lines);
+  const prevLeft = lines.reduce((s, l) => s + prevRep.lines[l].close, 0), isClosedView = mc.closed.length > 0;
+  const prevMoved = mc.prevRecs.filter((c) => lines.includes(c.line)).reduce((s, c) => s + PAY_TYPES.reduce((a, t) => a + (Number(c.carry?.[t]) || 0), 0), 0);
+  const heroLabel = isClosedView ? `${monthName(per.month)} shu pul bilan yopilgan` : mc.prevClosed && per.mode === "month" && per.month === mc.cur ? `${monthName(mc.cur)} kassasi · hozir` : "Kassadagi pul · hozir";
+  const heroPrev = mc.prevClosed && per.mode === "month" && per.month === mc.cur ? (
+    <button type="button" data-testid="hero-prev" onClick={() => goMonth(mc.prev)} style={{ marginTop: 9, minHeight: 36, border: 0, borderRadius: 11, padding: "6px 12px", background: "rgba(255,255,255,.16)", color: "#fff", fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer", fontVariantNumeric: "tabular-nums" }}>{mc.prevRecs[0]?.mode === "hand" ? `${monthName(mc.prev)} puli topshirilgan` : `${monthName(mc.prev)}da qolgan`}: {sgn(prevLeft - prevMoved)} ›</button>
+  ) : null;
   const periodLabel = per.mode === "all" ? "Boshidan" : per.mode === "month" ? "Oy" : "Davr";
   const cell = (r, kk) => kk === "tr" ? r.tin - r.tout : r[kk];
   const show = (r, kk) => {
@@ -256,7 +267,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
   const SH = { UVIXPRINT: "UVIX", UVONYX: "ONYX" };
   const strip = [
     ...cardNums.map((c) => ({ key: `card:${c}`, kind: "card", card: c, icon: CreditCard, label: cardsCfg[c]?.name || `Karta ••${c}`, sub: cardsCfg[c]?.name ? `••${c}` : SH[cardsCfg[c]?.line] || (cardsCfg[c]?.line === "common" ? "Umumiy" : "UVIX"),
-      bal: cardItems.find((t) => t.card === c && t.balance != null)?.balance ?? null, open: cardItems.filter((t) => t.card === c && !t.personal && !t.txId && !t.orderId && !t.seen).length })),
+      bal: cardItems.find((t) => t.card === c && t.balance != null)?.balance ?? null, open: cardItems.filter((t) => t.card === c && !t.personal && !t.txId && !t.orderId && !t.seen).length,
+      // Oldingi oy yopilgan bo'lsa: kartadagi haqiqiy pulning qanchasi shu oyda qo'shildi
+      was: mc.prevClosed ? cardItems.find((t) => t.card === c && t.balance != null && localDateStr(new Date(t.at)) < `${mc.cur}-01`)?.balance ?? null : null })),
     ...lines.map((l) => ({ key: `naqd:${l}`, kind: "cash", line: l, type: "naqd", icon: Wallet, label: `Naqd ${SH[l]}`, bal: k[l].naqd.bal })),
     ...lines.map((l) => ({ key: `bank:${l}`, kind: "cash", line: l, type: "bank", icon: Landmark, label: `Bank ${SH[l]}`, bal: k[l].bank.bal })),
   ];
@@ -453,7 +466,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       )}
       {allOps && opsView}
 
-      {cur === "bal" && isAdmin && !start && (
+      {cur === "bal" && <CloseBanner mc={mc} left={lines.reduce((s, l) => s + prevRep.lines[l].close, 0)} />}
+      {cur === "bal" && isAdmin && !start && !mc.last && (
         <div data-testid="opening-banner" style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderRadius: 14, background: THEME.amberBg, color: THEME.amber, flexWrap: "wrap" }}>
           <span style={{ flex: 1, minWidth: 220, fontSize: 13.5 }}><b>Boshlang'ich qoldiq kiritilmagan.</b> Kassani sanab kiriting — Pul hisobi shu sanadan boshlanadi. Undan oldingi CRM to'lovlari kassaga kirmaydi, «Sverka»da tekshiriladi.</span>
           <Button onClick={() => setOpening(true)} data-testid="opening-open">Boshlang'ich qoldiq</Button>
@@ -463,8 +477,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         // Kompyuter (26.12 «Yangi»): tepada jami pul katta, yonida tanlangan davrdagi kirim va chiqim; davr — Barchasi / Oy / Oraliq
         <div data-testid="kassa-hero" style={{ ...heroStyle(), display: "grid", gridTemplateColumns: "minmax(0, 1.4fr) 1fr 1fr auto", gap: 22, alignItems: "end", padding: "18px 22px" }}>
           <div>
-            <div style={{ fontSize: 13, opacity: 0.82 }}>Kassadagi pul · hozir</div>
+            <div data-testid="kassa-hero-label" style={{ fontSize: 13, opacity: 0.82 }}>{heroLabel}</div>
             <div data-testid="kassa-hero-total" style={{ fontSize: 38, fontWeight: 800, letterSpacing: -1.1, lineHeight: 1.1, marginTop: 4, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: tot.close < 0 ? "#FFC2BD" : "#fff" }}>{sgn(tot.close)}</div>
+            {heroPrev}
           </div>
           {[["↓ Kirim", "+" + mln(tot.in), "#B8F5CB"], ["↑ Chiqim", tot.out ? "−" + mln(tot.out) : "0", "#FFC2BD"]].map(([l, v, c]) => (
             <div key={l} style={{ background: "rgba(255,255,255,.13)", borderRadius: 14, padding: "10px 14px" }}><div style={{ fontSize: 12, opacity: 0.8 }}>{l} · {periodLabel.toLowerCase()}</div><b style={{ fontSize: 19, whiteSpace: "nowrap", color: c, fontVariantNumeric: "tabular-nums" }}>{v}</b></div>
@@ -476,8 +491,9 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         // Telefon (yangi ko'rinish): tepada kassadagi jami pul to'liq, kirim/chiqim kichik (mln); ostida haftalik kirim-chiqim
         return <>
           <div data-testid="kassa-hero" style={heroStyle()}>
-            <div style={{ fontSize: 12.5, opacity: 0.82 }}>Kassadagi pul · hozir</div>
+            <div data-testid="kassa-hero-label" style={{ fontSize: 12.5, opacity: 0.82 }}>{heroLabel}</div>
             <div data-testid="kassa-hero-total" style={{ fontSize: "clamp(30px, 9.4vw, 36px)", fontWeight: 800, letterSpacing: -1, lineHeight: 1.1, margin: "4px 0 2px", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: tot.close < 0 ? "#FFC2BD" : "#fff" }}>{sgn(tot.close)}<small style={{ fontSize: 15, fontWeight: 600, opacity: 0.75, letterSpacing: 0, marginLeft: 5 }}>so'm</small></div>
+            {heroPrev}
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
               {[["↓ Kirim", "+" + mln(tot.in)], ["↑ Chiqim", tot.out ? "−" + mln(tot.out) : "0"]].map(([l, v]) => (
                 <div key={l} style={{ flex: 1, background: "rgba(255,255,255,.13)", borderRadius: 14, padding: "8px 10px" }}><div style={{ fontSize: 11, opacity: 0.78 }}>{l} · {periodLabel.toLowerCase()}</div><b style={{ fontSize: 14.5, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{v}</b></div>
@@ -486,6 +502,8 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
           </div>
         </>;
       })()}
+      {cur === "bal" && isClosedView && <ClosedCard mc={mc} live={tot.close} lines={lines} isAdmin={isAdmin} onBack={() => goMonth(mc.cur)} />}
+      {mc.modal}
       {cur === "bal" && (
         <div role="tablist" aria-label="Hamyonlar" data-testid="pul-wallets" className="uvix-noscrollbar" style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 2 }}>
           {strip.map((x) => { const on = curW?.key === x.key; const I = x.icon;
@@ -498,6 +516,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
                   style={{ flex: phone ? "0 0 72%" : "0 0 220px", maxWidth: 270, minHeight: phone ? 112 : 104, textAlign: "left", fontFamily: "inherit", color: "#fff", cursor: "pointer", border: 0, borderRadius: 20, padding: "13px 15px", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden", scrollSnapAlign: "start",
                     background: `linear-gradient(150deg, ${g[0]}, ${g[1]})`, boxShadow: on ? `0 0 0 2.5px ${THEME.card}, 0 0 0 4.5px ${g[0]}` : "none", opacity: on ? 1 : 0.9 }}>
                   <span style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600, opacity: 0.92, minWidth: 0 }}><I size={13} style={{ flexShrink: 0 }} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.label}</span>{x.sub ? <span style={{ opacity: 0.75, flexShrink: 0 }}>· {x.sub}</span> : null}</span>
+                  {x.was != null && x.bal != null && <span data-w-month style={{ fontSize: 11.5, opacity: 0.85, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{monthName(mc.cur).toLowerCase()}da {signed(x.bal - x.was)}, {monthName(mc.prev).toLowerCase()} oxirida {sgn(x.was)}</span>}
                   <span style={{ display: "flex", alignItems: "center", gap: 8, marginTop: "auto" }}>
                     <span data-w-bal style={{ fontSize: 22, fontWeight: 800, letterSpacing: -0.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: x.bal < 0 ? "#FFC2BD" : "#fff" }}>{x.bal == null ? "—" : sgn(x.bal)}</span>
                     {x.open ? <span data-w-open={x.open} title="Belgilash kerak" style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, background: "rgba(255,255,255,.22)", color: "#fff", borderRadius: 6, padding: "1px 7px" }}>{x.open}</span> : null}
@@ -657,7 +676,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       {opening && <OpeningModal lines={lines} start={start} active={active} onClose={() => setOpening(false)}
         onSave={async (date, vals) => { const at = new Date().toISOString(); const recs = Object.entries(vals).map(([key, amount]) => { const [type, line] = key.split(":"); return { id: uid(), kind: "opening", date, to: { line, type }, amount, createdBy: currentUser?.name || "", createdAt: at }; }); await save([...recs, ...(transfers || []).map((t) => (t.kind === "opening" && !t.deletedAt ? { ...t, deletedAt: at, deletedBy: currentUser?.name || "" } : t))]); setOpening(false); showToast?.("Boshlang'ich qoldiq saqlandi — Pul hisobi shu sanadan"); }} />}
       {counting && <CountModal line={counting} onClose={() => setCounting("")} onSaved={(r) => { setTransfersLocal(r.transfers); if (r.orders) onOrdersFromServer?.(r.orders); setCounting(""); showToast?.(r.record.diff ? `Saqlandi — farq ${signed(r.record.diff)} so'm «Hisobsiz farq» bo'lib yozildi` : "Saqlandi — kassa mos"); }} />}
-      {form && <TransferForm kassa={k} onClose={() => setForm(false)} onSave={async (r) => { await save([{ ...r, id: uid(), createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }, ...(transfers || [])]); setForm(false); showToast?.("O'tkazma saqlandi"); }} />}
+      {form && <TransferForm isAdmin={isAdmin} kassa={k} onClose={() => setForm(false)} onSave={async (r) => { await save([{ ...r, id: uid(), createdBy: currentUser?.name || "", createdAt: new Date().toISOString() }, ...(transfers || [])]); setForm(false); showToast?.("O'tkazma saqlandi"); }} />}
       {del && <ConfirmDialog title="O'tkazmani o'chirish" message={`${money(del.amount)} — o'tkazma o'chiriladi, kassalar qayta hisoblanadi.`} confirmLabel="O'chirish" onConfirm={async () => { await save((transfers || []).map((t) => (t.id === del.id ? { ...t, deletedAt: new Date().toISOString(), deletedBy: currentUser?.name || "" } : t))); setDel(null); }} onCancel={() => setDel(null)} />}
     </div>
   );
@@ -752,13 +771,14 @@ function OpeningModal({ lines, start, active, onClose, onSave }) {
   );
 }
 
-function TransferForm({ kassa, onClose, onSave }) {
+function TransferForm({ kassa, isAdmin, onClose, onSave }) {
   const [from, setFrom] = useState({ line: "UVIXPRINT", type: "naqd" });
   const [to, setTo] = useState({ line: "UVONYX", type: "naqd" });
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayStr());
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const late = useLateEntry(isAdmin, setErr);
   const n = Number(String(amount).replace(/\D/g, "")) || 0;
   const pick = (v, set, testid) => (
     <div style={{ display: "flex", gap: 6 }} data-testid={testid}>
@@ -769,8 +789,9 @@ function TransferForm({ kassa, onClose, onSave }) {
   function submit() {
     if (from.line === to.line && from.type === to.type) return setErr("Qayerdan va qayerga bir xil kassa");
     if (n <= 0) return setErr("Summani kiriting");
-    onSave({ date, from, to, amount: n, note: note.trim() });
+    late.ask(date, (d) => onSave({ date: d, from, to, amount: n, note: note.trim() }));
   }
+  if (late.modal) return late.modal;
   return (
     <Modal title="Ichki o'tkazma" onClose={onClose} width={460}>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
