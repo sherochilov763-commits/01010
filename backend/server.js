@@ -714,10 +714,18 @@ require("./voice-command")(app, { getStmt, upsertStmt, readEmployees, requireAut
 // ==================== Smeta → buyurtmalar, holatlar, umumiy to'lov ====================
 const fx = require("./fx").createFx({ getStmt, upsertStmt });
 const atomic = require("./atomic").createAtomic(db); // pul amallari: yo hammasi, yo hech biri
+// Ishlarni vaqtida yopish: o'tgan oy ro'yxati, CRM bosqichi = buyurtma holati, botdan «Mijozga topshirildimi?»
+const closeAskApi = require("./close-ask")(app, {
+  atomic, getStmt, upsertStmt, requireAuth, requireStaff, readEmployees, ripJobs: () => ripArchive.list(), onOrderReady, nowTashkent: () => tashkentNow(), bot: staffBot,
+  canSend: (id) => { try { return !!JSON.parse(getStmt.get("uvix:staffTg")?.value || "{}")[id]?.chatId && tgAllowed(id, "tasks"); } catch { return false; } },
+  appUrl: () => { try { return JSON.parse(getStmt.get("uvix:attConfig")?.value || "{}").appUrl || ""; } catch { return ""; } },
+  interval: process.env.UVIX_CLOSE_MS ? Number(process.env.UVIX_CLOSE_MS) : 60000,
+});
+staffBot.onMessage(closeAskApi.handle, true);
 const quotesApi = require("./quotes")(app, {
   atomic,
   getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin: requirePerm("sys.sales"), requireStaff, onOrderReady, getFx: fx.current,
-  orderInUse: (id) => ripArchive.linkedTo(id) > 0,
+  orderInUse: (id) => ripArchive.linkedTo(id) > 0, closeDate: (l, o) => closeAskApi.closeDate(l, o),
   bot: staffBot, emit: (cat, item) => notifications.emit(cat, item),
   onSalesChanged: (who, prev, next) => { try { settingsLog.salesChanged(who, prev, next); } catch { /* ixtiyoriy */ } },
   onOrdersWritten: (oldValue, newValue) => {
@@ -762,6 +770,9 @@ const cashBotApi = require("./cash-bot")(app, { atomic, getStmt, upsertStmt, rea
   cardChat: (slot) => { try { const k = slot === "CARD" ? "uvix:cardTgSession" : slot === "CARD2" ? "uvix:cardTgSession:CARD2" : null; return k ? JSON.parse(getStmt.get(k)?.value || "null")?.user?.id || null : tgByLine(slot).getStatus()?.me?.id || null; } catch { return null; } } });
 // «Karta rasxodlari» (Payme Excel) — alohida bo'lim, Pul bilan faqat solishtiriladi
 require("./payme")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, readEmployees });
+// Buyurtmalar «Mijoz bo'yicha»: ish nomi, kelishilgan narx va 1 m² print narxini joyida yozish
+require("./order-material")(app, { atomic, getStmt, upsertStmt, requireAuth, requireStaff });
+require("./order-money")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, getFx: fx.current });
 // Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan fayl va pullar, ulardan buyurtma ochish
 require("./collect")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi, rip: ripArchive, splitCard: cardSplitApi.split, splitCash: cashBotApi.splitIncome });
 

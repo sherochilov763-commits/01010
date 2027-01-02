@@ -67,6 +67,7 @@ export function dealOf(lead, orders) {
 }
 
 
+const UZM = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
 const MON = ["yan", "fev", "mar", "apr", "may", "iyun", "iyul", "avg", "sen", "okt", "noy", "dek"];
 const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 // «bugun 09:15» · «kecha 18:20» · «14-okt» · «14.10.25»
@@ -142,7 +143,7 @@ function Chip({ tone = "plain", tip, children, testid, ...rest }) {
   return <span data-tip={tip} data-testid={testid} {...rest} style={{ ...chipBase, color: T[0], background: T[1], borderColor: T[2], ...(rest.style || {}) }}>{children}</span>;
 }
 
-export function LeadCard({ lead, line, showLine, orders, jobs, employees, compact, dragging, first, last, menuOpen, onMenu, onPriority, sig = {}, selected, touch,
+export function LeadCard({ lead, line, showLine, orders, jobs, employees, compact, closeNow, oldFrom, onCloseLead, dragging, first, last, menuOpen, onMenu, onPriority, sig = {}, selected, touch,
   onOpen, onDragStart, onDragEnd, onHover, onEdit, onMove, onJob, onChat, onCreateOrder, onAssignTask, telHref }) {
   const p = priorityOf(lead);
   const urgent = p === "urgent";
@@ -227,6 +228,7 @@ export function LeadCard({ lead, line, showLine, orders, jobs, employees, compac
             )}
           </div>
         )}
+        {closeNow && onCloseLead && <button type="button" data-testid="lead-close" onClick={stop(onCloseLead)} title="Puli to'langan va tayyor. Buyurtmasi ham «Topshirildi» bo'ladi" style={{ minHeight: 34, borderRadius: 8, border: 0, background: THEME.greenBg, color: THEME.greenText || THEME.green, font: "inherit", fontSize: 13, fontWeight: 650, cursor: "pointer" }}>Topshirildi, yopish</button>}
         <TaskChips lead={lead} employees={employees} compact onOpen={onAssignTask} />
         <div className="uvix-lead-chips" style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", minWidth: 0 }}>
           <button type="button" data-testid="priority-btn" data-tip={`Muhimlik: ${PRIORITIES.find((x) => x.key === p).label}${touch ? "" : "\n1–4 tugmasi bilan o'zgartiring"}`} aria-label="Muhimlik"
@@ -235,6 +237,7 @@ export function LeadCard({ lead, line, showLine, orders, jobs, employees, compac
             <PriorityIcon p={p} size={15} />
           </button>
           {dl && <Chip tone={dl.tone} tip={`Mijoz bilan kelishilgan muddat: ${dl.full}\n${dl.left}`} testid="lead-deadline" data-dl={dl.tone}>{dl.label}</Chip>}
+          {oldFrom && <Chip tone="soon" tip="O'tgan oydan ochiq qolgan. Tepadagi «Ko'rib chiqish»da belgilang" testid="lead-old">{UZM[Number(oldFrom.slice(5, 7)) - 1]}dan</Chip>}
           {actChip}
           {sig.unread && <Chip tone="msg" tip="Mijozdan o'qilmagan xabar bor" testid="lead-unread"><MessageCircle size={11} />yangi</Chip>}
           {sig.coldDays > 0 && !sig.wait && <Chip tone="cold" tip={`${sig.coldDays} kundan beri harakat yo'q — lid sovib qolmasin`} testid={sig.coldDays >= 14 ? "stale-badge" : "lead-cold"}><Snowflake size={11} />{sig.coldDays} kun</Chip>}

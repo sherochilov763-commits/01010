@@ -85,7 +85,7 @@ function spreadPayments(perOrder, orderIds, lines) {
   return rows;
 }
 
-module.exports = function registerQuotes(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, requireStaff, onOrdersWritten = () => {}, onOrderReady = () => {}, now = () => new Date(), getFx = null, onSalesChanged = () => {}, bot = null, emit = () => {}, orderInUse = () => false }) {
+module.exports = function registerQuotes(app, { atomic = require("./atomic").plain, getStmt, upsertStmt, readEmployees, requireAuth, requireAdmin, requireStaff, onOrdersWritten = () => {}, onOrderReady = () => {}, now = () => new Date(), getFx = null, onSalesChanged = () => {}, bot = null, emit = () => {}, orderInUse = () => false, closeDate = () => null }) {
   const readJson = (k, fb) => { try { const r = getStmt.get(k); return r ? JSON.parse(r.value) : fb; } catch { return fb; } };
   const raw = (k) => { const r = getStmt.get(k); return r ? r.value : null; };
   const write = (k, v) => { const s = JSON.stringify(v); upsertStmt.run(k, s); return s; };
@@ -157,7 +157,10 @@ module.exports = function registerQuotes(app, { atomic = require("./atomic").pla
     if (!order.leadId) return null;
     const leads = readJson("uvix:leads", []);
     const lead = Array.isArray(leads) ? leads.find((l) => l && l.id === order.leadId) : null;
-    if (lead && syncLeadStage(lead, orders, at)) write("uvix:leads", leads);
+    if (lead && syncLeadStage(lead, orders, at)) {
+      if (lead.stage === "won") lead.closedAt = closeDate(lead, orders) || lead.closedAt; // ish qaysi oyda tugagan bo'lsa, o'sha oyga (close-ask.js)
+      write("uvix:leads", leads);
+    }
     return lead || null;
   }
 

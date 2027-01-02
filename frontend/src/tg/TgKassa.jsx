@@ -58,8 +58,9 @@ export default function TgKassa() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null); // natija ekrani
-  const [undo, setUndo] = useState(null); // { id, text, at }
+  const [undos, setUndos] = useState([]); // [{ id, text, at }] — oxirgisi birinchi qaytariladi
   const [ver, setVer] = useState(0);
+  const undo = undos[undos.length - 1] || null, addUndo = (u) => setUndos((l) => [...l, { at: Date.now(), ...u }].slice(-5));
   const lock = useRef(false), lineRef = useRef(null), want = useRef(0);
 
   const load = useCallback(async (line) => {
@@ -95,7 +96,7 @@ export default function TgKassa() {
     const t = setInterval(f, 60000);
     return () => { document.removeEventListener("visibilitychange", f); clearInterval(t); };
   }, [gate, idle, refresh]);
-  useEffect(() => { if (!undo) return undefined; const t = setTimeout(() => setUndo(null), Math.max(0, UNDO_MS - 3000 - (Date.now() - undo.at))); return () => clearTimeout(t); }, [undo]);
+  useEffect(() => { if (!undos.length) return undefined; const t = setTimeout(() => setUndos((l) => l.slice(1)), Math.max(0, UNDO_MS - 3000 - (Date.now() - undos[0].at))); return () => clearTimeout(t); }, [undos]);
 
   const v = done ? "ok" : steps[steps.length - 1] || tab;
   const go = (s, x) => { haptic(); setErr(""); setQ(""); if (x) setC((o) => ({ ...o, ...x })); setSteps((o) => [...o, s]); };
@@ -118,14 +119,15 @@ export default function TgKassa() {
   const openWorks = (x) => { fetchList(`/kassa/app/works?date=${x.d}`); };
   const next = () => { if (c.k === "in") { openWho(c); go("who"); } else go("type"); };
 
-  async function save(path, body, view) {
+  async function save(path, body, view, then) {
     if (lock.current) return;
     lock.current = true; setBusy(true); setErr("");
     try {
       const r = await call(`/kassa/app/${path}`, { method: "POST", body: { amount: c?.s, line: c?.line, date: c?.d, op: c?.op, ...(c?.ask ? { ask: c.ask } : {}), ...body } });
       buzz("success");
-      setUndo({ id: r.id, at: Date.now(), text: r.amount ? `Yozildi: ${c?.k === "in" ? "+" : "−"}${fmt(r.amount)}` : r.title === "Hech narsa yozilmadi" ? "Yopildi" : "Saqlandi" });
+      addUndo({ id: r.id, text: path === "has" ? r.text : r.amount ? `Yozildi: ${c?.k === "in" ? "+" : "−"}${fmt(r.amount)}` : r.title === "Hech narsa yozilmadi" ? "Yopildi" : "Saqlandi" });
       if (view) setDone({ ...r, k: c.k, fromOpen: !!c.ask, ...view(r) });
+      then?.();
       await refresh();
     } catch (e) {
       buzz("error");
@@ -136,7 +138,7 @@ export default function TgKassa() {
   async function doUndo() {
     if (lock.current || !undo) return;
     lock.current = true; setBusy(true);
-    try { await call(`/kassa/${undo.path || "app/undo"}`, { method: "POST", body: { id: undo.id } }); haptic(); close(); setUndo(null); await refresh(); } catch (e) { close(); setUndo(null); await refresh(); setErr(e.message); }
+    try { await call(`/kassa/${undo.path || "app/undo"}`, { method: "POST", body: { id: undo.id } }); haptic(); close(); setUndos((l) => l.slice(0, -1)); await refresh(); } catch (e) { close(); setUndos((l) => l.slice(0, -1)); await refresh(); setErr(e.message); }
     lock.current = false; setBusy(false);
   }
   const face = (x) => ({ name: x.name, src: x.avatar });
@@ -144,6 +146,12 @@ export default function TgKassa() {
   const pickWho = (x) => go(x.which ? "which" : "note", { acc: x, nu: null, orderIds: x.which ? null : undefined });
   const income = (note) => save("income", c.nu ? { name: c.nu.name, phone: c.nu.phone, force: !!c.nu.force, note } : { key: c.acc.key, note, ...(c.orderIds ? { orderIds: c.orderIds } : {}) }, () => ({ face: c.nu ? { name: c.nu.name } : face(c.acc) }));
   const material = (parts) => save("material", { parts }, () => ({ face: parts.length === 1 ? face([...ls.wait, ...ls.rest].find((o) => o.id === parts[0].id)) : { pic: "Material" } }));
+
+  // «Materiali bormi?» — pul buyurtmaga yozilgach, botdagi va CRMdagi savolning o'zi
+  const askMat = (list, step, fromOpen) => { begin("out", { mat: list, fromOpen }); setSteps([step]); };
+  const finish = () => { const { fromOpen, has } = done; haptic(); if (has?.length) return askMat(has, "has", fromOpen); if (fromOpen) setTab("open"); close(); };
+  const matNext = () => { const rest = c.mat.slice(1); if (rest.length) return askMat(rest, "has", c.fromOpen); if (c.fromOpen) setTab("open"); close(); };
+  const matSay = (state) => save("has", { id: c.mat[0].id, state, amount: c.s, op: `${c.op}${state}` }, null, matNext);
 
   const cls = `ks${light ? " light" : ""}`;
   if (gate) return <div className={cls}><style>{CSS}</style><div className="ks-gate" data-testid="tk-gate" role="status">{gate === "init" ? "Yuklanmoqda…" : <div><b>UVIX kassa</b>{gate}</div>}</div></div>;
@@ -183,7 +191,8 @@ export default function TgKassa() {
           <div key={o.id} className="ks-oc" data-open={o.kind}>
             <div className="ks-r"><Av name={o.title} src={o.avatar} pic={o.pic} /><span><b>{o.title}</b><small>{o.text}</small><small>{o.when}</small></span>{o.sum > 0 && <span className={`s n ${o.kind === "in" ? "a" : o.kind === "mat" ? "z" : ""}`}>{o.kind === "in" ? "+" : o.kind === "mat" ? "−" : ""}{fmt(o.sum)}</span>}</div>
             <div className="two">
-              {o.kind === "wait" && <button type="button" disabled={busy} onClick={() => { setC(null); save("nomat", { id: o.id, op: opId() }); }}>Material kerak emas</button>}
+              {o.kind === "wait" && <button type="button" className="p" onClick={() => askMat([{ id: o.id, name: o.title, avatar: o.avatar }], "hasSum", true)}>{o.has ? "Summasini yozish" : "Bor"}</button>}
+              {o.kind === "wait" && !o.has && <button type="button" disabled={busy} onClick={() => { setC(null); save("has", { id: o.id, state: "none", op: opId() }); }}>Material kerak emas</button>}
               {(o.kind === "in" || o.kind === "what") && <button type="button" className="p" onClick={() => { const x = { s: o.sum, ask: o.id, d: o.date || d.today, line: o.line }; begin("in", x); openWho(x); setSteps(["who"]); }}>{o.kind === "in" ? "Kimdanligini tanlash" : "Pul oldim"}</button>}
               {o.kind === "mat" && <button type="button" className="p" onClick={() => { const x = { s: o.sum, ask: o.id, d: o.date || d.today, line: o.line, t: "Material" }; begin("out", x); openWorks(x); setSteps(["mat"]); }}>Buyurtmasini tanlash</button>}
               {o.kind === "what" && <><button type="button" className="p" onClick={() => { begin("out", { s: o.sum, ask: o.id, line: o.line }); setSteps(["type"]); }}>Rasxod</button><button type="button" disabled={busy} onClick={() => { setC(null); save("skip", { ask: o.id, op: opId() }); }}>Hech narsa</button></>}
@@ -191,13 +200,19 @@ export default function TgKassa() {
           </div>))}
         {d.open.length ? <p className="ks-nt">Taksi, ijara kabilar bu yerga tushmaydi.</p> : <div className="ks-em"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="#17945a" /><path d="M36 62l17 17 32-36" fill="none" stroke="#fff" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" /></svg><b>Hammasi joyida</b>Ochiq qolgan pul yo'q.</div>}
       </div>),
-    cal: () => cal && <KassaKalendar line={d.line} first={cal} ver={ver} admin={d.admin} onAdd={start} onPaid={({ record: r }) => { setUndo({ id: r.id, at: Date.now(), path: "entry/undo", text: `Yozildi: −${fmt(r.amount)}` }); refresh(); }} />,
+    cal: () => cal && <KassaKalendar line={d.line} first={cal} ver={ver} admin={d.admin} onAdd={start} onPaid={({ record: r }) => { addUndo({ id: r.id, path: "entry/undo", text: `Yozildi: −${fmt(r.amount)}` }); refresh(); }} />,
     sum: () => <Sum c={c} io={io} today={d.today} onBack={back} onKey={(f) => setC((o) => ({ ...o, s: f(o.s) }))} onNext={next} />,
     who: () => {
       const card = (x) => <button key={x.key} type="button" data-v={x.key} onClick={() => pickWho(x)}>{x.match && <span className="m">Summasi mos</span>}<Av {...face(x)} /><b>{x.name}</b><small className={x.due ? "z n" : ""}>{x.due ? `qarzi ${fmt(x.due)}` : x.sub}</small></button>;
       const a = ls?.debt?.filter((x) => hit(x, q)), b = ls?.rest?.filter((x) => hit(x, q));
       return <>{bar("Naqd kirim")}<div className="ks-sc"><div className="ks-q">Kimdan oldingiz?</div>{search("Ism yoki telefon raqami")}{!ls?.debt ? loading : <>{grid("Qarzi bor", a, card)}{grid("Boshqalar", b, card)}{!a.length && !b.length && empty("Topilmadi", "Pastdagi tugma bilan yangi mijoz qo'shing.")}</>}</div>{oops}<div className="ks-ft"><button type="button" className="sec" onClick={() => go("newc", { nu: { name: /\p{L}/u.test(q) ? q.trim() : "", phone: "" }, exists: false })}>Yangi mijoz</button></div></>;
     },
+    has: () => {
+      const o = c.mat[0], b = (t, sub, f) => <button type="button" className="ks-op2" disabled={busy} onClick={f}><span><b>{t}</b><small>{sub}</small></span></button>;
+      return <><div className="ks-sc" data-testid="ks-has" style={{ paddingTop: 12 }}><div className="ks-wh"><Av {...face(o)} /><span><b>{o.name}</b><small>{[o.title, o.when, m2(o.area)].filter(Boolean).join(", ")}</small></span></div><div className="ks-q">Materiali bormi?</div>
+        {b("Bor", "Nechi pulligini yozasiz", () => go("hasSum", { s: 0 }))}{b("Yo'q", "Bu ishda bizning material yo'q", () => matSay("none"))}{b("Keyin aytaman", "3 kunda yozilmasa, kechqurun eslatiladi", () => { haptic(); matNext(); })}</div>{oops}</>;
+    },
+    hasSum: () => <><Sum c={c} io="o" today={d.today} title={`Material, ${c.mat[0].name}`} sub="Materialga nechi pul?" cta="Yozish" busy={busy} extra={<button type="button" className="sec w" disabled={busy} onClick={() => matSay("has")}>Hali bilmayman</button>} onBack={back} onKey={(f) => setC((o) => ({ ...o, s: f(o.s) }))} onNext={() => matSay("sum")} />{oops}</>,
     which: () => (
       <>{bar("Naqd kirim")}<div className="ks-sc"><div className="ks-wh"><Av {...face(c.acc)} /><span><b>{c.acc.name}</b><small className="n">Jami qarzi {fmt(c.acc.due)}</small></span></div><div className="ks-q">Qaysi ishining puli?</div>
         {c.acc.which.map((o) => <button key={o.id} type="button" className="ks-op2" data-order={o.id} onClick={() => go("note", { orderIds: [o.id] })}><span><b>{o.title || "Nomsiz ish"}</b><small>{[o.when, m2(o.area)].filter(Boolean).join(", ")}</small></span><em className="z n">{o.due ? fmt(o.due) : ""}</em></button>)}
@@ -233,7 +248,7 @@ export default function TgKassa() {
       <div className={`ks-ok ${done.k === "in" ? "i" : "o"}`} data-testid="ks-ok">
         <div><Av {...done.face} /><div className="ks-tk">{I.ok}</div><strong className="n">{done.k === "in" ? "+" : "−"}{fmt(done.amount)}</strong><h3>{done.title}</h3><p className="n">{done.text}</p></div>
         {done.promise && <Promise0 p={done.promise} today={d.today} />}
-        <div className="two">{undo?.id === done.id ? <button type="button" disabled={busy} data-testid="tk-undo" onClick={doUndo}>Bekor qilish</button> : <span />}<button type="button" className="p" onClick={() => { haptic(); if (done.fromOpen) setTab("open"); close(); }}>Tayyor</button></div>
+        <div className="two">{undo?.id === done.id ? <button type="button" disabled={busy} data-testid="tk-undo" onClick={doUndo}>Bekor qilish</button> : <span />}<button type="button" className="p" onClick={finish}>{done.has?.length ? "Davom etish" : "Tayyor"}</button></div>
       </div>),
   };
   const isTab = ["home", "open", "cal"].includes(v);
@@ -249,18 +264,18 @@ export default function TgKassa() {
 }
 
 // Summa terish
-function Sum({ c, io, today, onBack, onKey, onNext }) {
+function Sum({ c, io, today, title, sub, cta, extra, busy, onBack, onKey, onNext }) {
   const press = (k) => { haptic(); onKey((s) => { const t = k === "<" ? String(s || "").slice(0, -1) : String(s || "") + k; return t.length <= 10 ? Number(t) || 0 : s; }); };
   useEffect(() => { // kompyuterdagi Telegramda klaviatura bilan
-    const f = (e) => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === "Backspace") press("<"); else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && c.s >= 100) onNext(); };
+    const f = (e) => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === "Backspace") press("<"); else if (e.key === "Enter" && e.target.tagName !== "BUTTON" && c.s >= 100 && !busy) onNext(); };
     document.addEventListener("keydown", f); return () => document.removeEventListener("keydown", f);
   });
   const s = fmt(c.s);
   return (
     <div className={`ks-sum ${io}`}>
-      <div className="ks-hd"><button type="button" className="ks-bk" aria-label="Orqaga" onClick={onBack}>{I.back}</button><b>{c.k === "in" ? "Kirim" : "Rasxod"}{c.d !== today ? `, ${dayName(c.d, today)}` : ""}</b></div>
-      <div className="ks-big"><div className={`n${s.length > 10 ? " l" : ""}`} data-testid="ks-sum">{s}</div><p>{NAME[c.line]} naqd, so'm</p></div>
-      <div className="ks-kp">{["1", "2", "3", "4", "5", "6", "7", "8", "9", "000", "0"].map((x) => <button key={x} type="button" onClick={() => press(x)}>{x}</button>)}<button type="button" className="f" aria-label="O'chirish" onClick={() => press("<")}>{I.del}</button><button type="button" className={`cta ${io}`} disabled={c.s < 100} onClick={onNext}>{c.k === "in" ? "Kimdan?" : "Nimaga?"}</button></div>
+      <div className="ks-hd"><button type="button" className="ks-bk" aria-label="Orqaga" onClick={onBack}>{I.back}</button><b>{title || `${c.k === "in" ? "Kirim" : "Rasxod"}${c.d !== today ? `, ${dayName(c.d, today)}` : ""}`}</b></div>
+      <div className="ks-big"><div className={`n${s.length > 10 ? " l" : ""}`} data-testid="ks-sum">{s}</div><p>{sub || `${NAME[c.line]} naqd, so'm`}</p></div>
+      <div className="ks-kp">{["1", "2", "3", "4", "5", "6", "7", "8", "9", "000", "0"].map((x) => <button key={x} type="button" onClick={() => press(x)}>{x}</button>)}<button type="button" className="f" aria-label="O'chirish" onClick={() => press("<")}>{I.del}</button><button type="button" className={`cta ${io}`} disabled={busy || c.s < 100} onClick={onNext}>{cta || (c.k === "in" ? "Kimdan?" : "Nimaga?")}</button>{extra}</div>
     </div>
   );
 }

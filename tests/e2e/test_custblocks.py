@@ -42,7 +42,7 @@ async def main():
         await z.click(); await d.wait_for_timeout(300)
         ok("ichida 3 fayl va 2 pul", await d.locator("[data-col-file]").count() == 3 and await d.locator("[data-col-pay]").count() == 2)
         await d.locator(f"[data-col-file='{ids['keyingi.prn']}']").click()
-        await T("col-save").click(); ok("nomsiz ochilmaydi", "nomini" in await T("col-err").inner_text())
+        await T("col-save").click(); ok("narxsiz ochilmaydi", "summani" in await T("col-err").inner_text())
         await T("col-title").fill("Panno"); await T("col-sum").fill("1000000"); await T("col-save").click(); ok("summa puldan kam bo'lsa ochilmaydi", "1700000" in n(await T("col-err").inner_text()))
         await T("col-sum").fill("2000000"); ok("qarz oldindan ko'rinadi", "300000" in n(await T("col-rest").inner_text()))
         await d.screenshot(path=OUT + "cb_collect.png")
@@ -51,7 +51,8 @@ async def main():
         ok("buyurtma: 2 ta to'lov (fakt), chat ulangan", sorted(x["amount"] for x in o.get("payments", [])) == [500000, 1200000] and all(x.get("fact") for x in o["payments"]) and len(orders(adm)) == before + 1, o)
         ok("2 ta fayl buyurtmada, 1 tasi yig'ilganlarda qoldi", len(api("/api/rip/by-order", token=adm)["orders"].get(o["id"], [])) == 2 and await d.locator("[data-col-file]").count() == 1)
         r = d.locator(f"[data-order-row='{o['orderNumber']}']")
-        ok("qatorda to'lovlar bitta ustunda, qarz 300 000", await r.locator("[data-pay-line=ok]").count() == 2 and "300 000" in (await r.inner_text()).replace("\u00a0", " "), await r.inner_text())
+        await r.click(); await d.wait_for_timeout(300); body = d.locator(f"[data-order-body='{o['orderNumber']}']")
+        ok("zakaz ichida to'lovlar, qatorda qoldi 300 000", await body.locator("[data-pay-line=ok]").count() == 2 and "300 000" in (await r.inner_text()).replace("\u00a0", " "), await r.inner_text())
         await d.screenshot(path=OUT + "cb_done.png")
         # Boshlanish sanasidan oldingi buyurtma va yig'ilganlar bu ko'rinishda yo'q, Ro'yxatda qoladi
         await d.evaluate("localStorage.setItem('uvix_cust_from','2026-11-01')"); await nav(d, "Pul"); await nav(d, "Buyurtmalar"); await d.locator("[data-view=customers]").click(); await d.wait_for_timeout(1200)

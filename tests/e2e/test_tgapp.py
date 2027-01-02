@@ -152,7 +152,8 @@ async def main():
         await pg.locator(".ks-ft .cta").click(); await pg.wait_for_selector("[data-testid=tk-promise]", timeout=5000); await pg.wait_for_timeout(300)
         ok("💰 «Qolgani qachon?»", "qolgani qachon" in (await pg.locator("[data-testid=tk-promise]").inner_text()).lower())
         await pg.screenshot(path=OUT + "tgapp2_promise.png")
-        await pg.locator("[data-testid=tk-promise] button", has_text="Bir haftada").click(); await pg.wait_for_selector("text=Kalendarga yozildi"); await pg.locator("text=Tayyor").click()
+        await pg.locator("[data-testid=tk-promise] button", has_text="Bir haftada").click(); await pg.wait_for_selector("text=Kalendarga yozildi"); await pg.locator("[data-testid=ks-ok] .two .p").click(); await pg.wait_for_timeout(300)
+        if await pg.locator("text=Keyin aytaman").count(): await pg.locator("text=Keyin aytaman").click()
         pr = [x for x in (kv("uvix:cashPromises", adm) or []) if x.get("orderId") == o["id"] and not x.get("dropped")]
         wk = (D + datetime.timedelta(days=7)).isoformat()
         ok("💰 va'da yozildi: bir haftada, qolgan qarz", len(pr) == 1 and pr[0]["date"] == wk and pr[0]["amount"] == o["due"] - part, pr)

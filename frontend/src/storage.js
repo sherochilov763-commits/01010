@@ -658,11 +658,16 @@ export const convertQuote = (body) => apiReq("/quotes/convert", "POST", body);
 // 191: naqd «Boshqa kirim» → buyurtma to'lovi (va bekor qilish)
 // 197: davrda yozishgan chatlar — [{ chatId, last, n }]
 export const fetchActiveChats = (from, to) => apiReq(`/chat-tools/active?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((d) => d.chats || []);
-export const linkCashIncome = (incomeId, orderId) => apiReq("/kassa/income/link", "POST", { incomeId, orderId });
+// «Materiali bormi?» — to'lov buyurtmaga bog'langach so'raladi (components/MaterialAsk.jsx). Javobni o'zi o'zgartirmaydi
+export const askMaterial = (ids) => { const l = [...new Set((ids || []).filter(Boolean).map(String))]; if (l.length) window.dispatchEvent(new CustomEvent("uvix:mat-ask", { detail: l })); };
+export const holdMaterialAsk = (n) => window.dispatchEvent(new CustomEvent("uvix:mat-hold", { detail: n }));
+const thenAsk = (p, ids) => p.then((r) => { askMaterial(ids(r)); return r; });
+export const saveOrderMaterial = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/material`, "PUT", body);
+export const linkCashIncome = (incomeId, orderId) => thenAsk(apiReq("/kassa/income/link", "POST", { incomeId, orderId }), () => [orderId]);
 export const unlinkCashIncome = (incomeId) => apiReq("/kassa/income/unlink", "POST", { incomeId });
 // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash
-export const splitCardTx = (id, parts) => apiReq(`/card-tx/${encodeURIComponent(id)}/split`, "PUT", { parts });
-export const splitCashIncome = (incomeId, parts, relink = false) => apiReq("/kassa/income/split", "POST", { incomeId, parts, relink });
+export const splitCardTx = (id, parts) => thenAsk(apiReq(`/card-tx/${encodeURIComponent(id)}/split`, "PUT", { parts }), (r) => (r.item?.split || []).map((s) => s.orderId));
+export const splitCashIncome = (incomeId, parts, relink = false) => thenAsk(apiReq("/kassa/income/split", "POST", { incomeId, parts, relink }), (r) => (r.split || []).map((s) => s.orderId));
 export const fetchPulStart = () => apiReq("/pul-start", "GET").then((r) => String(r?.start || ""));
 export const bindExpense = (body) => apiReq("/expense-bind", "PUT", body);
 // 198: «Boshqa kirim»ni tuzatish (faqat rahbar)
@@ -676,7 +681,7 @@ export const putOrdersView = (prefs) => apiReq("/me/orders-view", "PUT", { prefs
 export const requestQuoteOrder = (body) => apiReq("/quotes/request", "POST", body);
 export const fetchQuoteRequests = () => apiReq("/quotes/requests");
 export const decideQuoteRequest = (id, action) => apiReq(`/quotes/requests/${encodeURIComponent(id)}/${action}`, "POST", {});
-export const payOrdersBatch = (body) => apiReq("/orders/pay-batch", "POST", body);
+export const payOrdersBatch = (body) => thenAsk(apiReq("/orders/pay-batch", "POST", body), (r) => (r.orders || []).map((o) => o.id));
 export const setOrderStage = (id, stage) => apiReq(`/orders/${encodeURIComponent(id)}/stage`, "POST", { stage });
 export const assignOrderTask = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/task`, "POST", body);
 
@@ -967,7 +972,10 @@ export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").the
 // Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan, hali buyurtma bo'lmagan fayl va pullar
 export const fetchCollect = () => apiReq("/collect");
 export const holdIncome = (src, id, chat) => apiReq("/collect/hold", "PUT", { src, id, chat });
-export const orderFromCollected = (body) => apiReq("/collect/order", "POST", body);
+export const saveOrderMoney = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/money`, "PUT", body);
+export const orderFromCollected = (body) => thenAsk(apiReq("/collect/order", "POST", body), (r) => [r.order?.id]);
+// Ishlarni vaqtida yopish (close-ask.js): ro'yxat, saqlash, qaytarish, CRM bosqichi = buyurtma holati
+export const closeReq = (path, body) => (path ? apiReq(`/close/${path}`, "POST", body) : apiReq("/close"));
 // «Karta rasxodlari» (Payme Excel) — alohida bo'lim
 export const fetchPaymeAccess = () => apiReq("/payme/access");
 export const fetchPayme = () => apiReq("/payme");

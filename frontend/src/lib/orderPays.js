@@ -15,6 +15,6 @@ export function splitIndex(orders) {
 export function payLines(order, idx) {
   return activePayments(order).map((p) => {
     const s = idx?.get(keyOf(p)), d = String(p.date || "");
-    return { id: p.id, name: PAY_NAME[payTypeOf(p.paymentType)], date: d, day: d.length >= 10 ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "", amount: Number(p.amount) || 0, waiting: isWaitingPay(p), split: s && s.ids.size > 1 ? { total: s.total, n: s.ids.size } : null };
+    return { id: p.id, name: PAY_NAME[payTypeOf(p.paymentType)], date: d, day: d.length >= 10 ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : "", amount: Number(p.amount) || 0, waiting: isWaitingPay(p), split: s && s.ids.size > 1 ? { total: s.total, n: s.ids.size, ids: [...s.ids] } : null };
   }).sort((a, b) => a.date.localeCompare(b.date));
 }

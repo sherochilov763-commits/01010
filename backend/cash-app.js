@@ -3,7 +3,7 @@
 // Shuning uchun botda yozilgani ham, ilovada yozilgani ham bir xil; bir joyda javob berilgan savol ikkinchisida yopiladi.
 //   GET  /api/kassa/app?line=          bosh ekran: qoldiq, bugungi yozuvlar, ochiq qolganlar
 //   GET  /api/kassa/app/who|works|staff tanlash ro'yxatlari
-//   POST /api/kassa/app/income|material|wage|expense|nomat|skip|undo
+//   POST /api/kassa/app/income|has|material|wage|expense|skip|undo
 const TYPES = { Taksi: "taksi", Benzin: "benzin", "Bo'yoq": "kraska", Ovqat: "ovqat", Ijara: "ijara", Boshqa: "" };
 const FOOD = /ovqat|obed|tushlik|oziq/i;
 const plain = new Set([...Object.keys(TYPES), ...Object.values(TYPES), "material"].map((x) => x.toLowerCase())); // turining o'zi izoh bo'lib yozilgan — takror ko'rsatilmaydi
@@ -75,7 +75,7 @@ module.exports = function registerCashApp(app, c) {
     const out = k.openOf(emp).map(({ a }) => ({ id: a.id, kind: a.kind, sum: a.amount, line: a.line, date: a.date || null, when: when(a.at), card: a.src === "card",
       title: a.kind === "in" ? "Naqd kirim" : a.kind === "mat" ? "Material" : "Nomsiz summa", pic: a.kind === "mat" ? "Material" : "?",
       text: a.kind === "in" ? `Kimdanligi yozilmagan${a.incomeId ? "" : ", kassaga ham yozilmagan"}` : a.kind === "mat" ? `Buyurtmasi yo'q${a.src === "card" ? ", kartadan" : ""}` : "Nimaligi aytilmagan, yozilmagan" }));
-    if (emp.role === "admin") for (const o of k.waitingLong(emp, true)) out.push({ id: o.id, kind: "wait", sum: 0, title: o.acc.name, chat: o.acc.chatId, pic: null, text: "Materiali 3 kundan beri kutilyapti", when: [o.title, k.m2(o.area)].filter(Boolean).join(", ") });
+    if (emp.role === "admin") for (const o of k.waitingLong(emp, true)) out.push({ id: o.id, kind: "wait", has: !!o.matHas, sum: 0, title: o.acc.name, chat: o.acc.chatId, pic: null, text: o.matHas ? "Materiali bor, summasi yozilmagan" : "Materiali 3 kundan beri kutilyapti", when: [o.title, k.m2(o.area)].filter(Boolean).join(", ") });
     return faces(out);
   }
   app.get("/api/kassa/app", requireAuth, route((q, emp) => {
@@ -142,7 +142,8 @@ module.exports = function registerCashApp(app, c) {
     after.push(() => touch(emp, done.line));
     const os = list("uvix:orders"), due = done.p.parts.map((x) => ({ id: x.o.id, due: k.dueOf(os.find((o) => o && o.id === x.o.id) || {}) })), left = due.reduce((s, x) => s + x.due, 0);
     const text = [due.length ? (left ? `Qarzi qoldi: ${fmt(left)}` : "Qarzi yopildi") : "", done.p.left ? `Hisobida turibdi: ${fmt(done.p.left)}` : ""].filter(Boolean).join("\n");
-    return { ok: true, id: cur.id, line: done.line, amount, title: cur.acc.name, text, ...(due.length === 1 && left ? { promise: { orderId: due[0].id, due: left } } : {}) };
+    const ords = new Map(k.book(emp).orders.map((o) => [o.id, o])), has = faces(done.p.parts.slice(0, 3).map((x) => ords.get(x.o.id)).filter(k.needHas).map((o) => ({ ...order(o), name: o.acc.name, chat: o.acc.chatId })));
+    return { ok: true, id: cur.id, line: done.line, amount, title: cur.acc.name, text, has, ...(due.length === 1 && left ? { promise: { orderId: due[0].id, due: left } } : {}) };
   }));
 
   app.post("/api/kassa/app/material", requireAuth, route((b, emp, after) => {
@@ -193,12 +194,14 @@ module.exports = function registerCashApp(app, c) {
     if (g.category === "Material") { const a = ask.get(r.id); a.also = create(emp, { kind: "mat", status: "later", src: "tx", ref: tx.id, amount: r.amount, date: tx.date, line: r.line }).id; k.put(a); }
     return { ...r, title: type === "Boshqa" && g.category !== "Boshqa" ? g.subcategory || g.category : type, text: g.category === "Material" ? "Buyurtmasini Ochiq qolganlarda tanlaysiz" : note || "Izohsiz yozildi" };
   }));
-  app.post("/api/kassa/app/nomat", requireAuth, route((b, emp) => {
+  // «Materiali bormi?» — botdagi va CRMdagi savolning o'zi (order-material.js): none | has | sum
+  app.post("/api/kassa/app/has", requireAuth, route((b, emp, after) => {
     const o = k.book(emp).orders.find((x) => x.id === String(b.id || "")); if (!o) fail(404, "Buyurtma topilmadi");
-    k.setNoMat(o.id, { at: now().toISOString(), by: emp.name });
-    const a = create(emp, { kind: "nomat", ref: o.id, status: "done", doneAt: now().toISOString() });
-    audit(emp.name, `Kassa ilovasi: ${o.acc.name} — material kerak emas`);
-    return { ok: true, id: a.id, amount: 0, title: o.acc.name, text: "Material kerak emas" };
+    if (!["none", "has", "sum"].includes(b.state)) fail(400, "Noto'g'ri javob");
+    const a = create(emp, { kind: "nomat", ref: o.id }), x = k.matCore(a, emp, { state: b.state, amount: b.amount });
+    const t = { none: "Material kerak emas", has: "Material bor, summasi kutilyapti", sum: `Material: ${fmt(x.materialSum)}` }[b.state];
+    for (const q of k.asking(o.id)) if (q.id !== a.id) { q.status = "done"; k.put(q); shut(after, q, `✅ ${c.esc(o.acc.name)}. ${t}`); }
+    return { ok: true, id: a.id, amount: 0, title: o.acc.name, text: t };
   }));
   // «Bu nima?» savoli: hech narsa yozilmaydi
   app.post("/api/kassa/app/skip", requireAuth, route((b, emp, after) => {
@@ -210,7 +213,7 @@ module.exports = function registerCashApp(app, c) {
     const a = ask.get(String(b.id || ""));
     if (!a || a.empId !== emp.id) fail(404, "Yozuv topilmadi");
     if (!k.canUndo(a)) fail(409, "Bekor qilish vaqti o'tdi. CRMda o'zgartirasiz", "expired");
-    const mine = a.app, { from, was, ref, also } = a;
+    const mine = a.app, { from, was, ref, also } = a; // nomat'da was — buyurtmaning oldingi holati, from bo'lmaydi
     if (a.kind === "exp") { if (ref) dropTx(ref, emp); } else k.undoCore(a, emp);
     if (mine) { // ilovaning o'zida ochilgan yozuv: butunlay yo'qoladi, ochiq savol bo'lib qolmaydi
       if (a.kind === "mat") dropTx(ref, emp);

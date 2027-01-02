@@ -3,10 +3,12 @@
 //   • Material: rasxod yozilganda yoki kartadan pul chiqqanda — «Bu qaysi buyurtmaga?»; bir nechtasiga bo'lish; «Umumiy».
 //   • Belgisiz summa («1.500.000») — «Bu nima?».
 //   • «Yangi mijoz»: ism + telefon; keyin Telegramdan yozsa — so'rab bog'lanadi, hisobidagi puli ham o'sha chatga o'tadi.
+//   • To'lov buyurtmaga yozildi — «Materiali bormi?»: Bor (nechi pul) / Yo'q / Keyin aytaman. Xuddi shu savol CRMda ham bor (order-material.js).
 //   • Kechki eslatma: javobsiz qolganlar va materiali 3 kundan beri kutilayotgan buyurtmalar.
 // Tugmalarda Telegram akkaunt nomi turadi, buyurtma raqami emas. Hech narsa egasining bosishisiz yozilmaydi.
 // Savollar bazada turadi (uvix:cashAsk) — server qayta ishga tushsa ham tugmalar ishlayveradi.
 // Pulni yozish bor yo'llar orqali: naqd — taqsimlash (cash-bot splitCore), rasxod — expense-link, mijozda turgan pul — uvix:incomeHold.
+const { materialOf, setMaterial, snapshot, restore } = require("./order-material");
 const KEY = "uvix:cashAsk", HOLD = "uvix:incomeHold";
 const DAY = 86400000, KEEP_DONE = 4 * DAY, KEEP_OPEN = 14 * DAY, UNDO_MS = 5 * 60 * 1000;
 const WAIT_DAYS = 3, CAND_DAYS = 45, MAX_REMIND = 2;
@@ -17,13 +19,6 @@ const norm = (s) => String(s || "").toLowerCase().replace(/[‘’ʻʼ`´']/g, "
 const paidOf = (o) => arr(o.payments).filter((p) => p && !p.deletedAt).reduce((a, p) => a + (Number(p.amount) || 0), 0);
 const dueOf = (o) => Math.max(0, int(o.agreementUzs) - paidOf(o));
 
-// Buyurtmaning materiali: "set" — summasi ma'lum (bog'langan «Material» rasxodi yoki buyurtmadagi summa),
-// "none" — bizning material yo'q (o.matNone), "wait" — kutilyapti
-function materialOf(order, txs) {
-  const linked = arr(txs).filter((t) => t && !t.deletedAt && t.category === "Material" && t.relatedOrderId === order.id);
-  const sum = linked.length ? linked.reduce((a, t) => a + (Number(t.amount) || 0), 0) : Number(order.materialSum) || 0;
-  return { state: sum > 0 ? "set" : order.matNone ? "none" : "wait", sum: Math.round(sum) };
-}
 // Xaridni kvadratga qarab bo'lish; birortasining kvadrati noma'lum bo'lsa — teng. Jami har doim aynan total
 function splitByArea(total, areas) {
   const sum = areas.reduce((a, x) => a + (x > 0 ? x : 0), 0), byArea = areas.every((x) => x > 0);
@@ -73,7 +68,7 @@ function createCashAsk(c) {
       const a = o.telegramChatId && !(l && l.telegramChatId) ? acc(`c:${o.telegramChatId}`, { name: ct.name || o.customer, customer: o.customer, chatId: String(o.telegramChatId), leadId: l?.id, username: ct.username || o.customerTelegram, phone: o.phone || ct.phone })
         : l ? ofLead(l) : acc(`n:${norm(o.customer)}`, { name: o.customer, customer: o.customer, username: o.customerTelegram, phone: o.phone });
       const mat = materialOf(o, txs);
-      a.orders.push({ id: o.id, acc: a, date: String(o.date || ""), at: String(o.createdAt || o.date || ""), title: o.title || o.materialType || "", area: Number(o.area) || Number(o.materialArea) || areas.get(o.id) || 0, sum: int(o.agreementUzs), due: dueOf(o), paid: paidOf(o), line: lineOfOrder(o), mat: mat.state, matSum: mat.sum,
+      a.orders.push({ id: o.id, acc: a, date: String(o.date || ""), at: String(o.createdAt || o.date || ""), title: o.title || o.materialType || "", area: Number(o.area) || Number(o.materialArea) || areas.get(o.id) || 0, sum: int(o.agreementUzs), due: dueOf(o), paid: paidOf(o), line: lineOfOrder(o), mat: mat.state, matSum: mat.sum, matHas: mat.has, matTyped: mat.typed,
         pend: arr(o.payments).filter((p) => p && !p.deletedAt && !p.fact && (p.paymentType || "naqd") === "naqd").map((p) => int(p.amount)) });
       a.due += dueOf(o);
     }
@@ -214,6 +209,7 @@ function createCashAsk(c) {
     await say(a.chatId, `✅ Yozildi: <b>+${fmt(a.amount)}</b> naqd · ${esc(a.acc.name)}\n${note ? `Izoh: ${esc(note)}\n` : ""}${t.join("\n")}\n${c.kassaLine(done.line, a.date)}`, [[btn("↩ Bekor", B(a, "u")), ...(!done.p.parts.length && linesOf(emp).length > 1 ? [btn(`⇄ ${NAME[LINES.find((l) => l !== done.line)]}`, B(a, "x"))] : [])]]);
     const part = done.p.parts.length === 1 ? os.get(done.p.parts[0].o.id) : null;
     if (part && dueOf(part) > 0) await c.askPromise(a.chatId, part.id, dueOf(part));
+    for (const x of done.p.parts.slice(0, 3)) await askHas(a.chatId, emp, x.o.id);
   }
   // «Keyin»: kirim hozirgidek «Boshqa kirim» bo'lib yoziladi (kassa to'g'ri tursin), kimdanligi kechqurun so'raladi
   async function laterIncome(a, emp) {
@@ -229,7 +225,7 @@ function createCashAsk(c) {
   const itemOf = (a) => (a.src === "card" ? arr(readJson("uvix:cardTx", {})?.items).find((x) => x && x.id === a.ref && !x.personal && !x.orderId) : list("uvix:transactions").find((t) => t && t.id === a.ref && !t.deletedAt && t.category === "Material"));
   function waiting(bk, a) {
     const ref = a.date || today(), from = new Date(Date.parse(`${ref}T12:00:00Z`) - CAND_DAYS * DAY).toISOString().slice(0, 10);
-    return bk.orders.filter((o) => o.mat === "wait" && o.paid > 0 && o.date >= from && o.date <= ref).sort((x, y) => y.date.localeCompare(x.date) || y.at.localeCompare(x.at));
+    return bk.orders.filter((o) => (o.mat === "wait" || o.matTyped) && o.paid > 0 && o.date >= from && o.date <= ref).sort((x, y) => y.date.localeCompare(x.date) || y.at.localeCompare(x.at));
   }
   async function askMat(a, emp, lead = "") {
     a.stage = "mat"; const os = waiting(book(emp), a).slice(0, 2); a.opts = os.map((o) => o.id); put(a);
@@ -274,6 +270,30 @@ function createCashAsk(c) {
     if (i === a.pick.length - 1) { a.parts.push({ id: a.pick[i], amount: left }); put(a); return ask(a, `${partsText(a, emp)}\n\nShunday yozaymi?`, [[btn("✓ Shunday yoz", B(a, "y")), btn("‹ Orqaga", B(a, "k"))]]); }
     put(a);
     return ask(a, `${esc(ordLabel(os.get(a.pick[i])))}: <b>qancha?</b>\nQolgani ${fmt(left)}. Summani yozing.`, [[btn("‹ Orqaga", B(a, "k"))]], "part");
+  }
+
+  // --- «Materiali bormi?» (to'lov yozilgach; qoidasi CRM bilan bitta — order-material.js) ---
+  const needHas = (o) => !!o && o.mat === "wait" && !o.matHas && o.date >= new Date(now().getTime() - CAND_DAYS * DAY).toISOString().slice(0, 10); // eski ishning qarzi to'lansa so'ralmaydi
+  async function askHas(chatId, emp, orderId) {
+    const o = book(emp).orders.find((x) => x.id === orderId);
+    if (!needHas(o)) return;
+    const a = make(emp, chatId, { kind: "nomat", ref: orderId });
+    return ask(a, `🧱 ${esc(ordLabel(o))}: <b>materiali bormi?</b>`, [[btn("Bor", B(a, "mh")), btn("Yo'q", B(a, "nm"))], [btn("Keyin aytaman", B(a, "ml"))]]);
+  }
+  const askSum = (a) => ask(a, "Materialga <b>nechi pul?</b> Summani yozing.", [[btn("Hali bilmayman", B(a, "mu"))]], "matsum");
+  const matCore = (a, emp, body) => atomic.run(() => {
+    const os = list("uvix:orders"), x = os.find((y) => y && y.id === a.ref && !y.deletedAt); if (!x) fail(404, "Buyurtma topilmadi");
+    const was = snapshot(x), what = setMaterial(x, body, { by: emp.name, at: now().toISOString(), txs: list("uvix:transactions") });
+    write("uvix:orders", os); Object.assign(a, { status: "done", doneAt: now().toISOString(), was }); put(a);
+    audit(emp.name, `Kassa boti: ${x.orderNumber} — ${what}`); return x;
+  });
+  function saveMat(a, emp, body) {
+    try {
+      const o = matCore(a, emp, body);
+      sessions.delete(a.chatId);
+      const t = body.state === "none" ? "Belgilandi: bu ishda bizning material yo'q." : body.state === "has" ? "Belgilandi: material bor, summasi kutilyapti. Keyin eslataman." : `✅ Material: <b>${fmt(o.materialSum)}</b>\nXaridning o'zini yozib shu ishga bog'lasangiz, hisobda o'sha summa turadi.`;
+      return say(a.chatId, t, [[btn("↩ Bekor", B(a, "u"))]]);
+    } catch (e) { if (!e.status) throw e; return say(a.chatId, `❌ ${esc(e.message)}`); }
   }
 
   // --- Belgisiz summa / kartadan chiqim ---
@@ -369,14 +389,15 @@ function createCashAsk(c) {
         if (r.code >= 400) fail(r.code, r.body?.message);
       }
       Object.assign(a, { status: "open", bound: [], pick: [], pickOpts: null }); put(a);
-    } else if (a.kind === "nomat") { setNoMat(a.ref, null); a.status = "open"; put(a); }
+    } else if (a.kind === "nomat") {
+      atomic.run(() => { const os = list("uvix:orders"), o = os.find((x) => x && x.id === a.ref && !x.deletedAt); if (!o) fail(404, "Buyurtma topilmadi"); restore(o, a.was, now().toISOString()); write("uvix:orders", os); a.status = "open"; put(a); });
+    }
   }
   async function undo(a, emp) {
     if (!canUndo(a)) return say(a.chatId, "Buni endi bot orqali qaytarib bo'lmaydi (5 daqiqa o'tdi). Ilovadan o'zgartiring.");
     try { undoCore(a, emp); } catch (e) { return say(a.chatId, `❌ ${esc(e.message)}`); }
     return a.kind === "in" ? askWho(a, emp, "↩ Bekor qilindi. ") : a.kind === "mat" ? askMat(a, emp, "↩ Bekor qilindi. ") : say(a.chatId, "↩ Bekor qilindi: material yana kutilyapti.");
   }
-  function setNoMat(orderId, v) { const os = list("uvix:orders"), o = os.find((x) => x && x.id === orderId && !x.deletedAt); if (!o) fail(404, "Buyurtma topilmadi"); if (v) o.matNone = v; else delete o.matNone; write("uvix:orders", os); return o; }
 
   // ---------- Tugmalar ----------
   async function onCallback(chatId, emp, data, msgId) {
@@ -418,7 +439,10 @@ function createCashAsk(c) {
     }
     if (act === "z" && mat && arr(a.pick).length > 1) { a.parts = []; return askPart(a, emp); }
     if (act === "y" && mat && arr(a.parts).length && a.parts.reduce((s, p) => s + p.amount, 0) === a.amount && a.parts.every((p) => p.amount > 0)) return bindMat(a, emp, a.parts);
-    if (act === "nm" && a.kind === "nomat") { const o = setNoMat(a.ref, { at: now().toISOString(), by: emp.name }); Object.assign(a, { status: "done", doneAt: now().toISOString() }); put(a); audit(emp.name, `Kassa boti: ${o.orderNumber} — material kerak emas`); return say(chatId, "Belgilandi: bu ishda bizning material yo'q.", [[btn("↩ Bekor", B(a, "u"))]]); }
+    if (act === "nm" && a.kind === "nomat") return saveMat(a, emp, { state: "none" });
+    if (act === "mh" && a.kind === "nomat") return askSum(a);
+    if (act === "mu" && a.kind === "nomat") return saveMat(a, emp, { state: "has" });
+    if (act === "ml" && a.kind === "nomat") { a.status = "done"; put(a); return say(chatId, `Mayli. ${WAIT_DAYS} kunda yozilmasa, kechqurun eslataman.`); }
     if (act === "j" && a.kind === "join") {
       try { const { lead } = c.chatLink.link(a.leadId, a.chat, emp); onLeadLinked(lead); a.status = "done"; put(a); return say(chatId, `🔗 Bog'landi. <b>${esc(lead.customer)}</b>ning puli ham endi shu akkauntda.`); } catch (e) { return say(chatId, `❌ ${esc(e.message)}`); }
     }
@@ -458,6 +482,10 @@ function createCashAsk(c) {
       const v = parseAmount(text), left = a.amount - arr(a.parts).reduce((x, p) => x + p.amount, 0);
       if (!v || v >= left) { await say(chatId, `Summa ${fmt(left)}dan kam bo'lsin. Qaytadan yozing 👇`); return true; }
       a.parts.push({ id: a.pick[a.parts.length], amount: v }); await askPart(a, emp);
+    } else if (what === "matsum") {
+      if (/\p{L}/u.test(text.replace(/material\p{L}*|so['ʻ‘’`]?m|сум|uzs|ming|mln|million|(?<=\d\s*)k(?!\p{L})/giu, ""))) return false; // «taksi 30 000» — bu javob emas, yangi yozuv
+      const v = parseAmount(text); if (!v) { await say(chatId, "Summani raqam bilan yozing, masalan: <b>600 000</b>"); return true; }
+      await saveMat(a, emp, { state: "sum", amount: v });
     } else if (what === "exp") { a.status = "done"; put(a); sessions.delete(chatId); await c.startExpense(chatId, emp, a.amount, text.slice(0, 200)); } else return false;
     return true;
   }
@@ -489,17 +517,18 @@ function createCashAsk(c) {
   // all — mini-ilova: eslatma sanog'isiz, hammasi
   function waitingLong(emp, all = false) {
     const st = state(), lim = new Date(Date.parse(`${today()}T12:00:00Z`) - WAIT_DAYS * DAY).toISOString().slice(0, 10), pay = new Map(list("uvix:orders").filter(Boolean).map((o) => [o.id, arr(o.payments).filter((p) => p && !p.deletedAt).map((p) => String(p.date || "")).sort()[0] || ""]));
-    const seen = (id) => Number(st.reminded?.[id]) || 0;
-    return book(emp).orders.filter((o) => o.mat === "wait" && o.paid > 0 && pay.get(o.id) >= st.since && pay.get(o.id) <= lim && (all || seen(o.id) < MAX_REMIND)).slice(0, all ? 20 : 3);
+    const seen = (id) => Number(st.reminded?.[id]) || 0, said = new Map(list("uvix:orders").filter((o) => o?.matHas?.at).map((o) => [o.id, c.localDate(o.matHas.at)])), hasDay = (id) => said.get(id) || "";
+    return book(emp).orders.filter((o) => o.mat === "wait" && o.paid > 0 && pay.get(o.id) >= st.since && pay.get(o.id) <= lim && hasDay(o.id) <= lim && (all || seen(remKey(o)) < MAX_REMIND)).slice(0, all ? 20 : 3);
   }
+  const remKey = (o) => (o.matHas ? `${o.id}:s` : o.id); // «bor» deyilgandan keyin summasi alohida eslatiladi
   // Xabar yoki null. Ochiq narsa bo'lmasa — jim
   function eveningText(emp, chatId) {
     const open = openOf(emp), wait = emp.role === "admin" ? waitingLong(emp) : [];
     if (!open.length && !wait.length) return null;
     const show = open.slice(-5), rows = show.map((x) => [btn(cut(x.b, 48), B(x.a, "op"))]), t = show.map((x) => x.t);
     if (wait.length) {
-      for (const o of wait) { const a = make(emp, chatId, { kind: "nomat", ref: o.id }); t.push(`${esc(ordLabel(o))}: materiali 3 kundan beri kutilyapti`); rows.push([btn(cut(`${o.acc.name}: material kerak emas`, 48), B(a, "nm"))]); }
-      const st = state(); st.reminded = Object.fromEntries(Object.entries(st.reminded || {}).slice(-300)); for (const o of wait) st.reminded[o.id] = (Number(st.reminded[o.id]) || 0) + 1; save(st);
+      for (const o of wait) { const a = make(emp, chatId, { kind: "nomat", ref: o.id }); t.push(`${esc(ordLabel(o))}: ${o.matHas ? "materiali bor, summasi yozilmagan" : "materiali 3 kundan beri kutilyapti"}`); rows.push(...(o.matHas ? [[btn(cut(`${o.acc.name}: summasini yozish`, 48), B(a, "mh"))]] : [[btn(cut(`${o.acc.name}: material kerak emas`, 48), B(a, "nm"))], [btn(cut(`${o.acc.name}: bor`, 48), B(a, "mh"))]])); }
+      const st = state(); st.reminded = Object.fromEntries(Object.entries(st.reminded || {}).slice(-300)); for (const o of wait) st.reminded[remKey(o)] = (Number(st.reminded[remKey(o)]) || 0) + 1; save(st);
     }
     return { text: `🌙 <b>Ochiq qolganlar: ${open.length + wait.length} ta</b>\n\n${t.map((x, i) => `${i + 1}. ${x}`).join("\n")}${open.length > show.length ? `\n… yana ${open.length - show.length} ta` : ""}`, rows };
   }
@@ -535,7 +564,7 @@ function createCashAsk(c) {
     fail(400, "Noto'g'ri tanlov");
   }
 
-  return { init, startIncome, startMaterial, askWhat, onCardOut, toMat, lastCard, onCallback, onText, leave, onLeadLinked, onUnknownChat, eveningText, forPick, doPick, book, get,
-    core: { book, recency, exact, routeOf, waiting, waitingLong, openOf, make, put, live, leadCore, incomeCore, bindCore, undoCore, canUndo, setNoMat, matSub, dueOf, dm, m2 } };
+  return { init, askHas, startIncome, startMaterial, askWhat, onCardOut, toMat, lastCard, onCallback, onText, leave, onLeadLinked, onUnknownChat, eveningText, forPick, doPick, book, get,
+    core: { book, recency, exact, routeOf, waiting, waitingLong, openOf, make, put, live, leadCore, incomeCore, bindCore, undoCore, canUndo, needHas, matCore, asking: (orderId) => state().items.filter((x) => x.kind === "nomat" && x.ref === orderId && live(x)), matSub, dueOf, dm, m2 } };
 }
 module.exports = { createCashAsk, materialOf, splitByArea, KEY };

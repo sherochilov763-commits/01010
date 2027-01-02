@@ -45,12 +45,18 @@ async def main():
         await L(".ks-g button").first.click(); ok("qarzi yopilishi oldindan ko'rinadi", "Qarzi yopiladi" in await L(".ks-wh").inner_text()); ok("hali hech narsa yozilmadi", not mine("uvix:transfers", lambda x: x.get("via") == "tgapp"))
         await L(".ks-ch button", has_text="qolgan puli").click(); await shot("note"); await L(".ks-ft .cta").click(); await pg.wait_for_selector("[data-testid=ks-ok]"); await shot("ok")
         pays = [p for p in next(o for o in col("uvix:orders") if o["id"] == "ka1")["payments"] if not p.get("deletedAt")]; ok("buyurtmaga to'lov yozildi", sum(p["amount"] for p in pays) == 1600000 and "qolgan puli" in pays[-1]["comment"], pays[-1])
-        await L("text=Tayyor").click(); await pg.wait_for_selector("[data-testid=tk-toast]"); ok("bosh ekranda yozuv va yangi qoldiq", "Aziz Mebel" in await L(".ks-r").first.inner_text() and await L("[data-testid=tk-now]").inner_text() != now0); await shot("after")
+        await L("text=Davom etish").click(); await pg.wait_for_selector("[data-testid=ks-has]"); await shot("has"); await L("[data-testid=ks-has] .ks-op2").first.click()
+        for k in "250000": await L(f".ks-kp button:text-is('{k}')").click()
+        await shot("hassum"); await fits("material summasi"); await L("text=Yozish").click(); await pg.wait_for_selector("[data-testid=tk-toast]"); await pg.wait_for_timeout(500)
+        o = next(o for o in col("uvix:orders") if o["id"] == "ka1"); ok("materiali summasi buyurtmaga yozildi, chiqim emas", o.get("materialSum") == 250000 and o.get("matHas") and not mine("uvix:transactions", lambda x: x.get("source") == "tgapp"), o.get("materialSum"))
+        await L("[data-testid=tk-undo]").click(); await pg.wait_for_timeout(900); o = next(o for o in col("uvix:orders") if o["id"] == "ka1"); ok("material bekor qilindi, kirim qaytarilishi ham joyida", not o.get("matHas") and "+600 000" in await L("[data-testid=tk-toast]").inner_text())
+        await pg.wait_for_selector("[data-testid=tk-toast]"); ok("bosh ekranda yozuv va yangi qoldiq", "Aziz Mebel" in await L(".ks-r").first.inner_text() and await L("[data-testid=tk-now]").inner_text() != now0); await shot("after")
         await L("[data-testid=tk-undo]").click(); await pg.wait_for_timeout(900); pays = [p for p in next(o for o in col("uvix:orders") if o["id"] == "ka1")["payments"] if not p.get("deletedAt")]
         ok("«Bekor qilish» hammasini qaytaradi", sum(p["amount"] for p in pays) == 1000000 and await L("[data-testid=tk-now]").inner_text() == now0)
         # ikki ishi bor mijoz
         await L(".ks-act .G").click(); await keys(500000); await pg.fill("input[type=search]", "dilshod"); await L(".ks-g button").first.click(); await pg.wait_for_selector(".ks-op2"); await shot("which"); await L(".ks-op2", has_text="Hammasiga").click(); await L(".ks-ft .cta").click(); await pg.wait_for_selector("[data-testid=ks-ok]")
-        ok("ikkala ishining qarzi yopildi", all(sum(p["amount"] for p in o["payments"]) == o["agreementUzs"] for o in col("uvix:orders") if o["id"] in ("ka3", "ka4"))); await L("text=Tayyor").click()
+        ok("ikkala ishining qarzi yopildi", all(sum(p["amount"] for p in o["payments"]) == o["agreementUzs"] for o in col("uvix:orders") if o["id"] in ("ka3", "ka4"))); await L("text=Davom etish").click()
+        await L("[data-testid=ks-has] .ks-op2").nth(1).click(); await pg.wait_for_timeout(900); await L("text=Keyin aytaman").click(); await pg.wait_for_selector("[data-testid=tk-now]"); os = {o["id"]: o for o in col("uvix:orders")}; ok("ikki ishga ketma-ket so'raldi: yo'q va keyin", sum(1 for i in ("ka3", "ka4") if os[i].get("matNone")) == 1)
         # material: bo'lib yozish
         await L(".ks-act .R").click(); await keys(1800000); await shot("type"); await L("[data-v='Material']").click(); await pg.wait_for_selector(".ks-g button"); await shot("mat"); await L("text=Bo'lib yozish").click()
         await L("[data-v='ka1']").click(); await L("[data-v='ka2']").click(); await L("text=2 ta ishga bo'lish").click(); await shot("split"); await L(".ks-al input").first.fill("1000000")

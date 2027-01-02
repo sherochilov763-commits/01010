@@ -53,7 +53,7 @@ function StageChip({ stage, hint }) {
 const LabelModal = lazy(() => import("./LabelModal.jsx"));
 import { orderCosts, useOrdersView } from "../../lib/ordersView.js";
 
-export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat, onNotDup = null, onTrashOrder = null }) {
+export function OrdersView({ onNewOrder, onEditOrder, onOpenLead = null, orders, allOrders, transactions, currentUser, isAdmin, categories, employees, settings, initialFilter, onAddSubcategory, onSaveOrder, onImportOrders, onDeleteOrder, onAddPayment, onDeletePayment, onUploadPhotos, onDeletePhoto, onServerChange, showToast, leads, customerProfiles, onOpenChat, onNotDup = null, onTrashOrder = null }) {
   const pulStartD = usePulStart(); // 174: Pul hisobi boshlangan sana
   // Rollar va huquqlar: o'chirish — «Ha» (so'rovsiz) / «So'rov» (rahbar tasdiqlaydi) / «Yo'q»
   const { can, scope } = usePerms();
@@ -120,6 +120,9 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   const [linkCust, setLinkCust] = useState(null);
   const canChala = isAdmin || can("rip.edit");
   const canCreate = isAdmin || can("orders.create");
+  // Holat CRMdan: buyurtmaning lidi (bog'langan bo'lsa) — paneldan bir bosishda ochiladi
+  const leadIdx = useMemo(() => { const m = new Map(); (leads || []).forEach((l) => { if (l && !l.deletedAt) [`l:${l.id}`, ...[...(l.orderIds || []), l.orderId].filter(Boolean)].forEach((k) => m.has(k) || m.set(k, l.id)); }); return m; }, [leads]);
+  const crmOf = (o) => { const id = (o.leadId && leadIdx.get(`l:${o.leadId}`)) || leadIdx.get(o.id); return id && onOpenLead ? () => onOpenLead(id) : null; };
   const cardProps = (o) => { const c = custByKey.get(custKey(o.customer)); return { rip: ripBy[o.id] || [], chala: chalaBy[o.id] || null, canLinkRip: isAdmin || can("rip.edit"), onRipChanged: reloadRip, tgName: c?.telegram || c?.chatLead?.telegramUsername || "", who: whoOf(o, stageOf(o), empById),
     onLinkTelegram: c && !c.chatLead && (isAdmin || can("crm.edit")) ? () => setLinkCust(c) : null }; };
   const [search, setSearch] = useState(initialFilter?.search || "");
@@ -189,7 +192,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
       const words = search.toLowerCase().split(/\s+/).filter(Boolean);
       if (words.length === 1 && (o.groupId || "").toLowerCase() === words[0]) return true;
       const c = custByKey.get(custKey(o.customer));
-      const hay = [o.customer, o.orderNumber, o.title, o.place, o.materialType, o.manager, o.note, c?.phone, String(o.agreementUzs || ""), o.groupId].join(" ").toLowerCase();
+      const hay = [o.customer, o.orderNumber, o.title, o.place, o.materialType, o.manager, o.note, c?.phone, String(o.agreementUzs || ""), o.groupId, ...(customerMode ? (ripBy[o.id] || []).map((j) => j.name) : [])].join(" ").toLowerCase();
       const digits = hay.replace(/[\s+()-]/g, "");
       return words.every((w) => hay.includes(w) || (/^[\d\s+()-]+$/.test(w) && digits.includes(w.replace(/[\s+()-]/g, ""))));
     });
@@ -422,7 +425,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   function renderCalendar() {
     return <DeskCalendar orders={calOrders} ripBy={ripBy} chalaBy={chalaBy} splitIdx={splitIdx} search={search} month={month || curMonth} setMonth={setMonth} focus={calFocus} stageOf={stageOf} whoOf={(o) => whoOf(o, stageOf(o), empById)} contactOf={contactOf} chatOf={chatOf} areaOf={areaOf}
       canFixStage={isAdmin} canEdit={canEdit} canFiles={isAdmin || can("rip.edit")} canCreate={canCreate} onNew={() => setNewOpen(true)}
-      onPay={(o) => (isAdmin ? setKirimFor(o) : setPaymentsFor(o))} onEdit={(o) => (onEditOrder ? onEditOrder(o) : setModal({ edit: o }))} onMore={(o) => (isMobile ? openSheet(o) : setSelectedId(o.id))} onFiles={setFilesFor} onStage={changeStage} />;
+      onPay={(o) => (isAdmin ? setKirimFor(o) : setPaymentsFor(o))} onEdit={(o) => (onEditOrder ? onEditOrder(o) : setModal({ edit: o }))} onMore={(o) => (isMobile ? openSheet(o) : setSelectedId(o.id))} onFiles={setFilesFor} onStage={changeStage} crmOf={crmOf} />;
   }
   // «Mijoz bo'yicha»: har mijoz alohida blok; yig'ilganlar (yangi fayl va pul) — filtr yoqilmagan bo'lsa
   const shownCollected = customerMode ? collectedFrom(collected, custFrom) : collected;
@@ -432,6 +435,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
   function renderCustomers() {
     return <CustomerBlocks groups={custGroups(gp.pageItems)} width={custW} boxRef={custBoxRef} isMobile={isMobile} isAdmin={isAdmin} line={line === "UVONYX" ? "UVONYX" : "UVIXPRINT"} canPickLine={line === "all"} expanded={expanded} setExpanded={setExpanded} forceOpen={!!stageF} sort={custSort} setSort={setCustSort}
       chatOf={chatOf} stageOf={stageOf} stageLabel={(o, st) => PROD_LABEL[st] || ""} ripBy={ripBy} chalaBy={chalaBy} areaOf={areaOf} splitIdx={splitIdx} selectedId={selected?.id}
+      dayOf={custDayOf} transactions={transactions} canMoney={isAdmin || can("orders.profit")} monthly={!!effMonth} showToast={showToast} onSaved={(o) => onServerChange?.({ orders: [o] })}
       onOpen={(o) => (isMobile ? openSheet(o) : setSelectedId(selected?.id === o.id ? null : o.id))} onBatch={(g) => setBatchFor({ name: g.name, orders: g.payable })}
       onCreated={async (r) => { const k = custKey(r.order.customer); setExpanded((x) => new Set([...x, custByKey.get(k)?.id || `k:${k}`])); await Promise.all([onServerChange?.({ orders: [r.order], lead: r.leads?.[0] }), reloadRip(), reloadCollect()]); if (effMonth && !String(r.order.date).startsWith(effMonth)) setMonth(String(r.order.date) >= custFrom ? String(r.order.date).slice(0, 7) : null); showToast?.(`Buyurtma ${r.order.orderNumber} ochildi`); }} />;
   }
@@ -647,7 +651,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             onInvoice={() => setInvoiceFor(selected)}
             onEdit={canEdit(selected) ? () => (onEditOrder ? onEditOrder(selected) : setModal({ edit: selected })) : null}
             onDelete={() => setConfirmDel(selected)}
-            stage={stageOf(selected)}
+            stage={stageOf(selected)} onCrm={crmOf(selected)}
             employees={employees}
             siblings={selected.groupId ? (allOrders || orders).filter((o) => o.groupId === selected.groupId && !o.deletedAt).sort((a, b) => (a.groupIdx || 0) - (b.groupIdx || 0)) : null}
             onStage={(st) => changeStage(selected, st)}
@@ -679,7 +683,7 @@ export function OrdersView({ onNewOrder, onEditOrder, orders, allOrders, transac
             onInvoice={() => setInvoiceFor(sheetOrder)}
             onEdit={canEdit(sheetOrder) ? () => (onEditOrder ? onEditOrder(sheetOrder) : setModal({ edit: sheetOrder })) : null}
             onDelete={() => setConfirmDel(sheetOrder)}
-            stage={stageOf(sheetOrder)}
+            stage={stageOf(sheetOrder)} onCrm={crmOf(sheetOrder)}
             employees={employees}
             siblings={sheetOrder.groupId ? (allOrders || orders).filter((o) => o.groupId === sheetOrder.groupId && !o.deletedAt).sort((a, b) => (a.groupIdx || 0) - (b.groupIdx || 0)) : null}
             onStage={(st) => changeStage(sheetOrder, st)}
