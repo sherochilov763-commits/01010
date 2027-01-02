@@ -244,8 +244,9 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
             </div>
             <span data-an-pop="" style={{ position: "relative" }}>
               <button type="button" onClick={() => setPop(pop === "more" ? "" : "more")} aria-label="Yana" aria-expanded={pop === "more"} data-testid="an-more" style={{ ...navBtn(), width: 38, height: 38, borderRadius: 10 }}><MoreHorizontal size={16} /></button>
-              {pop === "more" && <div style={{ ...popBox, width: 190, padding: 5 }}>
+              {pop === "more" && <div style={{ ...popBox, width: 220, padding: 5 }}>
                 <button type="button" onClick={() => { setPop(""); setXl(true); }} data-testid="an-excel" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Excel yuklash</button>
+                {isIn && incomeApi?.accounts && <button type="button" onClick={() => { setPop(""); incomeApi.accounts(month); }} data-testid="an-excel-acc" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Akkauntlar va PRN</button>}
               </div>}
             </span>
           </div>
