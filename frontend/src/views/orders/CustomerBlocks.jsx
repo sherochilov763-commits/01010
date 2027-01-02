@@ -158,7 +158,7 @@ export function CustomerBlocks({ groups, width, isMobile, isAdmin, line, canPick
 }
 
 // Guruhga qo'shimcha hisoblar va yig'ilganlar (chat → mijoz). clients — /api/collect
-export function withCollected(groups, clients, { customers, leads, chatOf, areaOf, search = "" }) {
+export function withCollected(groups, clients, { customers, leads, chatOf, areaOf, search = "", inView = null }) {
   const out = groups.map((g) => { const ds = g.orders.reduce((a, o) => a + orderDebt(o), 0); return { ...g, chatId: chatOf(g.name), sub: g.customer?.telegram ? `@${g.customer.telegram}` : g.phone || "", m2: g.orders.reduce((a, o) => a + areaOf(o), 0), paid: g.orders.reduce((a, o) => a + orderTotalPaid(o), 0), debtShown: ds, otherDebt: Math.max(0, g.debt - ds) }; });
   const s = search.trim().toLowerCase(), extra = [];
   for (const c of clients || []) {
@@ -169,7 +169,7 @@ export function withCollected(groups, clients, { customers, leads, chatOf, areaO
     if (g) { Object.assign(g, { client: c, leadId: lead?.id || "", chatId: g.chatId || cid }); continue; }
     const name = cust?.name || lead?.customer || c.name || "Telegram";
     if (s && !`${name} ${c.username}`.toLowerCase().includes(s)) continue;
-    extra.push({ id: out.some((x) => x.id === id) ? `chat:${cid}` : id, name, phone: cust?.phone || lead?.phone || "", customer: cust, orders: [], stages: {}, total: 0, debt: 0, payable: [], last: "", chatId: cid, sub: c.username ? `@${c.username}` : "", m2: 0, paid: 0, debtShown: 0, otherDebt: cust?.debt || 0, client: c, leadId: lead?.id || "" });
+    extra.push({ id: out.some((x) => x.id === id) ? `chat:${cid}` : id, name, phone: cust?.phone || lead?.phone || "", customer: cust, orders: [], stages: {}, total: 0, debt: 0, payable: [], last: "", chatId: cid, sub: c.username ? `@${c.username}` : "", m2: 0, paid: 0, debtShown: 0, otherDebt: inView ? (cust?.orders || []).filter((o) => !o.deletedAt && inView(o)).reduce((a, o) => a + orderDebt(o), 0) : cust?.debt || 0, client: c, leadId: lead?.id || "" });
   }
   return [...out.filter((g) => g.client), ...extra, ...out.filter((g) => !g.client)];
 }

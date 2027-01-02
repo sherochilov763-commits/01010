@@ -92,7 +92,7 @@ def admin_token():
     aid = [e for e in api("/api/auth/employees")["employees"] if e["role"] == "admin"][0]["id"]
     return api("/api/auth/login", {"employeeId": aid, "pin": "0000"})["token"]
 
-LIST_DEFAULT = "localStorage.setItem('uvix_orders_view_def','list')"  # eski testlar «Ro'yxat» bilan boshlanadi
+LIST_DEFAULT = "localStorage.setItem('uvix_orders_view_def','list'), localStorage.setItem('uvix_cust_from','2000-01-01')"  # «Mijoz bo'yicha» 2027-yanvardan, testlar 2026-oktabrda; eski testlar «Ro'yxat» bilan boshlanadi
 
 async def dlogin(pg, name, pin):
     await pg.goto(B); await pg.evaluate(LIST_DEFAULT); await pg.wait_for_selector("[data-testid=desktop-login]"); await pg.wait_for_timeout(400)
