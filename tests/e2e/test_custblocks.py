@@ -78,6 +78,10 @@ async def main():
             c, w = int(re.search(r"<xdr:col>(\d+)", a).group(1)), int(re.search(r"<xdr:row>(\d+)", a).group(1))
             if c == 1: face.setdefault(str(rows[w][1]).split("\n")[0], set()).add(z.read("xl/" + rel[re.search(r'r:embed="(\w+)"', a).group(1)]))
         ok("Excel: har mijozning hamma qatorida o'z avatari", len(face) >= 4 and all(len(v) == 1 for v in face.values()) and len({next(iter(v)) for v in face.values()}) == len(face), {k: len(v) for k, v in face.items()})
+        # Mijoz bo'yicha Excel faqat rahbarga: xodim Buyurtmalarni ko'radi, tugmani — yo'q
+        w = await (await b.new_context(viewport={"width": 1440, "height": 1000}, timezone_id="Asia/Tashkent")).new_page(); w.on("pageerror", lambda e: errs.append("W:" + str(e)))
+        await dlogin(w, "Aziza", "1234"); await nav(w, "Buyurtmalar"); await w.wait_for_timeout(1000)
+        ok("Excel tugmasi xodimga ko'rinmaydi, rahbarga ko'rinadi", await w.locator("[data-testid=orders-head]").count() == 1 and await w.locator("[data-testid=orders-excel]").count() == 0 and await T("orders-excel").count() == 1)
         ph = await (await b.new_context(viewport={"width": 390, "height": 844}, timezone_id="Asia/Tashkent", has_touch=True, is_mobile=True)).new_page(); ph.on("pageerror", lambda e: errs.append("M:" + str(e)))
         await mob_login(ph, "Administrator", "0000"); await ph.locator(".uvix-bottomnav [data-tab=orders]").click(); await ph.wait_for_timeout(900)
         await ph.locator("[data-view=customers]").click(); await ph.wait_for_timeout(1000); await ph.locator("[data-customer='Zarina Vitraj']").click(); await ph.wait_for_timeout(400)
