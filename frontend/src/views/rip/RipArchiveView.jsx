@@ -15,7 +15,6 @@ import { RipImportModal } from "./RipImportModal.jsx";
 import { ChalaList } from "./ChalaList.jsx";
 import { RipFilterBar, periodLabel } from "./RipFilterBar.jsx";
 import { exportRipReport } from "./ripReport.js";
-import { exportClientReport } from "./ripClients.js";
 import { RipZoom, ZOOM_STEPS } from "./RipZoom.jsx";
 import { MON, brakStats, byClient, byDay, counted, dayLabel, dayOf, ddmm, fmtOk, hmOf, inRange, isoDay, lineLabel, lineOk, markOk, nf, periodRange, printed, sumM2 } from "./ripLib.js";
 
@@ -34,7 +33,7 @@ function ago(iso) {
   return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-export function RipArchiveView({ orders = [], leads = [], profiles = [], admin = false, showToast, initial = null }) {
+export function RipArchiveView({ orders = [], leads = [], showToast, initial = null }) {
   const phone = useIsMobile();
   const { can } = usePerms();
   const canEdit = can("rip.edit");
@@ -167,14 +166,11 @@ export function RipArchiveView({ orders = [], leads = [], profiles = [], admin =
   // Excel: belgi/format tanlanmagan bo'lsa faqat qilingan ish (brak, namuna, Qayta RIP va BMP nusxa kirmaydi) — jami m² ekrandagidek
   const forExcel = (linked) => cur.filter((j) => (!linked || j.link) && (mk === "q" || mk === "b" || mk === "o" || fmt !== "all" || counted(j)));
   const rangeText = range[0] === "0000-00-00" ? "hammasi" : `${range[0]}_${range[1]}`;
-  // Mijozlar va to'lovlari: pul to'liq ko'rinsin — faqat hamma buyurtmani ko'radigan xodimga
-  const canClients = can("orders.view", "all");
   async function exportExcel(kind) {
     const linked = kind !== "all";
     setXl("busy");
     try {
-      if (kind === "clients") await exportClientReport(forExcel(true), { orders, leads, profiles, admin, file: `Mijozlar_va_tolovlar_${rangeText}.xlsx` });
-      else await exportRipReport(forExcel(linked), { orders, leads, sums: can("orders.view"), file: `RIP_arxiv_${rangeText}${ln === "all" ? "" : `_${lineLabel(ln) || "belgisiz"}`}.xlsx` });
+      await exportRipReport(forExcel(linked), { orders, leads, sums: can("orders.view"), file: `RIP_arxiv_${rangeText}${ln === "all" ? "" : `_${lineLabel(ln) || "belgisiz"}`}.xlsx` });
     } catch (e) { toast(e.message || "Excel chiqmadi"); }
     setXl("");
   }
@@ -435,7 +431,7 @@ export function RipArchiveView({ orders = [], leads = [], profiles = [], admin =
           {xl === "open" && <>
             <div aria-hidden="true" onClick={() => setXl("")} style={{ position: "fixed", inset: 0, zIndex: 55 }} />
             <div data-testid="rip-excel-menu" style={{ position: "absolute", [phone ? "left" : "right"]: 0, top: 40, zIndex: 60, width: 250, background: THEME.card, border: `1px solid ${THEME.border}`, borderRadius: 12, boxShadow: THEME.shadowLg, padding: 6 }}>
-              {[["linked", "Faqat bog'langanlar", forExcel(true).length], ["all", "Ko'rinib turgan hammasi", forExcel(false).length], ...(canClients ? [["clients", "Mijozlar va to'lovlari", forExcel(true).length]] : [])].map(([k, t, n]) => (
+              {[["linked", "Faqat bog'langanlar", forExcel(true).length], ["all", "Ko'rinib turgan hammasi", forExcel(false).length]].map(([k, t, n]) => (
                 <button key={k} type="button" data-excel={k} disabled={!n} onClick={() => exportExcel(k)} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", width: "100%", minHeight: phone ? 44 : 38, padding: "0 10px", border: 0, borderRadius: 8, background: "transparent", color: n ? THEME.text : THEME.dim, font: "inherit", fontSize: 13.5, fontWeight: 600, textAlign: "left", cursor: n ? "pointer" : "default" }}>{t}<span style={{ color: THEME.muted, fontWeight: 500 }}>{n}</span></button>
               ))}
             </div>

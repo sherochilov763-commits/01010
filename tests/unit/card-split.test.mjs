@@ -77,3 +77,10 @@ test("buyurtmadan to'lov o'chirilsa — ulush ochiladi, qayta taqsimlash ham ish
   os[0].payments[0].deletedAt = "x"; assert.equal(liveSplit([item(t)], os)[0].orderId, null);
   assert.equal((await split(t, [{ orderId: "o1", amount: 3000000 }, { orderId: "o2", amount: 1500000 }])).code, 200); assert.equal(fact(t), 4500000);
 });
+
+test("summasi o'zgarmagan ulushga yangi tanlangan chat ham yoziladi", async () => {
+  const t = setup(); await split(t, [{ orderId: "o1", amount: 3000000 }]);
+  const r = await split(t, [{ orderId: "o1", amount: 3000000, chatId: "555" }, { orderId: "o2", amount: 1500000, chatId: "555" }]);
+  assert.equal(r.code, 200);
+  assert.deepEqual(t.read("uvix:orders").flatMap((o) => o.payments.filter((p) => p.fact && !p.deletedAt).map((p) => [o.id, p.chatId])), [["o1", "555"], ["o2", "555"]]);
+});

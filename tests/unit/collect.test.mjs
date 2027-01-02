@@ -74,3 +74,13 @@ test("Excel qatorlari: to'lovlar bitta katakda, bo'lingani va tasdiqlanmagani yo
   assert.deepEqual(r[2].pays.map((p) => p.t), ["✓ Karta 10.12 — 3 000 000", "5 000 000 2 ta buyurtmaga bo'lingan", "! Naqd 11.12 — 100", "tasdiqlanmagan, jamiga kirmaydi"]);
   assert.equal(r[0].pays, 2); assert.equal(payText(payLines(O[2]))[0].t, "To'lov yo'q"); setPaidSince("");
 });
+
+test("hech kimga bog'lanmagan kirimlar: belgilangani chiqib ketadi, qisman bo'lingan kartaning qoldig'i qoladi", async () => {
+  const t = setup(), open = async () => (await t.call("GET /api/collect")).data.open.map((p) => [p.id, p.amount, !!p.part]);
+  assert.deepEqual(await open(), [["c1", 1200000, false], ["n1", 500000, false]]);
+  await t.call("PUT /api/collect/hold", { src: "cash", id: "n1", chat });
+  assert.deepEqual(await open(), [["c1", 1200000, false]]);
+  t.put("uvix:orders", [{ id: "x", customer: "A", payments: [{ id: "xp", amount: 700000, fact: { by: "card", ref: "c1" } }] }]);
+  t.put("uvix:cardTx", { items: [{ id: "c1", dir: "in", amount: 1200000, currency: "UZS", at: "2026-12-30T06:20:00.000Z", orderId: "x", paymentId: "xp", split: [{ orderId: "x", paymentId: "xp", amount: 700000 }] }, { id: "s", dir: "in", personal: true, amount: 9, at: "2026-12-30T06:20:00.000Z" }] });
+  assert.deepEqual(await open(), [["c1", 500000, true]]);
+});

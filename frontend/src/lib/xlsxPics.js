@@ -1,4 +1,4 @@
-// ripPics.js — Mijozlar Excel'idagi rasmlar (brauzersiz ham ishlaydi). Rasm to'liq bitta katak ichida turadi va unga bog'lanadi
+// xlsxPics.js — Excel'dagi rasmlar (brauzersiz ham ishlaydi). Rasm to'liq bitta katak ichida turadi va unga bog'lanadi
 // (twoCell — «katak bilan siljisin va o'lchami o'zgarsin»): filtr qatorni yashirsa, rasm ham yashirinadi, boshqa qatorga o'tmaydi.
 const PX = 9525;
 export function picBook(wb, ws) {
@@ -14,6 +14,13 @@ export function picBook(wb, ws) {
       const pt = (dx, dy) => ({ nativeCol: col - 1, nativeColOff: Math.round(dx * PX), nativeRow: r - 1, nativeRowOff: Math.round(dy * PX) });
       prev = prev === img.id && img.alt != null ? img.alt : img.id;
       ws.addImage(prev, { tl: pt(x, y), br: pt(x + w, y + h), editAs: "twoCell" });
+    },
+    // Qatorni tepadan pastgacha to'ldiradi (pastki chegarasi — keyingi qator boshi): fayl yopiq guruhlar bilan ochilganda ham,
+    // qator bo'yi 0 bo'lgani uchun rasm ko'rinmaydi. put() bilan qo'yilgani LibreOffice'da yopiq guruhdan chiqib qolardi
+    fill(img, col, r, x) {
+      if (!img) return;
+      const pt = (dx, row) => ({ nativeCol: col - 1, nativeColOff: Math.round(dx * PX), nativeRow: row - 1, nativeRowOff: 0 });
+      prev = img.id; ws.addImage(img.id, { tl: pt(x, r), br: pt(x + img.w, r + 1), editAs: "twoCell" });
     },
   };
 }

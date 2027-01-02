@@ -285,6 +285,13 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
       restore: (id) => run(restoreIncome(id), "Kirim tiklandi"),
     };
   }, [showToast]);
+  // «Akkauntlar va PRN» Exceli — faqat rahbar (bog'langan va bog'lanmagan kirimlarni faqat u ko'radi)
+  const accApi = isAdmin ? { ...incomeApi, accounts: async (m) => {
+    showToast?.("Excel tayyorlanyapti");
+    const end = `${m}-${String(new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate()).padStart(2, "0")}`;
+    try { await (await import("../lib/accExcel.js")).exportAccounts({ range: [`${m}-01`, end], orders, transactions, leads, profiles: customerProfiles, file: `akkauntlar-${m}.xlsx` }); showToast?.("Excel yuklandi"); }
+    catch (e) { showToast?.(e?.message || "Excel chiqmadi"); }
+  } } : null;
   const cashIn = useMemo(() => active.filter((r) => r.kind === "income" && (r.to?.type || "naqd") === "naqd").map(cashItem), [active]);
   const canQuick = !!onSaveTx && (isAdmin || !!canCash);
   const onNaqdPage = cur === "bal" && curW?.kind === "cash" && curW?.type === "naqd";
@@ -527,7 +534,7 @@ export function KassaView({ orders, transactions, isAdmin, canCash, currentUser,
         onLinkCard={linkCards} onBindChat={(t) => openBind("in", t)} onPersonal={async (t) => { const it = await markCardTx(t.id, { personal: true }); mergeCard([it]); }} />}
       {cur === "in" && (!isAdmin || inSub === "an") && <AnalysisView mode="in" orders={orders} transactions={transactions} transfers={active} cardItems={isAdmin ? cardAll : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onLinkCard={linkCards} onBindChat={isAdmin ? (c, d) => openBind("in", c, d) : null} bindCount={isAdmin ? openCard("in").length : 0}
-        removed={isAdmin ? removedInc : []} incomeApi={isAdmin ? incomeApi : null} rowApi={rowApi} />}
+        removed={isAdmin ? removedInc : []} incomeApi={accApi} rowApi={rowApi} />}
       {cur === "rx" && <AnalysisView mode="out" orders={orders} transactions={transactions} transfers={active} cardItems={[]} openCards={isAdmin ? cardData?.items || [] : []} cardsCfg={cardsCfg} categories={categories} currentUser={currentUser} onUpdateTxs={onUpdateTxs}
         onBindChat={isAdmin ? (c, d) => openBind("out", c, d) : null} bindCount={isAdmin ? openCard("out").length : 0} rowApi={rowApi} />}
       {rowModals}

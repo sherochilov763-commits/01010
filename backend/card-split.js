@@ -98,7 +98,11 @@ module.exports = function registerCardSplit(app, { atomic, getStmt, upsertStmt, 
         if (w && w.amount === s.amount) keep.set(s.orderId, s); else drop(s, user);
       }
       for (const w of want) {
-        if (w.orderId && keep.has(w.orderId)) { out.push(keep.get(w.orderId)); continue; }
+        if (w.orderId && keep.has(w.orderId)) { // summasi o'zgarmagan ulush joyida qoladi, lekin yangi tanlangan chat yoziladi
+          const s = keep.get(w.orderId), os = orders(), pp = w.chatId && (os.find((o) => o && o.id === s.orderId)?.payments || []).find((x) => x && x.id === s.paymentId);
+          if (pp && pp.chatId !== w.chatId) { pp.chatId = w.chatId; write("uvix:orders", os); }
+          out.push(s); continue;
+        }
         const orderId = w.orderId || quotes.openSplitOrder({ ...w.open, date: day(it.at), user, comment: "Karta taqsimoti" }).id;
         out.push({ ...put(orderId, w.amount, it, user), ...(w.open || old.some((s) => s.created && s.orderId === orderId) ? { created: true } : {}) });
         if (w.chatId) { // to'lov qaysi chat asosida yozilgani
