@@ -130,4 +130,4 @@ function createCashPay({ list, readJson, write, now, today, btn, say, setSess, s
   }
   return { isStaff, named, start, afterText, monthList, onCallback, onText, parseText, monthEnd };
 }
-module.exports = { createCashPay, monthPay, SENT };
+module.exports = { createCashPay, monthPay, monthName, SENT };
