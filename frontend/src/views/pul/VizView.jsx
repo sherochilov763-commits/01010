@@ -69,7 +69,7 @@ export function VizView({ isIn, rows, month, day, setDay, pay, setPay, pick: pic
   const row = (r, dt) => { const open = isIn && !r.acc, go = open && onBind ? onBind(r) : null; return <div key={r.id} className={`vz-r${open ? " open" : ""}`} data-vz-row={r.id}>
     <span className="p">{pic(r, 36)}</span><strong>{isIn ? (r.acc ? r.acc.name : r.order ? r.order.customer || r.title : r.title) : r.title}</strong><b>{fmt(r.amount)}</b>
     <small>{dt ? `${dl(r.date)} · ` : ""}{meta(r)}{r.split && r.split.amount ? ` · ${fmt(r.split.amount)} dan bo'lingan` : ""}{r.held ? " · buyurtmasi hali yo'q" : ""}{open ? <><br />{why(r)}</> : ""}</small>{rowApi && !open && !(r.split && r.kind === "card") ? <span className="x"><RowActions row={r} api={rowApi} compact /></span> : null}
-    {go && <button type="button" className="vz-w" data-testid="vz-bind" onClick={go.fn}><AlertTriangle size={15} /> {go.label}</button>}</div>; };
+    {go && <button type="button" className="vz-w" data-testid={go.open ? "vz-order" : "vz-bind"} onClick={go.fn}><AlertTriangle size={15} /> {go.label}</button>}</div>; };
 
   const ring = isIn ? [...groups.slice(0, 5), ...(groups.length > 5 ? [{ k: "__o", l: "Boshqa mijozlar", v: groups.slice(5).reduce((a, g) => a + g.v, 0), c: OTHER }] : []), ...(none.length ? [{ k: "__n", l: "Bog'lanmagan", v: sum(none), c: OPEN }] : [])] : groups;
   return <div className="vz" style={vars} data-testid="vz"><style>{CSS}</style>

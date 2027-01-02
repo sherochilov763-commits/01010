@@ -20,7 +20,7 @@ test("kategoriya → subkategoriya → rasxod; jami va guruhlar", async () => {
   assert.equal(pays, T); assert.deepEqual(lev, { 0: 6, 1: 7, 2: 5 }); // 5 kategoriya + jami; 4 subkategoriya + 3 to'g'ridan-to'g'ri rasxod; 5 ichki rasxod
   const tree = catTree(ROWS); assert.deepEqual(tree.map((c) => c.name), ["Ijara", "Material", "Kategoriyasiz", "Logistika", "O'zimning turim"]); assert.deepEqual(tree[1].subs.map((s) => s.name), ["Xolst", "Akril", "Subkategoriyasiz"]); assert.equal(tree[4].subs[0].name, null);
   const z = await JSZip.loadAsync(buf), x = async (p) => z.file(p).async("string"), chart = await x("xl/charts/chart1.xml");
-  assert.ok(!/<c:dLbl>\s*<\/c:dLbl>/.test(chart)); assert.ok(chart.includes("$E$9:$E$13")); assert.equal((chart.match(/<c:dPt>/g) || []).length, 5); assert.ok((await x("xl/worksheets/sheet2.xml")).includes('summaryBelow="0"'));
+  assert.ok(!/<c:dLbl>\s*<\/c:dLbl>/.test(chart)); assert.ok(chart.includes("$E$9:$E$13")); assert.ok(!(await x("xl/drawings/drawing1.xml")).includes("oneCellAnchor editAs"), "sxemada yo'q belgi — Excel faylni tuzatishga majbur bo'lmasin"); assert.equal((chart.match(/<c:dPt>/g) || []).length, 5); assert.ok((await x("xl/worksheets/sheet2.xml")).includes('summaryBelow="0"'));
   assert.equal((await x("[Content_Types].xml")).match(/chart1\.xml/g).length, 1); assert.equal(Object.values(z.files).filter((f) => f.dir).length, 0, "papka yozuvlari Excelni chalg'itmasin");
 });
 test("ranglar takrorlanmaydi, boshqacha yozilgan nomga ham rasm topiladi", () => {

@@ -150,7 +150,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
     if (r.kind === "card") return { label: "Akkauntga bog'lash", fn: () => onBindChat(r.card) };
     if (r.kind === "income") return r.cashBind ? { label: "Akkauntga bog'lash", fn: () => onBindChat({ id: `cash:${r.src.id}`, at: r.src.createdAt && localDateStr(new Date(r.src.createdAt)) === r.date ? r.src.createdAt : `${r.date}T12:00:00` }) } : null;
     const x = r.kind === "pay" ? rowApi?.payBind?.(r.orderId, r.paymentId) : null;
-    return x ? { label: "Akkauntga bog'lash", fn: x } : r.orderId && rowApi?.openOrder ? { label: "Buyurtmani ochish", fn: () => rowApi.openOrder(r.orderId) } : null;
+    return x ? { label: "Akkauntga bog'lash", fn: x } : r.orderId && rowApi?.openOrder ? { label: "Buyurtmani ochish", open: true, fn: () => rowApi.openOrder(r.orderId) } : null;
   };
   const xMeta = [fK !== "all" ? SHORT[fK] : "", fCat, fW, day ? `${Number(day.slice(8))}-${MONTHS[mo - 1].toLowerCase()}` : "", viz && pay ? PAY_LABEL[pay] : "", q.trim() ? `qidiruv: ${q.trim()}` : ""].filter(Boolean);
   async function pictureExcel() { // ekrandagi rasxodlar — jami bir xil chiqadi
