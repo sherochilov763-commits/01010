@@ -30,6 +30,8 @@ async def main():
         await T("cx-file").set_input_files(f); await d.wait_for_timeout(1000); ok("qayta yuklash — takror yo'q", "Yangi to'lov yo'q" in await T("cx-res").inner_text())
         await d.locator(".uvix-modal-panel [aria-label=Yopish]").last.click(); await d.wait_for_timeout(400)
         t = re.sub(r"\s", " ", await T("cx-figs").inner_text()); ok("jami: sarf 3 922 000, naqd 1 500 000 alohida", "3 922 000" in t and "1 500 000" in t and "5 422 000" in t, t)
+        cut = "[...document.querySelectorAll('.cx-dy b, .cx-figs b, .cx-seg button, .cx-bx, .cx-act button')].filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > e.parentElement.getBoundingClientRect().right + 1).map(e => e.className + ':' + e.textContent).slice(0, 5)"
+        w = await d.evaluate("[document.documentElement.scrollWidth, innerWidth]"); ok("kompyuterda sig'adi, yozuvlar kesilmaydi", w[0] <= w[1] + 1 and not await d.evaluate(cut), [w, await d.evaluate(cut)])
         await d.screenshot(path=OUT + "cx_cal.png", full_page=True)
         await d.locator("[data-cx-day='2026-10-03']").click(); await d.wait_for_timeout(300)
         ok("kun ro'yxati, Pulda yo'q belgisi", await d.locator("[data-cx-row]").count() == 2 and await d.locator(".cx-tag").count() == 1)
@@ -38,6 +40,7 @@ async def main():
         await d.locator("[role=tab][data-tab=sv]").click(); await d.wait_for_timeout(700)
         n = lambda k: d.locator(f"[data-cx-f={k}]").inner_text()
         ok("sverka sonlari", [int((await n(k)).split()[-1]) for k in ("miss", "diff", "pul", "ok")] == [3, 1, 1, 1], [await n(k) for k in ("miss", "diff", "pul", "ok")])
+        ok("sverkada yozuvlar kesilmaydi", not await d.evaluate(cut), await d.evaluate(cut))
         await d.screenshot(path=OUT + "cx_sverka.png", full_page=True)
         await d.locator("[data-cx-sv]", has_text="Taksi").locator("button").click(); await d.wait_for_timeout(700)
         items = json.loads(dbget("uvix:cardTx"))["items"]; a = [x for x in items if x.get("source") == "payme-excel"]

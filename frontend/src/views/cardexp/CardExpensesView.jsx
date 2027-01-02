@@ -120,14 +120,14 @@ export function CardExpensesView({ isAdmin, showToast }) {
     </Modal>
   );
   if (!data) return <div className="cx"><style>{css()}</style><Card>{err ? <>{err} <Button variant="ghost" onClick={load}>Qayta urinish</Button></> : "Yuklanmoqda…"}</Card></div>;
-  if (!cur) return (
-    <div className="cx" data-testid="cardexp"><style>{css()}</style>
+  // Oyna (modal) ikkala holatda ham bir joyda turadi: birinchi yuklashdan keyin o'zi yopilib ketmasin
+  const page = (body, extra = null) => <div className="cx" data-testid="cardexp"><style>{css()}</style><div className="cx" key="body">{body}</div>{modal}{extra}</div>;
+  if (!cur) return page(
       <Card style={{ padding: 32, display: "flex", flexDirection: "column", alignItems: "center", gap: 12, textAlign: "center" }}>
         <FileSpreadsheet size={34} color={THEME.violet} /><h2>Hali to'lov yo'q</h2>
         <p className="cx-nt">Payme ilovasidan to'lovlar tarixini Excel qilib oling va shu yerga yuklang. To'lovlar kalendarga tushadi va Pul bo'limidagi karta xabarlari bilan solishtiriladi.</p>
         {uploadBtn}
-      </Card>{modal}
-    </div>
+      </Card>
   );
 
   const miss = all.filter((r) => r.st === "miss"), sverka = !!data.sverka;
@@ -149,20 +149,16 @@ export function CardExpensesView({ isAdmin, showToast }) {
     </>
   );
 
-  return (
-    <div className="cx" data-testid="cardexp"><style>{css()}</style>
-      {head}
-      {tab === "sv" && sverka ? drawSverka() : drawCal()}
-      {modal}
-      {who && (
+  return page(
+    <>{head}{tab === "sv" && sverka ? drawSverka() : drawCal()}</>,
+      who && (
         <Modal title="Karta rasxodlarini kim ko'radi" onClose={() => setWho(false)} width={400}>
           <div className="cx" role="radiogroup" style={{ gap: 4 }}>{Object.entries(WHO).map(([k, [a, b]]) => (
             <button key={k} type="button" role="radio" aria-checked={acc.mode === k} data-who={k} className="cx-who" onClick={async () => { try { const a2 = await setCardExpAccess(k); setData((d) => ({ ...d, access: a2 })); setWho(false); } catch (e) { showToast?.(e.message); } }}>
               {acc.mode === k ? <Check size={16} color={THEME.violet} /> : <span />}<b style={{ fontWeight: 600 }}>{a}</b><small>{b}</small>
             </button>))}</div>
         </Modal>
-      )}
-    </div>
+      ),
   );
 
   // Oddiy funksiyalar (komponent emas): har renderda qayta o'rnatilmaydi, ro'yxat joyidan sakramaydi
