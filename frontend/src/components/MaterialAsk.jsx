@@ -9,10 +9,13 @@ import { saveOrderMaterial } from "../storage.js";
 
 const dm = (d) => { const s = String(d || ""); return s.length >= 10 ? `${s.slice(8, 10)}.${s.slice(5, 7)}` : ""; };
 export function MaterialAsk({ orders, transactions, onSaved, showToast }) {
+  const [hold, setHold] = useState(0); // bog'lash oynasi ochiq: pullar ketma-ket bog'lanadi, savollar oyna yopilgach chiqadi
   const [ids, setIds] = useState([]), [sum, setSum] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState(""), box = useRef(null);
   useEffect(() => {
     const on = (e) => setIds((l) => [...l, ...e.detail.filter((id) => !l.includes(id))]);
-    window.addEventListener("uvix:mat-ask", on); return () => window.removeEventListener("uvix:mat-ask", on);
+    const onHold = (e) => setHold((n) => Math.max(0, n + e.detail));
+    window.addEventListener("uvix:mat-ask", on); window.addEventListener("uvix:mat-hold", onHold);
+    return () => { window.removeEventListener("uvix:mat-ask", on); window.removeEventListener("uvix:mat-hold", onHold); };
   }, []);
   // Eski ishlarning qarzi to'lansa so'ralmaydi (bot bilan bir xil: 45 kun)
   const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
@@ -21,7 +24,7 @@ export function MaterialAsk({ orders, transactions, onSaved, showToast }) {
   // So'rash kerak bo'lmaganlari ro'yxatda qolib, keyin kutilmaganda chiqib qolmasin
   useEffect(() => { setIds((l) => { const n = l.filter((x) => { const y = orders.find((z) => z.id === x); return !y || need(y); }); return n.length === l.length ? l : n; }); }, [ids, orders, transactions]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSum(null); setErr(""); }, [id]);
-  if (!o) return null;
+  if (!o || hold) return null;
   const skip = () => setIds((l) => l.filter((x) => x !== id));
   async function put(body, text) {
     if (busy) return;

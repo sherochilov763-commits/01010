@@ -660,6 +660,7 @@ export const convertQuote = (body) => apiReq("/quotes/convert", "POST", body);
 export const fetchActiveChats = (from, to) => apiReq(`/chat-tools/active?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((d) => d.chats || []);
 // «Materiali bormi?» — to'lov buyurtmaga bog'langach so'raladi (components/MaterialAsk.jsx). Javobni o'zi o'zgartirmaydi
 export const askMaterial = (ids) => { const l = [...new Set((ids || []).filter(Boolean).map(String))]; if (l.length) window.dispatchEvent(new CustomEvent("uvix:mat-ask", { detail: l })); };
+export const holdMaterialAsk = (n) => window.dispatchEvent(new CustomEvent("uvix:mat-hold", { detail: n }));
 const thenAsk = (p, ids) => p.then((r) => { askMaterial(ids(r)); return r; });
 export const saveOrderMaterial = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/material`, "PUT", body);
 export const linkCashIncome = (incomeId, orderId) => thenAsk(apiReq("/kassa/income/link", "POST", { incomeId, orderId }), () => [orderId]);

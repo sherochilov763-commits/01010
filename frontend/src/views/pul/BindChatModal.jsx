@@ -14,7 +14,7 @@ import { THEME } from "../../theme.js";
 import { sameClient, similarOrders } from "../../lib/dupOrders.js";
 import { lineOfOrder } from "../../lib/lines.js";
 import { fmt, localDateStr } from "../../lib/format.js";
-import { bindExpense, bulkMarkCardTx, fetchChatAround, fetchCollect, fetchPayCandidates, fetchTelegramChats, fetchTelegramFolders, fetchTgMedia, holdIncome, searchChatMessages, splitCardTx, splitCashIncome, unlinkCashIncome } from "../../storage.js";
+import { bindExpense, bulkMarkCardTx, fetchChatAround, fetchCollect, fetchPayCandidates, fetchTelegramChats, fetchTelegramFolders, fetchTgMedia, holdIncome, holdMaterialAsk, searchChatMessages, splitCardTx, splitCashIncome, unlinkCashIncome } from "../../storage.js";
 import { useIsMobile } from "../../components/ui.jsx";
 import { BindPanel } from "./BindPanel.jsx";
 import Avatar from "../../components/Avatar.jsx";
@@ -80,6 +80,7 @@ export function BindChatModal({ items, startDir = "in", startId, startDay, order
   const convRef = useRef(null);
   // 31.12: pulni buyurtmasiz mijozga bog'lash — Buyurtmalar → «Mijoz bo'yicha»da fayllari bilan yig'iladi (kirimga tegilmaydi)
   const [holds, setHolds] = useState({});
+  useEffect(() => { holdMaterialAsk(1); return () => holdMaterialAsk(-1); }, []); // «Materiali bormi?» — oyna yopilgach
   useEffect(() => { fetchCollect().then((d) => setHolds(d.holds || {})).catch(() => {}); }, []);
   const holdKey = (x) => (x?.src === "cash" ? `cash:${x.cashId}` : `card:${x?.id}`);
   const holdOf = (x) => (x && x.dir === "in" && !x.linked ? holds[holdKey(x)] || null : null);
