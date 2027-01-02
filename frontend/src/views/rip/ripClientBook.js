@@ -13,8 +13,9 @@ const COLS = [["n", "№", 6], ["who", "Mijoz", 32], ["ref", "Buyurtma", 18], ["
 const LEFT = ["who", "name", "note"], MONEY = ["sum", "paid"];
 const at = Object.fromEntries(COLS.map(([k], i) => [k, i + 1])), L = (k) => String.fromCharCode(64 + at[k]);
 
+// loose — { files, pays | null, skipped }: hech kimga bog'lanmaganlar, «Jami»dan pastda alohida (filtr va mijozlar jamiga kirmaydi)
 // images: thumb(row) va face(group) → { base64, extension, w, h } | null
-export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = () => null, heldKnown = true } = {}) {
+export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = () => null, heldKnown = true, loose = null, range = null } = {}) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "UVIX"; wb.created = new Date();
   const ws = wb.addWorksheet("Mijozlar", { views: [{ state: "frozen", xSplit: 2, ySplit: 1 }], pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "1:1" } });
@@ -43,22 +44,34 @@ export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = ()
   }
   const who = (g, ref, size = 11) => { v("who", { richText: [{ text: g.name, font: { name: FONT, bold: true, size } }, { text: `\n${label.get(g)}`, font: { name: FONT, size: 10, color: { argb: "FF555555" } } }] }); v("ref", ref || null); };
   const date = (x, fmt) => { v("at", x); ws.getCell(r, at.at).numFmt = fmt; };
-  const heads = [];
+  const heads = [], dd = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+  const period = !range || range[0] === "0000-00-00" ? "hamma vaqt" : range[0] === range[1] ? dd(range[0]) : `${dd(range[0])}–${dd(range[1])}`;
+  const band = (text, note = "", color = "FF7A4400", fill = "FFFFEB9C") => { row(note.length > 30 ? 50 : 32, { fill, bold: true, color }); v("who", text); v("note", note || null); ws.mergeCells(r, at.who, r, at.at); ws.getCell(r, at.who).alignment = { vertical: "middle", horizontal: "left", wrapText: true }; };
+  const sumOf = (l, k) => l.reduce((a, x) => a + (x[k] || 0), 0);
+  const fileRow = (x) => {
+    const t = reg(thumb(x)); put(t, at.img, r, t ? (117 - t.w) / 2 : 0, 93);
+    v("name", x.name); v("w", x.w || null); v("h", x.h || null); v("dpi", x.dpi || null); v("note", x.note || null); v("line", x.line || null);
+    date(x.at, "dd.mm.yyyy hh:mm");
+    v("m2", x.w && x.h ? { formula: `ROUND(${L("w")}${r}*${L("h")}${r}/1000000,3)`, result: m2Of(x) } : x.m2);
+    if (x.line === "UVONYX") Object.assign(ws.getCell(r, at.line), { fill: solid("FFFFEB9C"), font: { name: FONT, bold: true, color: { argb: "FF7A4400" } } });
+  };
+  if (loose) {
+    const has = loose.files.length || loose.pays?.length;
+    band(`Davr: ${period}. ${has ? `Bog'lanmagan: ${loose.files.length} ta RIP fayl${loose.pays ? `, ${loose.pays.length} ta kirim (${spaced(sumOf(loose.pays, "amount"))} so'm)` : ""}. Ro'yxati eng pastda` : loose.pays ? "Bog'lanmagan RIP fayl ham, kirim ham yo'q" : "Bog'lanmagan RIP fayl yo'q"}`);
+  }
+  let noRip = false;
   for (const g of groups) {
+    if (!g.files.length && !noRip) { noRip = true; band("Shu davrda puli bor, lekin RIP fayli bog'lanmagan mijozlar"); }
     const f = reg(face(g), true);
     row(48, { fill: "FFDFE9F8", bold: true });
     const head = r;
-    who(g, "", 13); v("name", `${g.files.length} ta fayl`); put(f, at.who, r, 6, 64, 44);
+    who(g, "", 13); v("name", g.files.length ? `${g.files.length} ta fayl` : "RIP fayl bog'lanmagan"); put(f, at.who, r, 6, 64, 44);
     for (const x of g.files) {
       row(70); no++;
       who(g, x.ref || "Buyurtma topilmadi"); put(f, at.who, r, 10, 93, 34);
-      const t = reg(thumb(x)); put(t, at.img, r, t ? (117 - t.w) / 2 : 0, 93);
-      v("n", no); v("name", x.name); v("w", x.w || null); v("h", x.h || null); v("dpi", x.dpi || null); v("note", x.note || null); v("line", x.line || null);
-      date(x.at, "dd.mm.yyyy hh:mm");
-      v("m2", x.w && x.h ? { formula: `ROUND(${L("w")}${r}*${L("h")}${r}/1000000,3)`, result: m2Of(x) } : x.m2);
+      fileRow(x); v("n", no);
       if (x.sum != null) { v("sum", x.sum); ws.getCell(r, at.sum).font = { name: FONT, bold: true }; }
       else { v("sum", x.sumText); ws.getCell(r, at.sum).font = { name: FONT, color: { argb: "FF767676" } }; }
-      if (x.line === "UVONYX") Object.assign(ws.getCell(r, at.line), { fill: solid("FFFFEB9C"), font: { name: FONT, bold: true, color: { argb: "FF7A4400" } } });
     }
     for (const x of g.bare) {
       row(36);
@@ -73,7 +86,7 @@ export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = ()
       v("note", [p.ok ? "" : `${spaced(p.amount)} so'm, jamiga kirmaydi`, p.note].filter(Boolean).join(" · ") || null);
       if (p.ok) { v("n", "✓"); v("paid", p.amount); for (const k of ["n", "name", "paid"]) ws.getCell(r, at[k]).font = { name: FONT, bold: true, color: { argb: "FF166534" } }; }
     }
-    if (!g.pays.length) { row(26, { fill: "FFFFF4D6", color: "FF7A4400" }); who(g, ""); ws.getRow(r).height = 36; put(f, at.who, r, 13, 48, 28); v("name", "To'lov topilmadi"); v("note", g.orders ? "Buyurtmasiga hali to'lov bog'lanmagan" : "Bu mijozga buyurtma bog'lanmagan"); }
+    if (!g.pays.length) { row(26, { fill: "FFFFF4D6", color: "FF7A4400" }); who(g, ""); ws.getRow(r).height = 36; put(f, at.who, r, 13, 48, 28); v("name", "To'lov bog'lanmagan"); v("note", g.payers?.length ? "To'lovi boshqa akkauntdan" : g.orders ? "Buyurtmasiga hali to'lov bog'lanmagan" : "Bu mijozga buyurtma ham, to'lov ham bog'lanmagan"); }
     const last = r, back = r; r = head;
     const state = !g.orders ? "" : g.debt ? `Qoldi: ${spaced(g.debt)} so'm` : g.over ? `Ortiqcha to'langan: ${spaced(g.over)} so'm` : g.sum ? "To'liq to'langan" : "";
     v("note", [state, g.held ? `Buyurtmasiz pul: ${spaced(g.held)} so'm` : ""].filter(Boolean).join(" · ") || null);
@@ -90,6 +103,23 @@ export function buildClientBook(ExcelJS, groups, { thumb = () => null, face = ()
   const all = (k, result) => v(k, { formula: `SUBTOTAL(9,${L(k)}2:${L(k)}${end})`, result });
   all("m2", Math.round(groups.reduce((a, g) => a + g.files.reduce((s, x) => s + m2Of(x), 0), 0) * 1000) / 1000);
   all("sum", groups.reduce((a, g) => a + g.sum, 0)); all("paid", groups.reduce((a, g) => a + g.paid, 0));
+  if (range && range[0] !== "0000-00-00") {
+    row(26, { fill: "FFF3F8F1" }); v("who", "Shundan tanlangan davrda tushgan pul"); v("note", `${period}. Filtrga ergashmaydi`); v("paid", sumOf(groups, "inRange")); ws.getCell(r, at.who).alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+  }
+  if (loose) {
+    row(14);
+    band(`BOG'LANMAGAN RIP FAYLLAR: ${loose.files.length} ta`, `${period}. Mijozlar jamiga kirmaydi`);
+    loose.files.forEach((x, i) => { row(70, { fill: "FFFFFBEF" }); v("who", "Bog'lanmagan"); v("ref", "Bog'lanmagan"); fileRow(x); v("n", i + 1); });
+    if (loose.pays) {
+      band(`BOG'LANMAGAN KIRIMLAR: ${loose.pays.length} ta, ${spaced(sumOf(loose.pays, "amount"))} so'm`, `${period}. Mijozlar jamiga kirmaydi`);
+      loose.pays.forEach((p, i) => {
+        row(30, { fill: "FFFFFBEF" }); v("n", i + 1); v("who", "Bog'lanmagan"); v("ref", "Bog'lanmagan"); v("name", `${p.type}${p.card ? ` ••${p.card}` : ""}: kirim`); date(p.at, "dd.mm.yyyy");
+        v("note", [p.text, p.part ? "Bir qismi bog'langan, bu qoldig'i" : "", p.cur ? `${p.curAmount} ${p.cur}, so'm jamiga kirmaydi` : ""].filter(Boolean).join(" · ") || null);
+        if (!p.cur) v("paid", p.amount);
+      });
+    } else band("BOG'LANMAGAN KIRIMLAR ko'rsatilmagan: ularni faqat rahbar ko'radi");
+    if (loose.skipped) band(`Ro'yxatga kirmagan fayllar: ${loose.skipped} ta (brak, namuna, Qayta RIP, BMP va rasm fayllar)`, period);
+  }
   // Filtr ishlaydi, saralash yopiq (parolsiz himoya): saralansa qatorlar mijozidan ajralib, mijoz jamlari noto'g'ri chiqardi.
   // Kataklar ochiq — yozish, o'zgartirish mumkin; himoyani «Снять защиту листа» bilan olsa bo'ladi.
   for (let i = 1; i <= r; i++) for (const [k] of COLS) ws.getCell(i, at[k]).protection = { locked: false };

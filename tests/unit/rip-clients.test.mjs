@@ -7,7 +7,7 @@ import path from "node:path";
 import fs from "node:fs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ExcelJS = createRequire(path.join(root, "frontend/package.json"))("exceljs");
-const { clientReport } = await import("../../frontend/src/views/rip/ripClientRows.js");
+const { clientReport, looseReport } = await import("../../frontend/src/views/rip/ripClientRows.js");
 const { setPaidSince } = await import("../../frontend/src/lib/finance.js");
 setPaidSince("2026-12-01"); // Pul hisobi boshlangan kun: undan keyingi belgisiz to'lov — tasdiqlanmagan
 const { buildClientBook } = await import("../../frontend/src/views/rip/ripClientBook.js");
@@ -114,4 +114,44 @@ test("rasmlar: har biri bitta qator ichida; ketma-ket bir xil avatar o'ziniki bo
   const got = r.getWorksheet("x").getImages().sort((a, b) => a.range.tl.nativeRow - b.range.tl.nativeRow);
   assert.deepEqual(got.map((i) => Buffer.from(r.getImage(Number(i.imageId)).buffer).subarray(Buffer.from(px, "base64").length).toString()), seq);
   for (const i of got) { assert.equal(i.range.tl.nativeRow, i.range.br.nativeRow); assert.equal(i.range.tl.nativeCol, i.range.br.nativeCol); assert.equal(i.range.editAs, "twoCell"); }
+});
+
+const D = ["2026-12-01", "2026-12-31"], by = (l) => Object.fromEntries(l.map((g) => [g.key, g]));
+const tg = (p, chatId) => ({ ...p, chatId });
+test("akkaunt asos: buyurtmada qanday nom yozilganidan qat'i nazar pul va RIP bitta akkauntda", () => {
+  const o = [{ id: "a", orderNumber: "A", customer: "banner 3x2", date: "2026-12-05", agreementUzs: 900000, payments: [tg(pay("1", 900000, "2026-12-05", card("x")), "444")] },
+    { id: "b", orderNumber: "B", customer: "stiker zakaz", date: "2026-11-05", agreementUzs: 100000, payments: [tg(pay("2", 100000, "2026-11-05", card("y")), "444")] }];
+  const l = clientReport([jobs[4], job(8, "21", ord("a", "banner 3x2"))], o, leads, [], [], { range: D }), g = by(l)["c:444"];
+  assert.equal(l.length, 1);
+  assert.deepEqual([g.name, g.files.length, g.pays.length, g.paid, g.sum, g.debt, g.inRange], ["Orzu", 2, 2, 1000000, 1000000, 0, 900000]);
+});
+test("puli bor, RIP fayli yo'q akkaunt ham chiqadi; davrdan tashqaridagisi chiqmaydi", () => {
+  const o = [{ id: "a", orderNumber: "A", customer: "x", date: "2026-12-05", agreementUzs: 5, payments: [tg(pay("1", 5, "2026-12-05", card("x")), "801")] }, { id: "b", orderNumber: "B", customer: "y", date: "2026-10-05", agreementUzs: 7, payments: [tg(pay("2", 7, "2026-10-05", card("y")), "802")] },
+    { id: "c", orderNumber: "C", customer: "chatsiz", date: "2026-12-05", agreementUzs: 9, payments: [pay("3", 9, "2026-12-09", card("z"))] }];
+  const held = [{ chatId: "803", name: "Nodira", pays: [{ amount: 11, date: "2026-12-30", type: "naqd" }] }];
+  const g = by(clientReport([jobs[4]], o, leads, [], held, { range: D, names: { 801: { name: "Sardor", username: "sardor_x" } } }));
+  assert.deepEqual(Object.keys(g).sort(), ["c:444", "c:801", "c:803", "n:chatsiz"]);
+  assert.deepEqual([g["c:801"].name, g["c:801"].username, g["c:801"].paid, g["c:803"].name, g["c:803"].paid, g["n:chatsiz"].paid], ["Sardor", "sardor_x", 5, "Nodira", 11, 9]);
+});
+test("bitta buyurtmaga ikki akkauntdan to'lov: har pul o'z akkauntida bir marta, qarz bitta", () => {
+  const o = [{ id: "a", orderNumber: "A", customer: "Gulzor", leadId: "l3", date: "2026-12-05", agreementUzs: 1000, payments: [tg(pay("1", 600, "2026-12-05", card("x")), "333"), tg(pay("2", 300, "2026-11-06", card("y")), "901")] }];
+  const g = by(clientReport([job(9, "10", ord("a", "Gulzor"))], o, leads, [], [], { range: D }));
+  assert.deepEqual([g["c:333"].paid, g["c:333"].debt, g["c:901"].paid, g["c:901"].debt, g["c:901"].inRange], [600, 100, 300, 0, 0]);
+  assert.match(g["c:901"].pays[0].note, /Boshqa mijoz/);
+});
+test("bog'lanmaganlar varaqda ko'rinadi, mijozlar jamiga kirmaydi", async () => {
+  const open = [{ src: "card", id: "q", amount: 450000, date: "2026-12-07", type: "karta", card: "8421", text: "=1+1" }, { src: "cash", id: "w", amount: 1, date: "2026-11-01", type: "naqd" }];
+  const groups = clientReport(jobs, [...orders, { id: "z", orderNumber: "Z", customer: "z", date: "2026-12-05", agreementUzs: 5, payments: [tg(pay("1", 5, "2026-12-05", card("x")), "801")] }], leads, [], [], { range: D });
+  const loose = looseReport(jobs, open, D, 3), wb = buildClientBook(ExcelJS, groups, { loose, range: D });
+  const r = new ExcelJS.Workbook(); await r.xlsx.load(await wb.xlsx.writeBuffer());
+  const ws = r.getWorksheet("Mijozlar"), T = []; for (let i = 1; i <= ws.rowCount; i++) T.push([2, 5, 12, 14].map((c) => ws.getCell(i, c).text));
+  const J = T.findIndex((x) => x[0] === "Jami"), all = T.map((x) => x.join("|")).join("\n");
+  assert.equal(ws.getCell(J + 1, 14).result, groups.reduce((a, g) => a + g.paid, 0));
+  assert.match(T[1][0], /01\.12\.2026–31\.12\.2026.*1 ta RIP fayl, 1 ta kirim \(450 000 so'm\)/);
+  assert.ok(T.slice(J).some((x) => x[1] === "f6.prn" && x[0] === "Bog'lanmagan") && T.slice(J).some((x) => x[2] === "=1+1" && x[3] === "450000"));
+  assert.match(all, /RIP fayl bog'lanmagan/); assert.match(all, /To'lov bog'lanmagan/); assert.match(all, /kirmagan fayllar: 3 ta/);
+  assert.equal(ws.autoFilter.to?.row ?? Number(String(ws.autoFilter).match(/(\d+)$/)[1]), J);
+  const no = buildClientBook(ExcelJS, groups, { loose: looseReport(jobs, null, D), range: D, heldKnown: false }); let t = ""; no.getWorksheet("Mijozlar").eachRow((x) => { t += x.getCell(2).text; });
+  assert.match(t, /faqat rahbar ko'radi/);
+  if (process.env.RIP_LOOSE_OUT) fs.writeFileSync(process.env.RIP_LOOSE_OUT, Buffer.from(await wb.xlsx.writeBuffer()));
 });

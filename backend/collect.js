@@ -1,9 +1,10 @@
 // collect.js — Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan, lekin hali buyurtma bo'lmagan fayl va pullar (tasdiqlangan chizma, 31.12.2026).
-//   GET  /api/collect        → { clients: [{ chatId, name, username, files, pays }], holds }
+//   GET  /api/collect        → { clients: [{ chatId, name, username, files, pays }], holds, open } (open — hech kimga bog'lanmagan kirimlar)
 //   PUT  /api/collect/hold   { src: "card"|"cash", id, chat: { id, name, username } | null } — pulni buyurtmasiz mijozga bog'lash / yechish
 //   POST /api/collect/order  { chatId, customer, title, price, line, leadId?, files: [id], pays: [{ src, id }] } — yig'ilganidan buyurtma ochish
 // Belgi (uvix:incomeHold) pulni O'ZGARTIRMAYDI: buyurtma ochilguncha kirim «bog'lanmagan»ligicha qoladi, hech qaysi qarz kamaymaydi.
 // Buyurtma ochish — bitta tranzaksiya: buyurtma + to'lovlar + fayllar; biri o'tmasa, hech biri yozilmaydi. Faqat rahbar.
+const { liveParts } = require("./card-split");
 const KEY = "uvix:incomeHold", MAX_FILES = 300, MAX_PAYS = 40;
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
 const day = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
@@ -20,6 +21,21 @@ function openIncomes({ card = [], transfers = [], orders = [] }) {
   }
   for (const r of transfers) if (r && r.kind === "income" && !r.deletedAt && !r.linked && naqd(r.to?.type)) out.set(`cash:${r.id}`, { src: "cash", id: r.id, amount: Math.round(Number(r.amount) || 0), date: r.date, type: "naqd", line: r.to?.line || "UVIXPRINT" });
   return out;
+}
+// Hech kimga — na buyurtmaga, na mijozga — bog'lanmagan kirimlar (Excel'da alohida ko'rsatiladi). Qisman bo'lingan kartaning qoldig'i ham shu yerda.
+function looseIncomes({ card = [], transfers = [], orders = [], holds = {} }) {
+  const inc = openIncomes({ card, transfers, orders }), out = [];
+  const text = { ...Object.fromEntries(card.filter(Boolean).map((t) => [`card:${t.id}`, t.merchant])), ...Object.fromEntries(transfers.filter(Boolean).map((r) => [`cash:${r.id}`, r.note])) };
+  for (const [k, p] of inc) if (!holds[k]?.chatId) out.push({ ...p, text: clip(text[k], 120) });
+  for (const t of card) {
+    if (!t || t.dir !== "in" || t.personal || t.txId || inc.has(`card:${t.id}`)) continue;
+    const base = { src: "card", id: t.id, date: day(t.at), type: "karta", card: t.card || "", text: clip(t.merchant, 120) };
+    if (t.currency && t.currency !== "UZS") { if (!t.orderId) out.push({ ...base, amount: 0, cur: t.currency, curAmount: Number(t.amount) || 0 }); continue; }
+    if (!t.split?.length) continue;
+    const used = liveParts(t.split, orders).reduce((a, s) => a + (Number(s.amount) || 0), 0), rest = Math.round((Number(t.amount) || 0) - used);
+    if (rest > 0) out.push({ ...base, amount: rest, part: true });
+  }
+  return out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 }
 // Mijozga bog'langan fayllar: Qayta RIP, brak va namuna buyurtmaga kirmaydi
 const looseFiles = (jobs) => jobs.filter((j) => j.link?.kind === "chat" && j.qayta !== true && !j.brak && !j.namuna);
@@ -43,7 +59,7 @@ module.exports = function registerCollect(app, { atomic, getStmt, upsertStmt, re
   app.get("/api/collect", requireAuth, requireAdmin, (req, res) => {
     const inc = incomes(), all = holds();
     const live = Object.fromEntries(Object.entries(all).filter(([k]) => inc.has(k)));
-    res.json({ clients: collect({ jobs: rip.list(), holds: live, incomes: inc }), holds: live });
+    res.json({ clients: collect({ jobs: rip.list(), holds: live, incomes: inc }), holds: live, open: looseIncomes({ card: arr(read("uvix:cardTx", {}).items), transfers: arr(read("uvix:transfers", [])), orders: arr(read("uvix:orders", [])), holds: live }) });
   });
 
   app.put("/api/collect/hold", requireAuth, requireAdmin, atomic.route((req, res) => {
@@ -95,4 +111,4 @@ module.exports = function registerCollect(app, { atomic, getStmt, upsertStmt, re
     res.json({ ok: true, order: o, leads: arr(read("uvix:leads", [])).filter((l) => l && l.id === o.leadId), cardItems: arr(read("uvix:cardTx", {}).items).filter((x) => cards.has(x.id)).map(({ sig, ...x }) => x), transfers: pays.some((p) => p.src === "cash") ? arr(read("uvix:transfers", [])) : null }); // eslint-disable-line no-unused-vars
   }));
 };
-Object.assign(module.exports, { openIncomes, collect, KEY });
+Object.assign(module.exports, { openIncomes, looseIncomes, collect, KEY });
