@@ -130,14 +130,18 @@ function createCashAsk(c) {
     a.opts = hits.map((x) => x.key); a.q = /\p{L}/u.test(q) ? q.slice(0, 60) : ""; put(a);
     await ask(a, hits.length ? `Topildi: ${hits.length} ta. Qaysi biri?` : `«${esc(cut(q, 40))}» — CRMda bunday mijoz topilmadi.`, [...hits.map((x, i) => [btn(accLabel(x), B(a, "w", i))]), [btn(a.q ? `➕ Yangi mijoz: ${cut(a.q, 22)}` : "➕ Yangi mijoz", B(a, "n", a.q ? 1 : undefined)), btn("Keyin", B(a, "l"))]], "who");
   }
+  // Summa qaysi ishga tushishi: one — o'zi aniq; os — tanlatish kerak bo'lgan ishlar (bo'sh bo'lsa puli mijoz hisobida turadi)
+  function routeOf(x, amount) {
+    const pend = x.orders.filter((o) => o.pend.includes(amount)), due = x.orders.filter((o) => o.due > 0), same = due.filter((o) => o.due === amount);
+    const one = pend.length === 1 ? pend[0] : pend.length ? null : due.length === 1 ? due[0] : same.length === 1 ? same[0] : null;
+    return { one, os: one ? [] : (pend.length ? pend : due).slice(0, 6), all: !pend.length && x.due === amount };
+  }
   async function chooseAccount(a, emp, key) {
     const x = book(emp).acc(key);
     if (!x) return say(a.chatId, "Bu akkaunt topilmadi. Ismini yozib qidiring.");
     a.acc = { key: x.key, name: x.name, chatId: x.chatId, leadId: x.leadId, username: x.username || "" };
-    const pend = x.orders.filter((o) => o.pend.includes(a.amount)), due = x.orders.filter((o) => o.due > 0), same = due.filter((o) => o.due === a.amount);
-    const one = pend.length === 1 ? pend[0] : pend.length ? null : due.length === 1 ? due[0] : same.length === 1 ? same[0] : null;
-    if (one || (!pend.length && !due.length)) { a.orderIds = one ? [one.id] : []; put(a); return askNote(a, emp); }
-    const all = !pend.length && x.due === a.amount, os = (pend.length ? pend : due).slice(0, 6);
+    const { one, os, all } = routeOf(x, a.amount);
+    if (one || !os.length) { a.orderIds = one ? [one.id] : []; put(a); return askNote(a, emp); }
     a.stage = "which"; a.opts = os.map((o) => o.id); put(a);
     return ask(a, `<b>${esc(x.name)}</b>: qaysi ishining puli?`, [...os.map((o, i) => [btn([dm(o.date), m2(o.area), cut(o.title, 18), o.due ? `qarzi ${fmt(o.due)}` : "to'lovi kutilyapti"].filter(Boolean).join(" · "), B(a, "i", i))]),
       ...(all ? [[btn(`Hammasiga, jami ${fmt(x.due)}`, B(a, "i", "all"))]] : []), [btn("Hisobida tursin", B(a, "i", "none")), btn("‹ Boshqa mijoz", B(a, "b"))]]);
@@ -165,38 +169,39 @@ function createCashAsk(c) {
   const setHold = (incomeId, acc, emp) => { const h = readJson(HOLD, {}) || {}; h[`cash:${incomeId}`] = { chatId: acc.chatId, name: acc.name, username: String(acc.username || "").replace(/^@/, ""), by: emp.name, at: now().toISOString() }; write(HOLD, h); };
   const dropHold = (incomeId) => { const h = readJson(HOLD, {}) || {}; if (h[`cash:${incomeId}`]) { delete h[`cash:${incomeId}`]; write(HOLD, h); } };
 
+  // Yozishning o'zi: bot suhbati ham, mini-ilova ham (cash-app.js) shu yadrodan o'tadi — yozuv va «Bekor» bir xil bo'lsin
+  const incomeCore = (a, emp, note, app = false) => atomic.run(() => {
+    const cur = get(a.id);
+    if (!cur || !live(cur) || cur.stage !== "note" || !cur.acc) fail(409, "Bu savolga javob berib bo'lingan");
+    const p = plan(cur), line = p.parts[0] ? lineOfOrder(p.parts[0].o) : cur.line;
+    if (!p.parts.length && arr(cur.orderIds).length) fail(409, "Buyurtma qarzi o'zgargan. Mijozni qaytadan tanlang");
+    if (p.parts.some((x) => lineOfOrder(x.o) !== line)) fail(400, "Ishlar ikki xil kassada. Bittasini tanlang");
+    const text = `${cur.acc.name}${note ? `: ${note}` : ""}`;
+    let id = cur.incomeId, fresh = false;
+    if (id) {
+      const all = list("uvix:transfers"), r = all.find((x) => x && x.id === id && x.kind === "income" && !x.deletedAt && !x.linked);
+      if (!r || int(r.amount) !== cur.amount) fail(409, "Bu kirim ilovada o'zgartirilgan yoki allaqachon bog'langan");
+      Object.assign(r, { note: text, who: { name: cur.acc.name, leadId: cur.acc.leadId || null, chatId: cur.acc.chatId || null }, to: { ...r.to, line } });
+      write("uvix:transfers", all);
+    } else {
+      id = c.recordIncome({ line, amount: cur.amount, note: text, user: emp, date: cur.date, ...(app ? { via: "tgapp" } : {}), who: { name: cur.acc.name, leadId: cur.acc.leadId || null, chatId: cur.acc.chatId || null } }).id; fresh = true;
+    }
+    let restId = id;
+    if (p.parts.length) {
+      const r = capture((res) => c.splitCore(emp, { incomeId: id, parts: p.parts.map((x) => ({ orderId: x.o.id, amount: x.amount, ...(cur.acc.chatId ? { chatId: cur.acc.chatId } : {}) })) }, res, { comment: `${app ? "Kassa ilovasi" : "Kassa boti"}${note ? `: ${note}` : ""}` }));
+      if (r.code >= 400) fail(r.code, r.body?.message);
+      restId = r.body.rest?.id || null;
+    }
+    if (restId && cur.acc.chatId) setHold(restId, cur.acc, emp);
+    Object.assign(cur, { status: "done", doneAt: now().toISOString(), incomeId: id, fresh, restId, line, note }); put(cur);
+    if (cur.date) c.reconcile(line, cur.date);
+    return { cur, p, line };
+  });
   async function finishIncome(a, emp, note) {
     note = String(note || "").trim().slice(0, 160);
     let done;
-    try {
-      done = atomic.run(() => {
-        const cur = get(a.id);
-        if (!cur || !live(cur) || cur.stage !== "note" || !cur.acc) fail(409, "Bu savolga javob berib bo'lingan");
-        const p = plan(cur), line = p.parts[0] ? lineOfOrder(p.parts[0].o) : cur.line;
-        if (!p.parts.length && arr(cur.orderIds).length) fail(409, "Buyurtma qarzi o'zgargan. Mijozni qaytadan tanlang");
-        if (p.parts.some((x) => lineOfOrder(x.o) !== line)) fail(400, "Ishlar ikki xil kassada. Bittasini tanlang");
-        const text = `${cur.acc.name}${note ? `: ${note}` : ""}`;
-        let id = cur.incomeId, fresh = false;
-        if (id) {
-          const all = list("uvix:transfers"), r = all.find((x) => x && x.id === id && x.kind === "income" && !x.deletedAt && !x.linked);
-          if (!r || int(r.amount) !== cur.amount) fail(409, "Bu kirim ilovada o'zgartirilgan yoki allaqachon bog'langan");
-          Object.assign(r, { note: text, who: { name: cur.acc.name, leadId: cur.acc.leadId || null, chatId: cur.acc.chatId || null }, to: { ...r.to, line } });
-          write("uvix:transfers", all);
-        } else {
-          id = c.recordIncome({ line, amount: cur.amount, note: text, user: emp, date: cur.date, who: { name: cur.acc.name, leadId: cur.acc.leadId || null, chatId: cur.acc.chatId || null } }).id; fresh = true;
-        }
-        let restId = id;
-        if (p.parts.length) {
-          const r = capture((res) => c.splitCore(emp, { incomeId: id, parts: p.parts.map((x) => ({ orderId: x.o.id, amount: x.amount, ...(cur.acc.chatId ? { chatId: cur.acc.chatId } : {}) })) }, res, { comment: note ? `Kassa boti: ${note}` : "Kassa boti" }));
-          if (r.code >= 400) fail(r.code, r.body?.message);
-          restId = r.body.rest?.id || null;
-        }
-        if (restId && cur.acc.chatId) setHold(restId, cur.acc, emp);
-        Object.assign(cur, { status: "done", doneAt: now().toISOString(), incomeId: id, fresh, restId, line, note }); put(cur);
-        if (cur.date) c.reconcile(line, cur.date);
-        return { cur, p, line };
-      });
-    } catch (e) { return say(a.chatId, `❌ Saqlanmadi: ${esc(e.message)}`, [[btn("‹ Mijozni tanlash", B(a, "b"))]]); }
+    try { done = incomeCore(a, emp, note); }
+    catch (e) { return say(a.chatId, `❌ Saqlanmadi: ${esc(e.message)}`, [[btn("‹ Mijozni tanlash", B(a, "b"))]]); }
     Object.assign(a, done.cur); sessions.delete(a.chatId); c.touch(emp, done.line);
     const os = new Map(list("uvix:orders").filter(Boolean).map((o) => [o.id, o]));
     const t = done.p.parts.map((x) => { const d = dueOf(os.get(x.o.id)); return d ? `Qarzi qoldi: <b>${fmt(d)}</b>` : "Qarzi yopildi ✓"; });
@@ -228,20 +233,26 @@ function createCashAsk(c) {
   }
   const matSub = (a) => { const t = a.src === "tx" && itemOf(a); const s = arr((readJson("uvix:categories", {}) || {}).Material); return t?.subcategory || s.find((x) => /^Boshqa/i.test(x)) || s[0] || "Boshqa material"; };
   // parts: [{ id, amount }]; [] — umumiy (buyurtmasiz)
-  async function bindMat(a, emp, parts, status = "done") {
-    const cur = get(a.id);
-    if (!cur || !live(cur)) return say(a.chatId, "Bu savolga javob berib bo'lingan.");
+  function bindCore(id, emp, parts, status = "done") {
+    const cur = get(id);
+    if (!cur || !live(cur)) fail(409, "Bu savolga javob berib bo'lingan.");
     const it = itemOf(cur);
-    if (!it) { cur.status = "done"; put(cur); return say(a.chatId, "Bu rasxod ilovada o'chirilgan yoki boshqa joyga belgilangan."); }
+    if (!it) { cur.status = "done"; put(cur); fail(410, "Bu rasxod ilovada o'chirilgan yoki boshqa joyga belgilangan."); }
     const own = new Set(book(emp).orders.map((o) => o.id));
-    if (parts.some((p) => !own.has(p.id))) return say(a.chatId, "Buyurtma topilmadi. Qaytadan tanlang.");
+    if (parts.some((p) => !own.has(p.id))) fail(404, "Buyurtma topilmadi. Qaytadan tanlang.");
     let r = { code: 200 };
     if (cur.src === "card" || parts.length || it.relatedOrderId) r = capture((res) => c.expenseBind({ user: { id: emp.id, name: emp.name, role: emp.role }, body: { src: cur.src, id: cur.ref, category: "Material", subcategory: matSub(cur), parts: parts.map((p) => ({ orderId: p.id, amount: p.amount })) } }, res));
-    if (r.code >= 400) return say(a.chatId, `❌ Saqlanmadi: ${esc(r.body?.message || "")}`, [[btn("‹ Qaytadan tanlash", B(a, "m"))]]);
-    Object.assign(cur, { status, doneAt: now().toISOString(), bound: parts }); put(cur); Object.assign(a, cur); sessions.delete(a.chatId);
+    if (r.code >= 400) throw Object.assign(new Error(r.body?.message || "Saqlanmadi"), { status: r.code, retry: true });
+    Object.assign(cur, { status, doneAt: now().toISOString(), bound: parts }); put(cur);
+    if (status === "done") { const os = new Map(book(emp).orders.map((o) => [o.id, o])); audit(emp.name, `Kassa boti: material ${fmt(cur.amount)} so'm → ${parts.length ? parts.map((p) => os.get(p.id)?.acc.name).join(", ") : "umumiy"}`); }
+    return cur;
+  }
+  async function bindMat(a, emp, parts, status = "done") {
+    try { Object.assign(a, bindCore(a.id, emp, parts, status)); }
+    catch (e) { return e.retry ? say(a.chatId, `❌ Saqlanmadi: ${esc(e.message)}`, [[btn("‹ Qaytadan tanlash", B(a, "m"))]]) : e.status ? say(a.chatId, esc(e.message)) : Promise.reject(e); }
+    sessions.delete(a.chatId);
     if (status === "later") return say(a.chatId, "Mayli, rasxod yozilgan. Qaysi buyurtmagaligini kechqurun eslataman.");
     const bk = book(emp), os = new Map(bk.orders.map((o) => [o.id, o]));
-    audit(emp.name, `Kassa boti: material ${fmt(a.amount)} so'm → ${parts.length ? parts.map((p) => os.get(p.id)?.acc.name).join(", ") : "umumiy"}`);
     const t = parts.map((p) => { const o = os.get(p.id); return `${esc(ordLabel(o))}: material <b>${fmt(p.amount)}</b>\n${o.sum ? `Summasi ${fmt(o.sum)}, materialdan keyin <b>${fmt(o.sum - o.matSum)}</b>` : "Summasi yozilmagan"}`; });
     await say(a.chatId, `✅ CRMga yozildi\n\n${t.length ? t.join("\n\n") : "Umumiy material, buyurtmaga bog'lanmadi."}`, [[btn("↩ Bekor", B(a, "u"))]]);
   }
@@ -262,21 +273,23 @@ function createCashAsk(c) {
   }
 
   // --- «Materiali bormi?» (to'lov yozilgach; qoidasi CRM bilan bitta — order-material.js) ---
+  const needHas = (o) => !!o && o.mat === "wait" && !o.matHas && o.date >= new Date(now().getTime() - CAND_DAYS * DAY).toISOString().slice(0, 10); // eski ishning qarzi to'lansa so'ralmaydi
   async function askHas(chatId, emp, orderId) {
     const o = book(emp).orders.find((x) => x.id === orderId);
-    if (!o || o.mat !== "wait" || o.matHas || o.date < new Date(now().getTime() - CAND_DAYS * DAY).toISOString().slice(0, 10)) return; // eski ishning qarzi to'lansa so'ralmaydi
+    if (!needHas(o)) return;
     const a = make(emp, chatId, { kind: "nomat", ref: orderId });
     return ask(a, `🧱 ${esc(ordLabel(o))}: <b>materiali bormi?</b>`, [[btn("Bor", B(a, "mh")), btn("Yo'q", B(a, "nm"))], [btn("Keyin aytaman", B(a, "ml"))]]);
   }
   const askSum = (a) => ask(a, "Materialga <b>nechi pul?</b> Summani yozing.", [[btn("Hali bilmayman", B(a, "mu"))]], "matsum");
+  const matCore = (a, emp, body) => atomic.run(() => {
+    const os = list("uvix:orders"), x = os.find((y) => y && y.id === a.ref && !y.deletedAt); if (!x) fail(404, "Buyurtma topilmadi");
+    const was = snapshot(x), what = setMaterial(x, body, { by: emp.name, at: now().toISOString(), txs: list("uvix:transactions") });
+    write("uvix:orders", os); Object.assign(a, { status: "done", doneAt: now().toISOString(), was }); put(a);
+    audit(emp.name, `Kassa boti: ${x.orderNumber} — ${what}`); return x;
+  });
   function saveMat(a, emp, body) {
     try {
-      const o = atomic.run(() => {
-        const os = list("uvix:orders"), x = os.find((y) => y && y.id === a.ref && !y.deletedAt); if (!x) fail(404, "Buyurtma topilmadi");
-        const was = snapshot(x), what = setMaterial(x, body, { by: emp.name, at: now().toISOString(), txs: list("uvix:transactions") });
-        write("uvix:orders", os); Object.assign(a, { status: "done", doneAt: now().toISOString(), was }); put(a);
-        audit(emp.name, `Kassa boti: ${x.orderNumber} — ${what}`); return x;
-      });
+      const o = matCore(a, emp, body);
       sessions.delete(a.chatId);
       const t = body.state === "none" ? "Belgilandi: bu ishda bizning material yo'q." : body.state === "has" ? "Belgilandi: material bor, summasi kutilyapti. Keyin eslataman." : `✅ Material: <b>${fmt(o.materialSum)}</b>\nXaridning o'zini yozib shu ishga bog'lasangiz, hisobda o'sha summa turadi.`;
       return say(a.chatId, t, [[btn("↩ Bekor", B(a, "u"))]]);
@@ -325,7 +338,7 @@ function createCashAsk(c) {
     if (hit) { a.opts = [hit.key]; a.newPhone = d; put(a); return ask(a, `Bu raqam CRMda bor: <b>${esc(hit.name)}</b>. Shu mijozmi?`, [[btn(`Ha, ${cut(hit.name, 24)}`, B(a, "w", 0)), btn("Yo'q, yangi", B(a, "nf"))]]); }
     return createLead(a, emp, d);
   }
-  async function createLead(a, emp, phone) {
+  function leadCore(a, emp, phone) {
     const at = now().toISOString();
     atomic.run(() => {
       const lead = { id: rid(), customer: a.newName, phone: phone ? `+${phone.length === 9 ? "998" : ""}${phone}` : "", source: "Kassa boti", estimatedValue: 0, manager: emp.name, notes: "", stage: "new", orderId: null, createdBy: emp.name, createdAt: at, stageAt: at, line: a.line, tgPending: true, askEmp: emp.id };
@@ -333,8 +346,8 @@ function createCashAsk(c) {
       audit(emp.name, `Kassa boti: yangi mijoz ${a.newName}`);
       a.acc = { key: `l:${lead.id}`, name: lead.customer, chatId: null, leadId: lead.id, username: "" }; a.orderIds = []; a.isNew = true; put(a);
     });
-    return askNote(a);
   }
+  async function createLead(a, emp, phone) { leadCore(a, emp, phone); return askNote(a); }
   // Mijoz chatga bog'landi (bot, CRM yoki o'zi yozganda): hisobida turgan naqdi ham shu chatda ko'rinadi
   function onLeadLinked(lead) {
     if (!lead?.telegramChatId) return;
@@ -354,37 +367,36 @@ function createCashAsk(c) {
     await ask(a, `Telegramdan <b>${esc(name)}</b> yozdi. Bu siz qo'shgan <b>${esc(l.customer)}</b>mi?`, [[btn("Ha, bog'la", B(a, "j")), btn("Yo'q", B(a, "0"))]]);
   }
 
+  const canUndo = (a) => a.status === "done" && !!a.doneAt && now().getTime() - Date.parse(a.doneAt) <= UNDO_MS;
+  // Qaytarishning o'zi: savol yana ochiq holatga o'tadi
+  function undoCore(a, emp) {
+    if (a.kind === "in") {
+    atomic.run(() => {
+      const r = list("uvix:transfers").find((x) => x && x.id === a.incomeId);
+      if (!r || (r.deletedAt && !r.linked)) fail(409, "Kirim ilovada o'chirilgan");
+      if (r.linked) c.unlinkIncome(a.incomeId, emp);
+      dropHold(a.incomeId); if (a.restId) dropHold(a.restId);
+      const all = list("uvix:transfers"), x = all.find((y) => y && y.id === a.incomeId); delete x.who;
+      if (a.fresh) { x.deletedAt = now().toISOString(); x.deletedBy = emp.name; a.incomeId = null; } else x.note = "Boshqa kirim";
+      write("uvix:transfers", all);
+      if (a.date) c.reconcile(a.line, a.date);
+      audit(emp.name, `Kassa boti: bekor qilindi ${fmt(a.amount)} so'm (kirim)`);
+      Object.assign(a, { status: a.incomeId ? "later" : "open", stage: "who", acc: null, orderIds: [], restId: null }); put(a);
+    });
+    } else if (a.kind === "mat") {
+      if (a.src === "card" || arr(a.bound).length) {
+        const r = capture((res) => c.expenseBind({ user: { id: emp.id, name: emp.name, role: emp.role }, body: { src: a.src, id: a.ref, clear: true } }, res));
+        if (r.code >= 400) fail(r.code, r.body?.message);
+      }
+      Object.assign(a, { status: "open", bound: [], pick: [], pickOpts: null }); put(a);
+    } else if (a.kind === "nomat") {
+      atomic.run(() => { const os = list("uvix:orders"), o = os.find((x) => x && x.id === a.ref && !x.deletedAt); if (!o) fail(404, "Buyurtma topilmadi"); restore(o, a.was, now().toISOString()); write("uvix:orders", os); a.status = "open"; put(a); });
+    }
+  }
   async function undo(a, emp) {
-    if (a.status !== "done" || !a.doneAt || now().getTime() - Date.parse(a.doneAt) > UNDO_MS) return say(a.chatId, "Buni endi bot orqali qaytarib bo'lmaydi (5 daqiqa o'tdi). Ilovadan o'zgartiring.");
-    try {
-      if (a.kind === "in") {
-        atomic.run(() => {
-          const r = list("uvix:transfers").find((x) => x && x.id === a.incomeId);
-          if (!r || (r.deletedAt && !r.linked)) fail(409, "Kirim ilovada o'chirilgan");
-          if (r.linked) c.unlinkIncome(a.incomeId, emp);
-          dropHold(a.incomeId); if (a.restId) dropHold(a.restId);
-          const all = list("uvix:transfers"), x = all.find((y) => y && y.id === a.incomeId); delete x.who;
-          if (a.fresh) { x.deletedAt = now().toISOString(); x.deletedBy = emp.name; a.incomeId = null; } else x.note = "Boshqa kirim";
-          write("uvix:transfers", all);
-          if (a.date) c.reconcile(a.line, a.date);
-          audit(emp.name, `Kassa boti: bekor qilindi ${fmt(a.amount)} so'm (kirim)`);
-          Object.assign(a, { status: a.incomeId ? "later" : "open", stage: "who", acc: null, orderIds: [], restId: null }); put(a);
-        });
-        return askWho(a, emp, "↩ Bekor qilindi. ");
-      }
-      if (a.kind === "mat") {
-        if (a.src === "card" || arr(a.bound).length) {
-          const r = capture((res) => c.expenseBind({ user: { id: emp.id, name: emp.name, role: emp.role }, body: { src: a.src, id: a.ref, clear: true } }, res));
-          if (r.code >= 400) fail(r.code, r.body?.message);
-        }
-        Object.assign(a, { status: "open", bound: [], pick: [], pickOpts: null }); put(a);
-        return askMat(a, emp, "↩ Bekor qilindi. ");
-      }
-      if (a.kind === "nomat") {
-        atomic.run(() => { const os = list("uvix:orders"), o = os.find((x) => x && x.id === a.ref && !x.deletedAt); if (!o) fail(404, "Buyurtma topilmadi"); restore(o, a.was, now().toISOString()); write("uvix:orders", os); a.status = "open"; put(a); });
-        return say(a.chatId, "↩ Bekor qilindi: material yana kutilyapti.");
-      }
-    } catch (e) { return say(a.chatId, `❌ ${esc(e.message)}`); }
+    if (!canUndo(a)) return say(a.chatId, "Buni endi bot orqali qaytarib bo'lmaydi (5 daqiqa o'tdi). Ilovadan o'zgartiring.");
+    try { undoCore(a, emp); } catch (e) { return say(a.chatId, `❌ ${esc(e.message)}`); }
+    return a.kind === "in" ? askWho(a, emp, "↩ Bekor qilindi. ") : a.kind === "mat" ? askMat(a, emp, "↩ Bekor qilindi. ") : say(a.chatId, "↩ Bekor qilindi: material yana kutilyapti.");
   }
 
   // ---------- Tugmalar ----------
@@ -502,10 +514,11 @@ function createCashAsk(c) {
     }
     return out;
   }
-  function waitingLong(emp) {
+  // all — mini-ilova: eslatma sanog'isiz, hammasi
+  function waitingLong(emp, all = false) {
     const st = state(), lim = new Date(Date.parse(`${today()}T12:00:00Z`) - WAIT_DAYS * DAY).toISOString().slice(0, 10), pay = new Map(list("uvix:orders").filter(Boolean).map((o) => [o.id, arr(o.payments).filter((p) => p && !p.deletedAt).map((p) => String(p.date || "")).sort()[0] || ""]));
     const seen = (id) => Number(st.reminded?.[id]) || 0, said = new Map(list("uvix:orders").filter((o) => o?.matHas?.at).map((o) => [o.id, c.localDate(o.matHas.at)])), hasDay = (id) => said.get(id) || "";
-    return book(emp).orders.filter((o) => o.mat === "wait" && o.paid > 0 && pay.get(o.id) >= st.since && pay.get(o.id) <= lim && hasDay(o.id) <= lim && seen(remKey(o)) < MAX_REMIND).slice(0, 3);
+    return book(emp).orders.filter((o) => o.mat === "wait" && o.paid > 0 && pay.get(o.id) >= st.since && pay.get(o.id) <= lim && hasDay(o.id) <= lim && (all || seen(remKey(o)) < MAX_REMIND)).slice(0, all ? 20 : 3);
   }
   const remKey = (o) => (o.matHas ? `${o.id}:s` : o.id); // «bor» deyilgandan keyin summasi alohida eslatiladi
   // Xabar yoki null. Ochiq narsa bo'lmasa — jim
@@ -551,6 +564,7 @@ function createCashAsk(c) {
     fail(400, "Noto'g'ri tanlov");
   }
 
-  return { init, askHas, startIncome, startMaterial, askWhat, onCardOut, toMat, lastCard, onCallback, onText, leave, onLeadLinked, onUnknownChat, eveningText, forPick, doPick, book, get };
+  return { init, askHas, startIncome, startMaterial, askWhat, onCardOut, toMat, lastCard, onCallback, onText, leave, onLeadLinked, onUnknownChat, eveningText, forPick, doPick, book, get,
+    core: { book, recency, exact, routeOf, waiting, waitingLong, openOf, make, put, live, leadCore, incomeCore, bindCore, undoCore, canUndo, needHas, matCore, asking: (orderId) => state().items.filter((x) => x.kind === "nomat" && x.ref === orderId && live(x)), matSub, dueOf, dm, m2 } };
 }
 module.exports = { createCashAsk, materialOf, splitByArea, KEY };

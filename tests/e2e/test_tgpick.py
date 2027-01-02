@@ -46,7 +46,7 @@ async def main():
         await pg.locator(".tp-c", has_text="Dilshod Reklama").first.click(); await pg.wait_for_selector("text=Davomi botda", timeout=8000)
         t = next(x for x in json.loads(dbget("uvix:transactions")) if x["id"] == "tpx"); ok("material buyurtmaga bog'landi", t.get("relatedOrderId") == "tp3" and t["amount"] == 600000, t)
         await pg.goto(B + "/tg/tanlash?ask=askmat0001" + H); await pg.reload(); await pg.wait_for_selector("text=javob berib bo'lingan", timeout=8000); ok("yopilgan savol qayta ochilmaydi", True)
-        await pg.goto(B + "/tg/kalendar" + H); await pg.wait_for_selector("[data-testid=tk-now]", timeout=8000); ok("kalendar oynasi joyida", True)
+        await pg.goto(B + "/tg/kalendar" + H); await pg.wait_for_selector("[data-testid=tk-day]", timeout=8000); ok("kalendar oynasi joyida", True)
         for nm, w in (("phone", 390), ("desk", 1280)):
             p2 = await b.new_page(viewport={"width": w, "height": 860}, timezone_id="Asia/Tashkent"); p2.on("pageerror", lambda x: errs.append(str(x)))
             if nm == "desk": await dlogin(p2, "Administrator", "0000"); await nav(p2, "Xodimlar")
