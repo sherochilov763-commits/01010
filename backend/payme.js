@@ -2,7 +2,7 @@
 //   GET  /api/payme/access    → { see } — menyuda ko'rinadimi
 //   GET  /api/payme           → { cards, rows: [{…, st, pul}], only, who, edit, last } — har karta alohida, sverka shu yerda hisoblanadi
 //   POST /api/payme/import    { card, rows, skipped } — takror to'lov ikki marta yozilmaydi;  POST /api/payme/import/undo — oxirgi yuklashni qaytarish
-//   PUT  /api/payme/kind      { id, kind };  PUT /api/payme/agree { id, on };  PUT /api/payme/who { who }
+//   PUT  /api/payme/kind      { ids, kind, who? } — who: pul oluvchi nomi, uning keyingi to'lovlari ham shu turda (o'zi aniqlanmaganlari);  PUT /api/payme/agree { id, on };  PUT /api/payme/who { who }
 //   POST /api/payme/to-pul    { ids };  POST /api/payme/from-pul { id }
 // Excel to'lovlari Pul, Rasxod va Hisobotga O'ZICHA qo'shilmaydi: Pulga faqat rahbar «Pulga qo'shish»ni bossa o'tadi (source: "payme").
 //   POST /api/payme/to-expense { items: [{ id, category, subcategory, free }], line } — mos kelgan chiqimlar Pulga RASXOD bo'lib yoziladi (02.01.2027)
@@ -64,7 +64,7 @@ function spansOf(loads, no) {
 
 function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, readEmployees }) {
   const json = (k, fb) => { try { return JSON.parse(getStmt.get(k)?.value || "null") ?? fb; } catch { return fb; } };
-  const read = () => { const v = json(KEY, {}) || {}; return { rows: Array.isArray(v.rows) ? v.rows : [], skipped: Array.isArray(v.skipped) ? v.skipped : [], kinds: v.kinds || {}, agreed: v.agreed || {}, map: v.map || {}, cats: v.cats || {}, who: v.who || "me", owner: v.owner || null, loads: Array.isArray(v.loads) ? v.loads : [] }; };
+  const read = () => { const v = json(KEY, {}) || {}; return { rows: Array.isArray(v.rows) ? v.rows : [], skipped: Array.isArray(v.skipped) ? v.skipped : [], kinds: v.kinds || {}, agreed: v.agreed || {}, map: v.map || {}, cats: v.cats || {}, rules: v.rules || {}, who: v.who || "me", owner: v.owner || null, loads: Array.isArray(v.loads) ? v.loads : [] }; };
   const write = (s) => upsertStmt.run(KEY, JSON.stringify(s));
   const card = () => { const v = json(CARD_KEY, {}) || {}; return { ...v, items: Array.isArray(v.items) ? v.items : [], cards: v.cards || {} }; };
   const sees = (u, s = read()) => {
@@ -101,7 +101,7 @@ function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireA
     });
     const sim = similar(open, [...live.values()], c.items);
     for (const x of out) { const t = x.exp?.k === "free" && sim.get(x.pul.id); if (t) x.exp.sim = { id: t.id, cat: t.category || "", sub: t.subcategory || "", note: t.note || "", d: t.date, pay: t.paymentType || "naqd" }; }
-    return { cards, known: known(c), map: s.map, rows: out, only, skipped: s.skipped, who: s.who, edit: req.user.role === "admin", last: s.loads.length ? { at: s.loads.at(-1).at, n: s.loads.at(-1).n } : null };
+    return { cards, known: known(c), map: s.map, rows: out, only, skipped: s.skipped, rules: s.rules, who: s.who, edit: req.user.role === "admin", last: s.loads.length ? { at: s.loads.at(-1).at, n: s.loads.at(-1).n } : null };
   }
   const send = (req, res, extra) => res.json({ ...full(read(), card(), req), ...extra });
   const bad = (res, message, code = 400) => res.status(code).json({ error: "bad_request", message });
@@ -138,8 +138,11 @@ function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireA
     s.loads.pop(); write(s); send(req, res, { removed: gone.length });
   }));
   app.put("/api/payme/kind", ...edit, atomic.route((req, res) => {
-    const s = read(), { id, kind } = req.body || {}; if (!KINDS.includes(kind) || !s.rows.some((r) => r.id === id && !r.in)) return bad(res, "To'lov yoki tur topilmadi");
-    s.kinds[id] = kind; write(s); res.json({ ok: true });
+    const s = read(), { kind, who } = req.body || {}, ids = new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).slice(0, 2000).map(String)), rows = s.rows.filter((r) => ids.has(r.id) && !r.in);
+    if (!KINDS.includes(kind) || !rows.length || rows.length !== ids.size || (who != null && !rows.every((r) => r.n === who))) return bad(res, "To'lov yoki tur topilmadi");
+    for (const r of rows) s.kinds[r.id] = kind;
+    if (who) { const m = new Map(Object.entries(s.rules)); m.delete(who); if (kind !== "boshqa") m.set(who, kind); s.rules = Object.fromEntries(m); }
+    write(s); send(req, res, { marked: rows.length });
   }));
   app.put("/api/payme/agree", ...edit, atomic.route((req, res) => {
     const s = read(), { id, on } = req.body || {}, r = s.rows.find((x) => x.id === id); if (!r) return bad(res, "To'lov topilmadi", 404);

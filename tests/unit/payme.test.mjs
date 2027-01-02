@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { GROUPS, catOfKind, groupOut, kindOf, parseGrid } from "../../frontend/src/lib/payme.js";
+import { GROUPS, catOfKind, groupOut, kindOf, parseGrid, typeOf } from "../../frontend/src/lib/payme.js";
 const breq = createRequire(new URL("../../backend/package.json", import.meta.url));
 const { createAtomic } = breq("./atomic.js"), Database = breq("better-sqlite3");
 const H = ["Дата платежа", "Время платежа", "Тип операции", "Имя поставщика", "Сумма платежа", "Состояние чека", "Комментарий к платежу", "Категория", "Номер карты"];
@@ -66,7 +66,7 @@ test("kim ko'radi: birinchi yuklagan egasi; yuklashni qaytarish; oradagi kunlar"
 });
 
 const TX = (t) => (t.read("uvix:transactions") || []).filter((x) => !x.deletedAt), CATS = { Kraska: ["UV kraska"], Material: ["MDF"], Xodimlar: ["Oylik"], Logistika: ["Taxi"], Boshqa: [] };
-const grp = (d) => groupOut(d.rows.map((r) => ({ ...r, kd: r.in ? "kirim" : r.kind || kindOf(r) })), { map: d.map, categories: CATS });
+const grp = (d) => groupOut(d.rows.map((r) => ({ ...r, kd: r.in ? "kirim" : typeOf(r, d.rules) })), { map: d.map, categories: CATS });
 test("Pulga rasxod: izoh va kategoriya bilan, bir marta; qayta yuklash va qayta bosish ikkinchisini yozmaydi; qaytarish", async () => {
   const t = setup(); t.put("uvix:cardTx", { items: [T("1", "2026-12-20T10:16", 50000), T("2", "2026-12-21T09:00", 70000), T("3", "2026-12-22T09:00", 90000), { ...T("4", "2026-12-23T09:00", 11000), personal: true }, { ...T("5", "2026-12-24T09:00", 12000), txId: "old", txIds: ["old"] }, { ...T("6", "2026-12-24T12:00", 13000), txId: "x1", txIds: ["x1"] }], cards: {} });
   t.put("uvix:transactions", [{ id: "old", type: "chiqim", date: "2026-12-24", amount: 12000, category: "Boshqa", note: "qo'lda" }, { id: "x1", type: "chiqim", date: "2026-12-24", amount: 13000, deletedAt: "z" }]);
@@ -103,4 +103,10 @@ test("Pulda o'xshash rasxod bo'lsa so'raydi; «O'sha rasxod» bog'laydi; farqli 
 test("menejer ko'rsa ham rasxod holati ko'rinmaydi", async () => {
   const t = setup(); t.put("uvix:cardTx", { items: [T("1", "2026-12-20T10:16", 50000)], cards: {} }); await imp(t, "8313", L("20-12-2026", "10:15", 50000)); await t.call("PUT /api/payme/who", { who: "managers" });
   assert.equal((await t.call("GET /api/payme", {}, "m")).data.rows[0].exp, undefined);
+test("tur: bir nechta to'lov birdan; odam uchun eslab qolinadi, lekin izohi aniq, qarz va umumiy nomga tegmaydi", async () => {
+  const t = setup(), a = (await imp(t, "8313", L("20-12-2026", "10:15", 1, { n: "Ali" }), L("21-12-2026", "10:15", 2, { n: "Ali" }), L("21-12-2026", "11:15", 3, { n: "Vali" }), L("21-12-2026", "12:15", 4, { n: "Ali", in: 1 }))).data.rows, k = (b, w) => t.call("PUT /api/payme/kind", b, w);
+  const r = (await k({ ids: [a[0].id, a[1].id], kind: "oylik", who: "Ali" })).data; assert.equal(r.marked, 2); assert.deepEqual(r.rules, { Ali: "oylik" }); assert.deepEqual(r.rows.map((x) => x.kind), ["oylik", "oylik", null, null]);
+  assert.equal((await k({ ids: [a[2].id], kind: "oylik", who: "Ali" })).code, 400); assert.equal((await k({ ids: [a[3].id], kind: "oylik" })).code, 400); assert.equal((await k({ ids: ["yoq", a[2].id], kind: "oylik" })).code, 400); assert.equal((await k({ ids: [a[2].id], kind: "xx" })).code, 400); assert.equal((await k({ ids: [a[2].id], kind: "oylik" }, "m")).code, 403);
+  const ru = { Ali: "oylik", "Перевод на карту": "taksi" }; assert.deepEqual([{ n: "Ali" }, { n: "Ali", c: "Kraska" }, { n: "Ali", c: "Ali qarz" }, { n: "Ali", kind: "ai" }, { n: "Перевод на карту" }, { n: "constructor" }].map((x) => typeOf(x, ru)), ["oylik", "kraska", "boshqa", "ai", "boshqa", "boshqa"]);
+  assert.deepEqual((await k({ ids: [a[0].id], kind: "boshqa", who: "Ali" })).data.rules, {});
 });

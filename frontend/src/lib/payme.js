@@ -20,6 +20,15 @@ export function kindOf(r) {
   return "boshqa";
 }
 
+// Umumiy nomlar — orqasida har xil odam bo'lishi mumkin, shuning uchun ularga tur eslab qolinmaydi
+export const isCommon = (n) => !n || /перевод|visa direct|mastercard|bankomat|oplata/i.test(n);
+// Qo'lda belgilangani → izoh/toifadan aniqlangani → shu odam uchun eslab qolingani. Qarz izohli to'lovga qoida tegmaydi
+export function typeOf(r, rules = {}) {
+  if (r.kind) return r.kind;
+  const k = kindOf(r);
+  return k === "boshqa" && !/\bqarz/i.test(r.c || "") && !isCommon(r.n) && Object.hasOwn(rules, r.n) ? rules[r.n] : k;
+}
+
 const fail = (t) => new Error(t);
 const p2 = (n) => String(n).padStart(2, "0");
 function hash(s) { let a = 0x811c9dc5, b = 0x1000193; for (const ch of s) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
