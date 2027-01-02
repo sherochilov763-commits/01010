@@ -121,7 +121,7 @@ async def main():
         ok("Pulda chiqim yozilmadi", not any(x.get("relatedOrderId") == nw["id"] for x in json.loads(dbget("uvix:transactions"))))
         # Zakaz puli bilan birga ochilsa ham so'raladi; boshqa joyda berilgan javobni karta bosmaydi
         await T("new-order").first.click(); await d.wait_for_timeout(900); await T("no-name").fill("Pulli Yangi"); await T("no-title").fill("Kovrik"); await T("no-sum").fill("500000"); await d.locator("[data-no-basis=paid]").click(); await T("no-got").fill("300000"); await T("no-save").click(); await d.wait_for_timeout(1800)
-        ok("zakaz puli bilan ochilganda «Materiali bormi?»", await T("mat-ask").count() == 1 and "Pulli Yangi" in await T("mat-ask").inner_text())
+        ok("zakaz puli bilan ochilganda «Materiali bormi?»", await T("mat-ask").count() == 1 and "Pulli Yangi" in await T("mat-ask").inner_text(), [await d.locator(".uvix-modal-panel").all_inner_texts(), [(x["customer"], x["date"], x.get("payments"), x.get("materialSum")) for x in orders(adm) if "Yangi" in x["customer"]], await d.evaluate("new Date().toISOString()")])
         pn = lambda: next(x for x in orders(adm) if x["customer"] == "Pulli Yangi")
         await T("mat-yes").click(); await T("mat-sum").fill("90000"); api(f"/api/orders/{pn()['id']}/material", {"state": "none"}, adm, "PUT")
         if await T("mat-save").count(): await T("mat-save").click()

@@ -134,6 +134,8 @@ export function Modal({ title, onClose, children, width = 460 }) {
   const [shake, setShake] = useState(false);
   // Telefonning "orqaga" harakati oynani yopadi (bo'limdan chiqib ketmaydi)
   useBackToClose(true, onClose);
+  // Ochiq oynaning tugmalarini «Materiali bormi?» kartasi to'smasin: savol oyna yopilgach chiqadi (MaterialAsk.jsx)
+  useEffect(() => { const h = (n) => window.dispatchEvent(new CustomEvent("uvix:mat-hold", { detail: n })); h(1); return () => h(-1); }, []);
   function handleBackdropClick() {
     setShake(true);
     setTimeout(() => setShake(false), 350);
