@@ -8,7 +8,7 @@ import { GeoTracker } from "./views/jobs/GeoTracker.jsx";
 import { PermsContext, usePermsState } from "./lib/perms.jsx";
 import { ViewAsBanner } from "./components/ViewAsBanner.jsx";
 import { overHeld } from "./lib/cardSplit.js";
-import { bulkMarkCardTx, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
+import { bulkMarkCardTx, fetchPaymeAccess, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
 import { LineChip, LineSelector, LineStrip } from "./components/LineSelector.jsx";
 import { LineContext, WorkStatsContext, applyLineProfiles, scopeByLine, useLineState } from "./lib/lines.js";
 import { ExpenseRulesContext, rulesFrom } from "./lib/expenseRules.js";
@@ -81,6 +81,7 @@ const SettingsView = lazy(() => import("./views/settings/SettingsView.jsx").then
 const AttendanceView = lazy(() => import("./views/attendance/AttendanceView.jsx").then((m) => ({ default: m.AttendanceView })));
 const CustomersView = lazy(() => import("./views/customers/CustomersView.jsx").then((m) => ({ default: m.CustomersView })));
 const PaintView = lazy(() => import("./views/paint/PaintView.jsx").then((m) => ({ default: m.PaintView })));
+const PaymeView = lazy(() => import("./views/payme/PaymeView.jsx").then((m) => ({ default: m.PaymeView })));
 const RipArchiveView = lazy(() => import("./views/rip/RipArchiveView.jsx").then((m) => ({ default: m.RipArchiveView })));
 const CardView = lazy(() => import("./views/card/CardView.jsx").then((m) => ({ default: m.CardView })));
 const QuoteSheet = lazy(() => import("./views/quotes/QuoteSheet.jsx").then((m) => ({ default: m.QuoteSheet })));
@@ -421,7 +422,10 @@ function AppInner() {
     await storageSet("uvix:settings", true, next);
   }
   // Menyu: joylashuv, tartib, yashirilganlar, telefon paneli (xodimning o'zi yoki admin standarti)
-  const navCfg = useNavPrefs({ currentUser, settings, onSaveSettings: persistSettings, isAdmin: currentUser?.role === "admin", can: permsCtx.can });
+  // «Karta rasxodlari»: kim ko'rishini server aytadi (egasi belgilaydi)
+  const [paymeSee, setPaymeSee] = useState(false);
+  useEffect(() => { let on = true; setPaymeSee(false); if (currentUser?.id && ["admin", "manager"].includes(currentUser.role)) fetchPaymeAccess().then((r) => on && setPaymeSee(!!r.see)).catch(() => {}); return () => { on = false; }; }, [currentUser?.id, currentUser?.role]);
+  const navCfg = useNavPrefs({ gates: { payme: paymeSee }, currentUser, settings, onSaveSettings: persistSettings, isAdmin: currentUser?.role === "admin", can: permsCtx.can });
 
   async function persistTx(next) {
     setTransactions(next);
@@ -1480,6 +1484,7 @@ function AppInner() {
               <PaintView currentUser={currentUser} isAdmin={isAdmin} orders={myOrders} categories={categories}
                 onAddCategory={addCategory} onAddSubcategory={addSubcategory} onSaveTx={saveTransaction} />
             )}
+            {view === "payme" && navCfg.can("payme") && <PaymeView showToast={showToast} />}
             {view === "rip" && navCfg.can("rip") && <RipArchiveView orders={activeOrders} leads={leads} profiles={customers} admin={isAdmin} showToast={showToast} />}
             {view === "report" && reportScope && <ReportView orders={reportScope.orders} transactions={reportScope.txStats} categories={categories} />}
             {navView === "card" && isAdmin && (

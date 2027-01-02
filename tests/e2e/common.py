@@ -119,7 +119,7 @@ NAV_INSIDE = {
 }
 async def nav(pg, name):
     name = NAV_ALIAS.get(name, name)
-    found = await pg.evaluate(f"(() => {{ const b = [...document.querySelectorAll('.uvix-nav-item')].find(b=>b.textContent.trim().startsWith({name!r})); if (b) b.click(); return !!b; }})()")
+    found = await pg.evaluate(f"(() => {{ const b = [...document.querySelectorAll('.uvix-nav-item')].find(b=>b.textContent.trim().startsWith({name!r}) && ({name!r} !== 'Karta' || !b.textContent.includes('rasxodlari'))); if (b) b.click(); return !!b; }})()")
     if not found and name in NAV_INSIDE:
         parent, steps = NAV_INSIDE[name]
         await nav(pg, parent)

@@ -92,7 +92,8 @@ export function Sidebar({ nav, navCfg, view, setView, user, onLogout, sidebarSty
               style={itemStyle}
             >
               <Icon className="uvix-nav-ic" size={16} color={active ? THEME.violet : "currentColor"} style={{ flexShrink: 0 }} />
-              <span className="uvix-nav-lb" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{n.label}</span>
+              <span className="uvix-nav-lb" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", ...(n.tag ? { letterSpacing: "-.25px" } : {}) }}>{n.label}</span>
+              {n.tag && !badge ? <span data-testid="nav-tag" style={{ fontSize: 8.5, fontWeight: 700, lineHeight: "13px", padding: "0 3px", margin: "0 -5px 0 -7px", borderRadius: 4, background: THEME.blueBg, color: THEME.blueText, flexShrink: 0 }}>{n.tag}</span> : null}
               {badge ? <span className="uvix-nav-badge" style={{ fontSize: 11, fontWeight: 700, color: THEME.rose, background: THEME.roseBg, padding: "0 7px", borderRadius: 10, lineHeight: "18px" }}>{badge > 99 ? "99+" : badge}</span> : null}
             </button>
           )];

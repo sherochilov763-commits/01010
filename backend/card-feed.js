@@ -159,6 +159,11 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
       const sig = sigOf({ ...p, at: p.at || m.date });
       if (ids.has(id) || sigs.has(sig)) continue;
       ids.add(id); sigs.add(sig);
+      // Payme Exceldan qo'lda qo'shilgan to'lovning xabari keyin keldi — o'sha yozuv to'ldiriladi, ikkinchi marta sanalmaydi
+      const at = new Date(p.at || m.date).getTime();
+      const twin = state.items.filter((x) => x.source === "payme" && !x.tgId && x.dir === p.dir && x.card === p.card && p.currency === "UZS" && Math.round(x.amount) === Math.round(p.amount) && Math.abs(new Date(x.at) - at) <= 15 * 60000)
+        .sort((a, b) => Math.abs(new Date(a.at) - at) - Math.abs(new Date(b.at) - at))[0];
+      if (twin) { Object.assign(twin, { tgId: m.tgId, balance: p.balance, at: p.at || m.date, msgAt: m.date, sig }); continue; }
       const item = { id, line, tgId: m.tgId, ...p, at: p.at || m.date, msgAt: m.date, sig, receivedAt: new Date().toISOString() };
       state.items.push(item);
       try { applyRule(state, item); } catch (e) { console.error("Karta avto-qoidasi:", e.message); }

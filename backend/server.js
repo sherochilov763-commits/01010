@@ -752,6 +752,8 @@ app.get("/api/pul-start", requireAuth, (req, res) => res.json({ start: paidRule.
 const cardSplitApi = require("./card-split")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi });
 require("./expense-link")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
 const cashBotApi = require("./cash-bot")(app, { atomic, getStmt, upsertStmt, readEmployees, requireAuth, bot: staffBot, quotes: quotesApi, chatLink, webAppUrl: () => process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null), onExpensesWritten: (a, b) => atomic.afterCommit(() => notifyExpensesDiff(a, b)) });
+// «Karta rasxodlari» (Payme Excel) — alohida bo'lim, Pul bilan faqat solishtiriladi
+require("./payme")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, readEmployees });
 // Buyurtmalar «Mijoz bo'yicha»: mijozga bog'langan fayl va pullar, ulardan buyurtma ochish
 require("./collect")(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, quotes: quotesApi, rip: ripArchive, splitCard: cardSplitApi.split, splitCash: cashBotApi.splitIncome });
 
