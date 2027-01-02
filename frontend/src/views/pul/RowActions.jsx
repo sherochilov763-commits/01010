@@ -32,7 +32,7 @@ export function rowActions(row, api = {}) {
     const open = !c.personal && !c.orderId && !c.txId;
     linked = !open && !c.personal && (c.dir === "in" ? !!c.orderId : !!c.txId);
     if ((open || linked) && api.bindCard) bind = () => api.bindCard(c);
-    if (bind) items.push({ k: "bind", label: linked ? "Bog'lanishni o'zgartirish" : c.dir === "out" ? "Bog'lash / rasxodga yozish" : "Bog'lash / taqsimlash", Icon: Link2, fn: bind });
+    if (bind) items.push({ k: "bind", label: linked ? "Bog'lanishni o'zgartirish" : c.dir === "out" ? "Rasxodga yozish" : "Bog'lash / taqsimlash", Icon: Link2, fn: bind });
     if (open && api.personal) items.push({ k: "personal", label: "Shaxsiy", Icon: User, fn: () => api.personal(c) });
     if (open && !c.seen && api.seen) items.push({ k: "seen", label: "Ko'rildi", Icon: Eye, fn: () => api.seen(c) });
     if (c.orderId && !c.split?.length && api.openOrder) items.push({ k: "order", label: "Buyurtmani ochish", Icon: ExternalLink, fn: () => api.openOrder(c.orderId) });
@@ -74,7 +74,7 @@ export function RowActions({ row, api, compact = false }) {
   return (
     <span data-row-actions={row.kind} style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }} onClick={stop}>
       {bind && <button type="button" data-testid="an-row-bind" data-an-menu-btn="" data-bind-kind={row.kind} onClick={doBind}
-        style={{ border: `1px solid ${linked ? THEME.border : THEME.blue}`, background: linked ? THEME.card : THEME.blueBg, color: linked ? THEME.muted : THEME.blueText, borderRadius: 8, padding: compact ? "3px 8px" : "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{linked ? "O'zgartirish" : "Bog'lash"}</button>}
+        style={{ border: `1px solid ${linked ? THEME.border : THEME.blue}`, background: linked ? THEME.card : THEME.blueBg, color: linked ? THEME.muted : THEME.blueText, borderRadius: 8, padding: compact ? "3px 8px" : "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>{linked ? "O'zgartirish" : row.kind === "card" && (row.card || row.src || {}).dir === "out" ? "Yozish" : "Bog'lash"}</button>}
       {real.length > 0 && <button type="button" data-testid="an-row-more" data-an-menu-btn="" aria-label="Amallar" onClick={(e) => { stop(e); place(e.currentTarget); setOpen(open === "more" ? null : "more"); }} style={{ ...miniBtn, padding: compact ? "3px 7px" : "4px 8px" }}><MoreHorizontal size={15} /></button>}
       {open === "more" && createPortal(
         <span data-testid="an-more-menu" data-an-menu="" onClick={stop} style={{ ...box, width: 240 }}>
