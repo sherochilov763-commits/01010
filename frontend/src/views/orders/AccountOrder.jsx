@@ -9,9 +9,9 @@ import { orderDebt } from "../../lib/finance.js";
 import { payLines } from "../../lib/orderPays.js";
 import { autoName, isWork, orderLabel, workName } from "../../lib/orderName.js";
 import { orderMoney } from "../../lib/orderMoney.js";
-import { saveOrderMoney } from "../../storage.js";
+import { saveOrderMaterial, saveOrderMoney } from "../../storage.js";
 import { ChalaTag, WorkThumb } from "./OrderBits.jsx";
-import { m2Text } from "./ripOrders.js";
+import { m2Text, ripArea } from "./ripOrders.js";
 
 export const PART = { print: "#1F5FD6", material: "#E08A1E", extra: "#1C9A50", over: "#DC2626" };
 const WAIT = "repeating-linear-gradient(135deg, #EBC78F 0 5px, #FBF0DD 5px 10px)";
@@ -45,10 +45,12 @@ function NumBox({ value, onSave, label, decimal, width, testid }) {
     style={{ width, height: 42, boxSizing: "border-box", border: `1px solid ${THEME.border2}`, borderRadius: 9, background: THEME.card, color: THEME.text, padding: "0 10px", fontFamily: "inherit", fontSize: 16, fontWeight: 600, textAlign: "right", opacity: busy ? 0.6 : 1 }} />;
 }
 
-export function AccountOrder({ o, nth, day, nthOf, jobs, chala, chatId, area, splitIdx, transactions, mode, stage, selected, canMoney, canEdit, open, onToggle, onFull, onSaved, showToast }) {
-  const cards = mode === "cards", m = orderMoney(o, { area, transactions }), debt = orderDebt(o), files = (jobs || []).filter(isWork), auto = autoName(jobs), name = workName(o, jobs);
+export function AccountOrder({ o, nth, day, nthOf, jobs, chala, chatId, splitIdx, transactions, mode, stage, selected, canMoney, canEdit, open, onToggle, onFull, onSaved, showToast }) {
+  const cards = mode === "cards", m = orderMoney(o, { area: ripArea(jobs), transactions }), area = m.area, about = m.approx ? "taxminan " : "", debt = orderDebt(o), files = (jobs || []).filter(isWork), auto = autoName(jobs), name = workName(o, jobs);
   const [edit, setEdit] = useState(null);
   async function put(body) { try { onSaved((await saveOrderMoney(o.id, body)).order); return true; } catch (e) { showToast?.(e.message || "Saqlanmadi"); return false; } }
+  async function mat(body) { try { onSaved((await saveOrderMaterial(o.id, body)).order); return true; } catch (e) { showToast?.(e.message || "Saqlanmadi"); return false; } }
+  const link = { minHeight: 40, border: 0, background: "none", padding: "0 2px", color: THEME.blueText, fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer" };
   const muted = { fontSize: 12.5, color: THEME.muted };
   const line = { display: "flex", gap: 8, alignItems: "baseline", justifyContent: "space-between", padding: "8px 0", borderTop: `1px solid ${THEME.border}`, fontSize: 14 };
   const sub = (t) => <small style={{ display: "block", ...muted }}>{t}</small>;
@@ -64,7 +66,7 @@ export function AccountOrder({ o, nth, day, nthOf, jobs, chala, chatId, area, sp
         <WorkThumb order={o} rip={jobs} chatId={chatId} size={cards ? 44 : 48} />
         <span style={{ minWidth: 0 }}>
           <b data-order-name style={{ display: "block", fontWeight: 600, fontSize: 15, lineHeight: 1.3, overflowWrap: "anywhere" }}>{orderLabel(o, jobs, { nth, day })}</b>
-          <span style={{ ...muted, display: "flex", flexWrap: "wrap", gap: "2px 8px", alignItems: "center" }}>{[name ? `${nth}-zakaz` : "", files.length ? `${files.length} ta fayl` : "fayl hali chiqmagan", area ? m2Text(area) : "", stage].filter(Boolean).join(" · ")}{chala && <ChalaTag c={chala} />}</span>
+          <span style={{ ...muted, display: "flex", flexWrap: "wrap", gap: "2px 8px", alignItems: "center" }}>{[name ? `${nth}-zakaz` : "", files.length ? `${files.length} ta fayl` : "fayl hali chiqmagan", area ? about + m2Text(area) : "", stage].filter(Boolean).join(" · ")}{chala && <ChalaTag c={chala} />}</span>
         </span>
         {mode === "full" && (canMoney ? <MoneyBar m={m} /> : <span />)}
         <span style={{ textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}><b style={{ display: "block" }}>{m.sum ? fmt(m.sum) : "—"}</b><small data-order-debt style={{ fontSize: 12.5, color: !m.sum ? THEME.muted : debt > 0 ? THEME.rose : THEME.green }}>{!m.sum ? "narxi yo'q" : debt > 0 ? `qoldi ${fmt(debt)}` : "to'langan"}</small></span>
@@ -93,10 +95,15 @@ export function AccountOrder({ o, nth, day, nthOf, jobs, chala, chatId, area, sp
           {canMoney && <section data-ao="money"><H>Pul nimadan iborat</H>
             <div style={{ ...line, alignItems: "center" }}><span>Kelishilgan narx</span>{canEdit ? <NumBox testid="ao-price" label="Kelishilgan narx, so'm" value={m.sum} width={142} onSave={(v) => put({ price: v })} /> : <b>{m.sum ? fmt(m.sum) : "—"}</b>}</div>
             <div style={{ ...line, alignItems: "center" }}><span>1 m² print narxi, $</span>{canEdit ? <NumBox testid="ao-rate" label="1 m² print narxi, dollar" decimal value={m.rate} width={92} onSave={(v) => put({ rate: v || null })} /> : <b>{m.rate ? String(m.rate).replace(".", ",") : "—"}</b>}</div>
-            <div style={line}><span><Dot bg={PART.print} />Print{sub(!area ? "fayl bog'lansa hisoblanadi" : m.rate ? `${m2Text(area)} × $${String(m.rate).replace(".", ",")} × ${fmt(m.usd)}` : m2Text(area))}</span>{!area ? <Tag>fayl kutilyapti</Tag> : !m.rate ? <Tag>narx kerak</Tag> : <b data-ao-print>{fmt(m.print)}</b>}</div>
-            <div style={line}><span><Dot bg={PART.material} />Material{sub(m.mat === "wait" ? "olinganda bot so'raydi" : m.mat === "none" ? "bizniki kerak emas" : "bog'langan rasxoddan")}</span>{m.mat === "wait" ? <Tag>kutilyapti</Tag> : <b data-ao-material>{fmt(m.material)}</b>}</div>
+            {(!m.real || m.est > 0) && <div style={{ ...line, alignItems: "center" }}><span>Taxminiy kvadrat, m²{sub(m.real ? <span data-ao-diff>taxmin {m2Text(m.est)}, aniq {m2Text(area)}, farqi {m.diff > 0 ? "+" : m.diff < 0 ? "−" : ""}{m2Text(Math.abs(m.diff))}</span> : "fayl bog'lansa, aniq kvadrati o'tadi")}</span>{canEdit ? <NumBox testid="ao-area" label="Taxminiy kvadrat, m²" decimal value={m.est} width={92} onSave={(v) => put({ area: v || null })} /> : <b>{m.est ? m2Text(m.est) : "—"}</b>}</div>}
+            <div style={line}><span><Dot bg={PART.print} />Print{sub(!area ? "fayl bog'lansa yoki taxmin yozilsa hisoblanadi" : m.rate ? `${about}${m2Text(area)} × $${String(m.rate).replace(".", ",")} × ${fmt(m.usd)}` : about + m2Text(area))}</span>{!area ? <Tag>fayl kutilyapti</Tag> : !m.rate ? <Tag>narx kerak</Tag> : <b data-ao-print style={{ whiteSpace: "nowrap" }}>{about && <small style={{ ...muted, fontWeight: 400 }}>{about}</small>}{fmt(m.print)}</b>}</div>
+            <div data-ao-mat={m.mat} style={{ ...line, flexWrap: "wrap", alignItems: canEdit && !m.linked ? "center" : "baseline" }}><span><Dot bg={PART.material} />Material{sub(m.linked ? "bog'langan rasxoddan" : m.mat === "none" ? "bizniki kerak emas" : m.mat === "set" ? "qo'lda yozilgan" : m.has ? "bor, summasi kutilyapti" : canEdit ? "bormi?" : "olinganda bot so'raydi")}</span>
+              {m.linked || !canEdit ? (m.mat === "wait" ? <Tag>kutilyapti</Tag> : <b data-ao-material>{fmt(m.material)}</b>)
+                : m.mat === "none" ? <button type="button" data-testid="ao-mat-wait" onClick={() => mat({ state: "wait" })} style={link}>Qaytarish</button>
+                : m.has || m.mat === "set" ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><button type="button" data-testid="ao-mat-no" onClick={() => mat({ state: "none" })} style={link}>Yo'q</button><NumBox testid="ao-mat-sum" label="Material summasi, so'm" value={m.material} width={126} onSave={(v) => mat(v ? { state: "sum", amount: v } : { state: "has" })} /></span>
+                : <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><Tag>kutilyapti</Tag><button type="button" data-testid="ao-mat-yes" onClick={() => mat({ state: "has" })} style={link}>Bor</button><button type="button" data-testid="ao-mat-no" onClick={() => mat({ state: "none" })} style={link}>Yo'q</button></span>}</div>
             {m.brak > 0 && <div style={line}><span><Dot bg={PART.over} />Brak</span><b style={{ color: THEME.rose }}>{fmt(m.brak)}</b></div>}
-            <div style={line}><span><Dot bg={extraBg(m)} />Qo'shimcha pul</span>{m.known ? <b data-ao-extra style={{ color: m.rest < 0 ? THEME.rose : m.done ? THEME.greenText : THEME.text, whiteSpace: "nowrap" }}>{m.done ? "" : <small style={{ ...muted, fontWeight: 400 }}>ko'pi bilan </small>}{fmt(m.rest)}</b> : <small style={muted}>hali aniq emas</small>}</div>
+            <div style={line}><span><Dot bg={extraBg(m)} />Qo'shimcha pul</span>{m.known ? <b data-ao-extra style={{ color: m.rest < 0 ? THEME.rose : m.done ? THEME.greenText : THEME.text, whiteSpace: "nowrap" }}>{m.done ? "" : <small style={{ ...muted, fontWeight: 400 }}>{m.mat === "wait" ? "ko'pi bilan " : "taxminan "}</small>}{fmt(m.rest)}</b> : <small style={muted}>hali aniq emas</small>}</div>
           </section>}
           <section data-ao="files"><H>PRN fayllar</H>
             {files.length ? files.map((j) => (

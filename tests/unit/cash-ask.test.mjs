@@ -23,12 +23,13 @@ function setup(init = {}, opt = {}) {
   const { bind } = registerExpenseLink(app, { ...deps, atomic, requireAdmin() {} });
   const chatLink = createChatLink({ read: (k, d) => read(k) ?? d, write: set, summaries: () => new Map(), onLinked: (l) => cash.onLeadLinked(l) });
   const cash = registerCashBot(app, { ...deps, bot, quotes, chatLink, startScheduler: false, webAppUrl: () => "https://x.test", expenseBind: bind, chats: () => new Map(Object.entries(opt.chats || {})), avatars: () => ({}), ripAreas: () => new Map(), transcribe: async () => "ovozli izoh", chatOfEmp: (id) => `c-${id}`, cardChat: () => null });
-  const last = () => msgs[msgs.length - 1], btns = (m = last()) => (m?.reply_markup?.inline_keyboard || []).flat();
+  const isQ = (m) => /materiali bormi\?/.test(m.text || ""), matQ = () => msgs.filter(isQ).at(-1); // to'lovdan keyingi material savoli — alohida
+  const last = () => msgs.filter((m) => !isQ(m)).at(-1), btns = (m = last()) => (m?.reply_markup?.inline_keyboard || []).flat();
   const say = (text, emp = "adm", chat = `c-${emp}`) => cash.handle({ empId: emp, chatId: chat, message: typeof text === "string" ? { text } : text });
   const tapData = (data, emp = "adm") => cash.handle({ empId: emp, chatId: `c-${emp}`, callback: { id: "q", data, message: { message_id: 1 } } });
   const tap = (label, emp = "adm", m = last()) => { const b = btns(m).find((x) => x.text.includes(label)); assert.ok(b, `tugma yo'q: ${label} — ${btns(m).map((x) => x.text).join(" | ")}`); return tapData(b.callback_data, emp); };
   const call = (key, { body = {}, params = {}, user = EMPS[0] } = {}) => new Promise((res) => { const r = { code: 200, status(c) { this.code = c; return this; }, json(d) { res({ code: this.code, data: d }); } }; routes[key]({ body, params, query: {}, user, can: () => true }, r); });
-  return { read, set, msgs, dm, last, btns, say, tap, tapData, call, cash, chatLink, at: (x) => { t = new Date(x); } };
+  return { matQ, read, set, msgs, dm, last, btns, say, tap, tapData, call, cash, chatLink, at: (x) => { t = new Date(x); } };
 }
 const alive = (t, k) => t.read(k).filter((x) => !x.deletedAt), paid = (t, id) => t.read("uvix:orders").find((o) => o.id === id).payments.filter((p) => !p.deletedAt).reduce((a, p) => a + p.amount, 0);
 
@@ -185,4 +186,23 @@ test("o'zidan o'zi xabar faqat rahbarga boradi: menejerning ochiq savoli kechqur
   await t.cash.askTick(); assert.equal(t.dm.length, 0);
   t.set("uvix:leads", [{ id: "l9", customer: "Nodir", source: "Kassa boti", askEmp: "mgr" }]); const k = t.msgs.length;
   await t.cash.onUnknownChat("99", { name: "Nodir" }); assert.equal(t.msgs.length, k);
+});
+
+test("«Materiali bormi?»: to'lovdan keyin bir xil savol; Bor → nechi pul; Hali bilmayman; Yo'q; Keyin; bekor", async () => {
+  const pay = async (t, id) => { await t.say("+300 000"); await t.tap(id); await t.tap("Izohsiz"); }, ord = (t) => t.read("uvix:orders")[0], mk = (x) => setup({ "uvix:orders": [O("a", "Aziz Mebel", 600000, x)] });
+  let t = mk(); await pay(t, "Aziz Mebel"); assert.match(t.matQ().text, /Aziz Mebel/); assert.deepEqual(t.btns(t.matQ()).map((b) => b.text), ["Bor", "Yo'q", "Keyin aytaman"]);
+  await t.tap("Bor", "adm", t.matQ()); assert.match(t.last().text, /nechi pul/); await t.say("600.000"); assert.equal(ord(t).materialSum, 600000); assert.ok(ord(t).matHas && ord(t).matAt);
+  assert.equal(alive(t, "uvix:transactions").length, 0, "Pulda chiqim yozilmaydi"); await t.tap("Bekor"); assert.deepEqual([ord(t).materialSum || 0, ord(t).matHas], [0, undefined]);
+  t = mk(); await pay(t, "Aziz Mebel"); await t.tap("Bor", "adm", t.matQ()); await t.tap("Hali bilmayman"); assert.ok(ord(t).matHas && !ord(t).materialSum); const k = t.msgs.length; await pay(t, "Aziz Mebel"); assert.ok(!t.msgs.slice(k).some((m) => /materiali bormi/.test(m.text)), "«bor» deyilgan — qayta so'ralmaydi");
+  t = mk(); await pay(t, "Aziz Mebel"); await t.tap("Yo'q", "adm", t.matQ()); assert.ok(ord(t).matNone); await t.tap("Bekor"); assert.ok(!ord(t).matNone);
+  t = mk(); await pay(t, "Aziz Mebel"); await t.tap("Keyin aytaman", "adm", t.matQ()); assert.ok(!ord(t).matNone && !ord(t).matHas);
+  t = mk({ matNone: { at: "x" } }); await pay(t, "Aziz Mebel"); assert.equal(t.matQ(), undefined);
+  t = mk(); await pay(t, "Aziz Mebel"); await t.tap("Bor", "adm", t.matQ()); await t.say("taksi 30 000"); assert.ok(!ord(t).materialSum, "boshqa yozuv summa deb olinmaydi");
+});
+test("material summasi yozilgan ishga xarid bog'lansa — ikki marta sanalmaydi; summasi yo'q bo'lsa kechqurun so'raladi", async () => {
+  const { materialOf } = breq("./order-material.js"), t = setup({ "uvix:orders": [O("a", "Aziz Mebel", 0, { materialSum: 600000, matHas: { at: "2026-12-09T10:00:00Z" } })] });
+  await t.say("450.000 material"); await t.tap("Aziz Mebel"); assert.deepEqual(materialOf(t.read("uvix:orders")[0], t.read("uvix:transactions")).sum, 450000);
+  const e = setup({}, { now: "2026-12-10T15:30:00Z" }); e.cash.askTick && e.set("uvix:orders", [O("n", "Yangi ish", 0, { date: "2026-12-10", matHas: { at: "2026-12-10T10:00:00Z" }, payments: [{ id: "q", amount: 1000000, date: "2026-12-10", paymentType: "karta", fact: {} }] })]);
+  e.at("2026-12-12T15:30:00Z"); await e.cash.askTick(); assert.equal(e.dm.length, 0); e.at("2026-12-13T15:30:00Z"); await e.cash.askTick(); assert.match(e.dm[0].text, /summasi yozilmagan/);
+  await e.tapData(e.dm[0].extra.reply_markup.inline_keyboard[0][0].callback_data); await e.say("1,5 mln"); assert.equal(e.read("uvix:orders")[0].materialSum, 1500000);
 });

@@ -1,7 +1,8 @@
 // order-money.js — buyurtmani «Mijoz bo'yicha» ichida tahrirlash: ish nomi, kelishilgan narx, 1 m² print narxi (tasdiqlangan chizma, 02.01.2027).
-//   PUT /api/orders/:id/money { title?, price?, rate? }  — faqat yuborilgan maydon o'zgaradi; faqat rahbar
+//   PUT /api/orders/:id/money { title?, price?, rate?, area? }  — faqat yuborilgan maydon o'zgaradi; faqat rahbar
 //     title: "" — qo'lda yozilgan nom olinadi (ko'rinishda sana va PRN faylidan nom chiqadi)
 //     rate:  dollarda, 1 m² uchun; har buyurtmada qo'lda yoziladi, standart narx yo'q. null — olib tashlash. Kurs yozilgan kuni qotiriladi (o.printUsd)
+//     area:  taxminiy m² (o.areaEst) — PRN bog'lanmaguncha print shundan hisoblanadi; PRN bog'lansa o'z kvadrati ustun, taxmin saqlanib qoladi. null — olib tashlash
 // moneyAt — eskirgan nusxa shu maydonlarni bosib ketmasin (production.js mergeOrderState)
 const int = (v) => Math.round(Number(v) || 0);
 const fmt = (n) => int(n).toLocaleString("ru-RU").replace(/[\s\u00a0\u202f,]/g, " ");
@@ -33,6 +34,11 @@ module.exports = function registerOrderMoney(app, { atomic, getStmt, upsertStmt,
           Object.assign(o, { printRate: r, printUsd: req.usdNow }); log.push(`1 m² print ${r}$`);
         }
       }
+    }
+    if ("area" in b) {
+      const v = Math.round((Number(b.area) || 0) * 100) / 100;
+      if (b.area !== null && b.area !== "" && !(v > 0 && v <= 100000)) return bad("bad_area", "Taxminiy kvadratni m² da yozing");
+      if (v !== (o.areaEst || 0)) { if (v) o.areaEst = v; else delete o.areaEst; log.push(v ? `taxminiy ${String(v).replace(".", ",")} m²` : "taxminiy m² olindi"); }
     }
     if (log.length) {
       o.moneyAt = at;

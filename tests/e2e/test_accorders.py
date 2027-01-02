@@ -36,7 +36,7 @@ async def main():
     D, A = "Dilnoza Interyer", "Aziz Reklama"
     dbset("uvix:orders", [
         o("ac1", "UV-270104-001", D, "2027-01-04", 5200000, [pay("p1", "karta", "2027-01-04", 3000000), pay("p2", "naqd", "2027-01-09", 2200000, "inc1")], printRate=20, printUsd=12000),
-        o("ac2", "UV-270109-001", D, "2027-01-09", 3600000, [pay("p3", "naqd", "2027-01-09", 1800000, "inc1")], printRate=40, printUsd=12000),
+        o("ac2", "UV-270109-001", D, "2027-01-09", 3600000, [pay("p3", "naqd", "2027-01-09", 1800000, "inc1")], printRate=40, printUsd=12000, areaEst=2),
         o("ac3", "UV-270112-001", D, "2027-01-12", 2500000, [pay("p4", "karta", "2027-01-12", 1500000)]),
         o("ac4", "UV-261228-001", A, "2026-12-28", 1500000, [pay("p5", "karta", "2026-12-28", 1500000)], printRate=25, printUsd=12000, matNone={"at": "2027-01-05", "by": "Administrator"}),
         o("ac5", "UV-270115-001", A, "2027-01-15", 450000, []),
@@ -96,9 +96,29 @@ async def main():
         ok("qo'lda yozilgan nom ustun", await R("UV-270115-001").locator("[data-order-name]").inner_text() == "15-yanvar, Narx yorliqlari" and get("ac5")["title"] == "Narx yorliqlari")
         await T("orders-search").fill("vitraj"); await d.wait_for_timeout(700)
         ok("fayl nomi bilan ham topiladi", await d.locator("[data-order-row]").count() == 1); await T("orders-search").fill(""); await d.wait_for_timeout(600)
+        # Material: bor / summasi / kerak emas / qaytarish — zakazning o'zida
+        x = B("UV-270109-001"); await x.locator("[data-testid=ao-mat-yes]").click(); await d.wait_for_timeout(900)
+        ok("material bor deyildi, summasi kutilyapti", bool(get("ac2").get("matHas")) and "summasi kutilyapti" in await x.inner_text() and "ko'pi bilan" in await x.inner_text())
+        await x.locator("[data-testid=ao-mat-sum]").fill("500000"); await x.locator("[data-testid=ao-mat-sum]").press("Enter"); await d.wait_for_timeout(900)
+        ok("material summasi qo'shimcha puldan ayrildi", get("ac2").get("materialSum") == 500000 and n(await x.locator("[data-ao-extra]").inner_text()) == "2192800" and "ko'pi bilan" not in await x.inner_text(), await x.inner_text())
+        await x.locator("[data-testid=ao-mat-no]").click(); await d.wait_for_timeout(900); none = get("ac2"); await x.locator("[data-testid=ao-mat-wait]").click(); await d.wait_for_timeout(900)
+        ok("kerak emas va qaytarish", bool(none.get("matNone")) and not none.get("materialSum") and not get("ac2").get("matNone") and not get("ac2").get("matHas"), none)
+        # Taxminiy kvadrat: faylsiz zakazda print «taxminan»; fayl bog'langanda farqi
+        ok("PRN bilan taxmin farqi, hisob PRN bo'yicha", "taxmin 2 m², aniq 1,89 m², farqi −0,11 m²" in await x.inner_text(), await x.inner_text())
+        await R("UV-270112-001").click(); await d.wait_for_timeout(300); x = B("UV-270112-001")
+        await x.locator("[data-testid=ao-rate]").fill("10"); await x.locator("[data-testid=ao-rate]").press("Enter"); await d.wait_for_timeout(900); await x.locator("[data-testid=ao-area]").fill("5,5"); await x.locator("[data-testid=ao-area]").press("Enter"); await d.wait_for_timeout(900)
+        ok("taxminiy kvadratdan print", get("ac3").get("areaEst") == 5.5 and n(await x.locator("[data-ao-print]").inner_text()) == "660000" and "taxminan" in await x.locator("[data-ao-print]").inner_text() and not await x.locator("[data-ao-diff]").count(), await x.inner_text())
+        await x.locator("[data-testid=ao-mat-no]").click(); await d.wait_for_timeout(900); ok("qoldiq ham taxminan", "taxminan" in await x.locator("[data-ao-extra]").inner_text()); await d.screenshot(path=OUT + "acc_est.png", full_page=True)
+        for w in (1440, 1100, 820):
+            await d.set_viewport_size({"width": w, "height": 1100}); await d.wait_for_timeout(500); r = await d.evaluate(AUDIT); ok(f"{w}px: taxmin va material qatori joyida", not r, r[:12])
+        await d.set_viewport_size({"width": 1440, "height": 1100}); await d.wait_for_timeout(400)
         # Yig'ilganidan zakaz: nom shart emas
         await T("col-sum").fill("4000000"); await d.screenshot(path=OUT + "acc_new.png"); await T("col-save").click(); await d.wait_for_timeout(1800)
         ok("yangi zakaz fayl nomi bilan ochildi", any(s.endswith("shkaf fasad") for s in await d.locator("[data-order-name]").evaluate_all("l => l.map(e => e.textContent)")), await d.locator("[data-order-name]").evaluate_all("l => l.map(e => e.textContent)"))
+        ok("to'lov bog'langach «Materiali bormi?»", await T("mat-ask").count() == 1 and "Jasur Mebel" in await T("mat-ask").inner_text()); await d.screenshot(path=OUT + "acc_matask.png")
+        await T("mat-yes").click(); await T("mat-sum").fill("700000"); await T("mat-save").click(); await d.wait_for_timeout(900); nw = next(x for x in orders(adm) if x["customer"] == "Jasur Mebel" and x["agreementUzs"] == 4000000)
+        ok("javob zakazga yozildi, savol yopildi", nw.get("materialSum") == 700000 and bool(nw.get("matHas")) and await T("mat-ask").count() == 0, nw)
+        ok("Pulda chiqim yozilmadi", not any(x.get("relatedOrderId") == nw["id"] for x in json.loads(dbget("uvix:transactions"))))
         await d.locator("[data-open-order='UV-270109-001']").click(); await d.wait_for_timeout(900)
         ok("«To'liq ochish» — o'ng panel", await T("customer-groups").get_attribute("data-mode") in ("compact", "cards") and await d.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         await d.screenshot(path=OUT + "acc_panel.png")
@@ -110,6 +130,9 @@ async def main():
         await m.locator("[data-order-row='UV-270104-001']").evaluate("e => e.scrollIntoView({block: 'start'})"); await m.evaluate("scrollBy(0, -130)"); await m.wait_for_timeout(300); await m.screenshot(path=OUT + "acc_m_open.png")
         for w in (390, 360):
             await m.set_viewport_size({"width": w, "height": 844}); await m.wait_for_timeout(400); r = await m.evaluate(AUDIT); ok(f"telefon {w}px: matnlar joyida", not r, r[:12])
+        await m.evaluate("window.dispatchEvent(new CustomEvent('uvix:mat-ask', { detail: ['ac5'] }))"); await m.wait_for_timeout(400); q = m.locator("[data-testid=mat-ask]"); bx = await q.bounding_box(); await m.screenshot(path=OUT + "acc_m_matask.png")
+        ok("telefon: savol ekranga sig'adi, menyuni yopmaydi", bx and bx["x"] >= 0 and bx["x"] + bx["width"] <= 360 and bx["y"] + bx["height"] <= (await m.locator(".uvix-bottomnav").bounding_box())["y"] + 1, bx)
+        await m.locator("[data-testid=mat-later]").click(); await m.wait_for_timeout(300); ok("«Keyin aytaman» — kutilyapti bo'lib qoladi", await q.count() == 0 and not get("ac5").get("matNone") and not get("ac5").get("matHas"))
         await m.locator("[data-order-body='UV-270104-001']").screenshot(path=OUT + "acc_m_body.png")
         await b.close()
     ok("JS xatosi yo'q", not errs, errs)

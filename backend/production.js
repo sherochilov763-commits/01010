@@ -120,8 +120,10 @@ function mergeOrderState(incoming, current) {
     // «Mijoz bo'yicha» ichida o'zgartirilgan nom va narxlar (order-money.js) — eskirgan nusxa bosib ketmaydi
     if (db.moneyAt && (!out.moneyAt || db.moneyAt > out.moneyAt)) {
       touch();
-      for (const f of ["title", "agreementUzs", "prevAgreementUzs", "totalAt", "printRate", "printUsd", "moneyAt"]) if (db[f] === undefined) delete out[f]; else out[f] = db[f];
+      for (const f of ["title", "agreementUzs", "prevAgreementUzs", "totalAt", "printRate", "printUsd", "areaEst", "moneyAt"]) if (db[f] === undefined) delete out[f]; else out[f] = db[f];
     }
+    // «Materiali bormi?» javobi (order-material.js) — bot yoki boshqa xodim yozgani ham bosilmaydi
+    if (db.matAt && (!out.matAt || db.matAt > out.matAt)) { touch(); for (const f of ["matNone", "matHas", "materialSum", "matAt"]) if (db[f] === undefined) delete out[f]; else out[f] = db[f]; }
     // Server kiritgan (umumiy/smeta) to'lovlar — eskirgan nusxada bo'lmasa ham yo'qolmaydi
     const incIds = new Set((out.payments || []).map((p) => p && p.id));
     const purged = new Set(out.purgedPaymentIds || []);

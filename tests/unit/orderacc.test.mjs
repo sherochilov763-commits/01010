@@ -52,3 +52,21 @@ test("eskirgan nusxa yangi narx va nomni bosib ketmaydi, yangisi o'tadi", () => 
   assert.deepEqual([s.title, s.agreementUzs, s.printRate, s.totalAt, s.note], ["Yangi", 4, 20, "2027-01-05", "n"]);
   const [n] = mergeOrderState([{ ...db[0], title: "Formada", agreementUzs: 5 }], db); assert.deepEqual([n.title, n.agreementUzs], ["Formada", 5]);
 });
+
+test("CRMdagi material javobi: bor, summa, kerak emas, qaytarish; xarid bog'langan bo'lsa rad; eskirgan nusxa bosmaydi", () => {
+  const kv = new Map([["uvix:orders", JSON.stringify([{ id: "a", orderNumber: "1", customer: "G" }, { id: "b", customer: "H" }])], ["uvix:transactions", JSON.stringify([{ category: "Material", relatedOrderId: "b", amount: 5 }])]]);
+  let h; breq("./order-material.js")({ put: (p, ...f) => { h = f.at(-1); } }, { atomic: plain, getStmt: { get: (k) => (kv.has(k) ? { value: kv.get(k) } : undefined) }, upsertStmt: { run: (k, v) => kv.set(k, v) }, requireAuth() {}, requireStaff() {} });
+  const put = (body, id = "a") => { const r = { code: 200, status(c) { this.code = c; return this; }, json(d) { this.d = d; } }; h({ body, params: { id }, user: { name: "Admin" } }, r); return r; }, o = () => JSON.parse(kv.get("uvix:orders"))[0], mat = () => orderMoney(o(), {});
+  put({ state: "has" }); assert.deepEqual([mat().mat, mat().has], ["wait", true]); put({ state: "sum", amount: 600000 }); assert.deepEqual([mat().mat, mat().material, mat().linked], ["set", 600000, false]);
+  put({ state: "none" }); assert.deepEqual([mat().mat, mat().material], ["none", 0]); put({ state: "wait" }); assert.deepEqual([mat().mat, mat().has], ["wait", false]);
+  assert.deepEqual([put({ state: "sum", amount: 0 }).code, put({ state: "x" }).code, put({ state: "none" }, "b").code, put({ state: "none" }, "yo'q").code], [400, 400, 409, 404]);
+  const [s] = mergeOrderState([{ id: "a", materialSum: 0, note: "n" }], [{ id: "a", materialSum: 7, matHas: { at: "1" }, matAt: "2" }]); assert.deepEqual([s.materialSum, s.matHas, s.note], [7, { at: "1" }, "n"]);
+});
+
+test("taxminiy kvadrat: PRN yo'q payt «taxminan», PRN bog'lansa aniq va farqi; uzilsa taxmin qaytadi", async () => {
+  const o = { id: "a", agreementUzs: 2000000, printRate: 10, printUsd: 12000, matNone: { at: "x" }, area: 9, areaEst: 5 };
+  const e = orderMoney(o, {}); assert.deepEqual([e.area, e.approx, e.print, e.done, e.diff], [5, true, 600000, false, null]);
+  const r = orderMoney(o, { area: 6 }); assert.deepEqual([r.area, r.approx, r.print, r.done, r.diff], [6, false, 720000, true, 1]);
+  const own = orderMoney({ ...o, areaEst: undefined }, {}); assert.deepEqual([own.area, own.approx], [9, true]); assert.equal(orderMoney({ ...o, areaEst: undefined }, { area: 6 }).diff, null);
+  const t = setup(); await t.put({ area: 5.456 }); assert.equal(t.order().areaEst, 5.46); assert.equal((await t.put({ area: -1 })).code, 400); await t.put({ area: null }); assert.equal(t.order().areaEst, undefined);
+});

@@ -8,7 +8,7 @@ import { GeoTracker } from "./views/jobs/GeoTracker.jsx";
 import { PermsContext, usePermsState } from "./lib/perms.jsx";
 import { ViewAsBanner } from "./components/ViewAsBanner.jsx";
 import { overHeld } from "./lib/cardSplit.js";
-import { bulkMarkCardTx, fetchPaymeAccess, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
+import { askMaterial, bulkMarkCardTx, fetchPaymeAccess, fetchPulStart, exitViewAs, fetchCardTx, markCardTx, sendTeamChat, viewAsActive } from "./storage.js";
 import { LineChip, LineSelector, LineStrip } from "./components/LineSelector.jsx";
 import { LineContext, WorkStatsContext, applyLineProfiles, scopeByLine, useLineState } from "./lib/lines.js";
 import { ExpenseRulesContext, rulesFrom } from "./lib/expenseRules.js";
@@ -50,6 +50,7 @@ import { localDateStr, money, paymentTypeLabel, todayStr, uid } from "./lib/form
 import { resumePending, storageGet, storageRefresh, storageSet, subscribeRemote } from "./lib/kv.js";
 import { refreshTransfers } from "./lib/transfers.js";
 import { SaveStatus } from "./components/SaveStatus.jsx";
+import { MaterialAsk } from "./components/MaterialAsk.jsx";
 import { VoiceAssistant, VoiceHeaderButton, VOICE_CSS } from "./components/VoiceAssistant.jsx";
 import { FeedbackButton, FEEDBACK_CSS } from "./components/FeedbackButton.jsx";
 import { canonicalCustomer, expensePreset, jobPreset, leadPrefill, paymentPrefill } from "./lib/voice.js";
@@ -833,6 +834,7 @@ function AppInner() {
     const methods = [...new Set(list.map((p) => paymentTypeLabel(p.paymentType)))].join(" + ");
     addLog(`To'lov qo'shildi: ${order?.orderNumber || ""} — ${money(total)} (${methods})`);
     showToast(list.length > 1 ? "To'lovlar qo'shildi" : "To'lov qo'shildi");
+    askMaterial([orderId]);
   }
   function deletePayment(orderId, paymentId) {
     const order = orders.find((o) => o.id === orderId);
@@ -1607,6 +1609,8 @@ function AppInner() {
         onNewLead={visibleNav.some((n) => n.key === "crm") ? () => { setNavFilter(null); setView("crm"); setQuickAdd({ kind: "lead", n: Date.now() }); } : null}
       />
       <SaveStatus />
+      {!permsCtx.viewAs && !isWorkerRole(currentUser.role) && <MaterialAsk orders={orders} transactions={transactions} showToast={showToast}
+        onSaved={(s) => setOrders((prev) => prev.map((o) => (o.id === s.id ? { ...o, matNone: s.matNone, matHas: s.matHas, materialSum: s.materialSum, matAt: s.matAt } : o)))} />}
       {!permsCtx.viewAs && <VoiceAssistant orders={orders} onAction={onVoiceAction} />}
       {quoteSheet && (
         <Suspense fallback={null}>
