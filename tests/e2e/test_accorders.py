@@ -18,6 +18,15 @@ def art(a, b, k):  # namuna ish rasmi
         for i, x in enumerate(range(20, 220, 50)): d.polygon([(x, 160), (x + 24, 30 + i * 12), (x + 48, 160)], fill=b)
     o = io.BytesIO(); im.save(o, "JPEG", quality=82); return "data:image/jpeg;base64," + base64.b64encode(o.getvalue()).decode()
 
+# Ko'z o'rniga: matnlar bir-birining ustiga chiqmasin, blokdan oshib ketmasin, qirqilmasin
+AUDIT = """() => { const box = document.querySelector('[data-testid=customer-groups]'), B = box.getBoundingClientRect(), bad = [], L = [];
+  const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const t = w.currentNode, e = t.parentElement; if (!t.textContent.trim() || e.closest('option,select')) continue;
+    const r = document.createRange(); r.selectNodeContents(t); for (const q of r.getClientRects()) if (q.width > 1) L.push([t.textContent.trim().slice(0, 30), q, e]); }
+  for (const e of box.querySelectorAll('input')) L.push(['input ' + e.ariaLabel, e.getBoundingClientRect(), e]);
+  for (const [t, q, e] of L) { if (q.right > B.right + 1 || q.left < B.left - 1) bad.push('chetdan chiqdi: ' + t); if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth && getComputedStyle(e).overflow !== 'visible' && e.tagName !== 'INPUT') bad.push('qirqildi: ' + t); }
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i][1], b = L[j][1]; if (L[i][2] === L[j][2]) continue; if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4) bad.push('ustma-ust: ' + L[i][0] + ' | ' + L[j][0]); }
+  return bad; }"""
+
 async def main():
     adm = admin_token()
     st = json.loads(api("/api/kv/uvix:settings", token=adm)["value"] or "null") or {}
@@ -70,6 +79,10 @@ async def main():
         await R("UV-270109-001").click(); await d.wait_for_timeout(300)
         ok("material kutilyapti, qo'shimcha «ko'pi bilan»", "kutilyapti" in await B("UV-270109-001").inner_text() and n(await B("UV-270109-001").locator("[data-ao-extra]").inner_text()) == "2692800")
         await d.screenshot(path=OUT + "acc_open.png", full_page=True)
+        for w in (1440, 1100, 820):
+            await d.set_viewport_size({"width": w, "height": 1100}); await d.wait_for_timeout(500); r = await d.evaluate(AUDIT)
+            ok(f"{w}px: matnlar joyida", not r, (await T("customer-groups").get_attribute("data-mode"), r[:12]))
+        await d.set_viewport_size({"width": 1440, "height": 1100}); await d.wait_for_timeout(400)
         # Narx va nom joyida
         await R("UV-270115-001").click(); await d.wait_for_timeout(300); x = B("UV-270115-001")
         ok("narx yozilmagan: standart qo'yilmaydi", await x.locator("[data-testid=ao-rate]").input_value() == "" and "narx kerak" in await x.inner_text())
@@ -95,6 +108,8 @@ async def main():
         await m.locator("[data-order-row='UV-270104-001']").click(); await m.wait_for_timeout(500)
         ok("telefon: yonga surilmaydi", await m.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         await m.locator("[data-order-row='UV-270104-001']").evaluate("e => e.scrollIntoView({block: 'start'})"); await m.evaluate("scrollBy(0, -130)"); await m.wait_for_timeout(300); await m.screenshot(path=OUT + "acc_m_open.png")
+        for w in (390, 360):
+            await m.set_viewport_size({"width": w, "height": 844}); await m.wait_for_timeout(400); r = await m.evaluate(AUDIT); ok(f"telefon {w}px: matnlar joyida", not r, r[:12])
         await m.locator("[data-order-body='UV-270104-001']").screenshot(path=OUT + "acc_m_body.png")
         await b.close()
     ok("JS xatosi yo'q", not errs, errs)
