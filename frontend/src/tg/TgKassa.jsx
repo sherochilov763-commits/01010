@@ -180,6 +180,7 @@ export default function TgKassa() {
         </div>
         <div className="ks-act"><button type="button" className="G" onClick={() => start("in")}>{I.in}Kirim</button><button type="button" className="R" onClick={() => start("out")}>{I.out}Rasxod</button></div>
         {d.open.length > 0 && <button type="button" className="ks-op" data-testid="ks-open" onClick={() => { haptic(); setTab("open"); }}><span className="ks-st" style={{ flex: "none" }}>{d.open.slice(0, 3).map((o) => <Av key={o.id} name={o.title} src={o.avatar} pic={o.pic} />)}</span><span><b>{d.open.length} ta ish ochiq qolgan</b><small>Bosib, bog'lab qo'ying</small></span>{I.next}</button>}
+        {d.prev && <div className="ks-cd" data-testid="tk-prev" data-closed={d.prev.closed ? "1" : "0"}><div className="ln" style={{ marginTop: 0 }}><span><b>{d.prev.name}</b><small>{d.prev.text}</small></span><b className="n">{fmt(d.prev.sum)}</b></div></div>}
         <h2>{dayName(d.today, d.today, true)}</h2>
         {d.entries.map((e, i) => <Row key={`${e.id}${i}`} e={e} />)}
         {!d.entries.length && <p className="ks-nt">Bugun hali yozuv yo'q.</p>}

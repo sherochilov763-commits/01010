@@ -673,6 +673,11 @@ export const bindExpense = (body) => apiReq("/expense-bind", "PUT", body);
 // 198: «Boshqa kirim»ni tuzatish (faqat rahbar)
 export const editIncome = (id, patch, reason) => apiReq("/kassa/income/edit", "POST", { id, ...patch, reason });
 export const deleteIncome = (id, reason) => apiReq("/kassa/income/delete", "POST", { id, reason });
+// Oyni yopish (backend/month-close.js) — faqat rahbar
+export const fetchMonthClose = (month) => apiReq(`/kassa/close?month=${encodeURIComponent(month)}`);
+export const closeMonth = (body) => apiReq("/kassa/close", "POST", body);
+export const setMonthRest = (body) => apiReq("/kassa/close/rest", "POST", body);
+export const reopenMonth = (month) => apiReq("/kassa/close/reopen", "POST", { month });
 export const restoreIncome = (id) => apiReq("/kassa/income/restore", "POST", { id });
 // 142-eskiz: Buyurtmalar ko'rinishi (har xodim o'zi uchun)
 export const fetchOrdersView = () => apiReq("/me/orders-view");

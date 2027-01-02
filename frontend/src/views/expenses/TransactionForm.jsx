@@ -6,6 +6,7 @@ import { fmt, todayStr, uid } from "../../lib/format.js";
 import { THEME } from "../../theme.js";
 import { LINE_META, lineColor, useLine } from "../../lib/lines.js";
 import { useExpenseRules } from "../../lib/expenseRules.js";
+import { useLateEntry } from "../kassa/MonthClose.jsx";
 
 /* ---------------- RASXOD FORMASI (faqat chiqim uchun) ---------------- */
 export function TransactionForm({ initial, preset, currentUser, categories, orders, employees, onAddCategory, onAddSubcategory, onClose, onSave, allowSplit = false }) {
@@ -26,6 +27,7 @@ export function TransactionForm({ initial, preset, currentUser, categories, orde
   const [txLineSel, setTxLineSel] = useState(curLine.line !== "all" ? curLine.line : initial?.line || preset?.line || (!initial && ["UVIXPRINT", "UVONYX", "common"].includes(rules.categoryLines[category]) ? rules.categoryLines[category] : "common"));
   const lineOptions = [...new Set([...(curLine.line === "all" ? ["UVIXPRINT", "UVONYX"] : [curLine.line]), ...(initial?.line && initial.line !== "common" ? [initial.line] : []), "common"])];
   const [error, setError] = useState("");
+  const late = useLateEntry(currentUser?.role === "admin", setError);
   const [newCatOpen, setNewCatOpen] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [newSubOpen, setNewSubOpen] = useState(false);
@@ -166,12 +168,14 @@ export function TransactionForm({ initial, preset, currentUser, categories, orde
           return { ...tx, id: uid(), amount: a.amount, relatedOrderId: a.orderId, line: undefined, paidFrom: undefined, note: [tx.note, o ? `Buyurtma ${o.orderNumber}` : ""].filter(Boolean).join(" · ") };
         });
         if (amount - used > 0) list.push({ ...tx, id: uid(), amount: amount - used, note: [tx.note, "umumiy (zaxiraga)"].filter(Boolean).join(" · ") });
-        return onSave(list);
+        return late.ask(date, (d) => onSave(list.map((t) => ({ ...t, date: d }))));
       }
     }
-    onSave(tx);
+    if (initial && initial.date === date && currentUser?.role === "admin") return onSave(tx); // tahrir: sanasi o'zgarmadi — o'z oyida qoladi
+    late.ask(date, (d) => onSave({ ...tx, date: d }));
   }
 
+  if (late.modal) return late.modal;
   return (
     <Modal title={(initial ? "Tahrirlash" : "Yangi") + " rasxod"} onClose={onClose}>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>

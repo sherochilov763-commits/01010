@@ -22,7 +22,7 @@ function picOf(category, sub) {
 }
 
 module.exports = function registerCashApp(app, c) {
-  const { requireAuth, atomic, list, readJson, now, today, canBack, backDays, canCash, empOfReq, linesOf, lineFor, NAME, activeEmps, monthPay, day, dayEntries, guessCategory, keywords, recordExpense, dropTx, reconcile, touch, audit, fmt, closeMsg, endSession, chatOfEmp, avatars, ask } = c;
+  const { requireAuth, atomic, list, readJson, now, today, canBack, backDays, canCash, empOfReq, linesOf, lineFor, NAME, activeEmps, monthPay, day, dayEntries, guessCategory, keywords, recordExpense, dropTx, reconcile, closedNote = () => null, prevOpen = () => null, touch, audit, fmt, closeMsg, endSession, chatOfEmp, avatars, ask } = c;
   const k = ask.core;
   const ops = new Map(); // takror yuborilgan bosish (sekin internet) ikkinchi yozuv ochmasin: op → javob
   const route = (fn) => (req, res) => {
@@ -78,9 +78,16 @@ module.exports = function registerCashApp(app, c) {
     if (emp.role === "admin") for (const o of k.waitingLong(emp, true)) out.push({ id: o.id, kind: "wait", has: !!o.matHas, sum: 0, title: o.acc.name, chat: o.acc.chatId, pic: null, text: o.matHas ? "Materiali bor, summasi yozilmagan" : "Materiali 3 kundan beri kutilyapti", when: [o.title, k.m2(o.area)].filter(Boolean).join(", ") });
     return faces(out);
   }
+  // Oldingi oy: yopilgan bo'lsa — qancha bilan va puli nima bo'lgani; yopilmagan bo'lsa (rahbarga) — shu oyga qo'shilib turgani
+  const prevMonth = (line, emp) => {
+    const [y, m] = today().split("-").map(Number), ym = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+    const c = closedNote(line, ym); if (c) return { name: c.name, sum: c.sum, closed: true, text: `yopilgan, ${c.text}` };
+    const o = emp.role === "admin" ? prevOpen(line) : null;
+    return o ? { name: o.name, sum: o.sum, closed: false, text: "yopilmagan, shu oyga qo'shilib turibdi" } : null;
+  };
   app.get("/api/kassa/app", requireAuth, route((q, emp) => {
     const line = pickLine(emp, q.line), d = day(line), es = dayEntries(line, today()), seen = look(es, emp);
-    return { line, lines: linesOf(emp), today: today(), now: d.expected, in: d.in, out: d.out, backDays, admin: emp.role === "admin",
+    return { line, lines: linesOf(emp), today: today(), now: d.expected, in: d.in, out: d.out, backDays, admin: emp.role === "admin", prev: prevMonth(line, emp),
       entries: es.map((e, i) => ({ id: e.id, hm: e.hm, amount: e.a, ...seen[i] })).reverse(), open: openList(emp) };
   }));
   const order = (o) => ({ id: o.id, title: o.title, when: k.dm(o.date), area: o.area || 0, due: o.due });

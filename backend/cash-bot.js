@@ -16,7 +16,8 @@
 //  Kechki sanash: har kuni settings.cashCountTime (standart 20:00, Toshkent) — «✓ Mos» yoki haqiqiy summa;
 //  farq uvix:transfers'ga { kind: "count", diff } bo'lib yoziladi («Hisobsiz farq»). Ilovadagi «Sanash» ham shu yerga.
 const crypto = require("crypto");
-const { LINES, cashDay, computeKassa, confirmPays, pulStart, lineOfOrder, isFactPay, payType } = require("./cash-calc");
+const { asOf, activeCloses, closedTill, nextMonth1, startFor, LINES, cashDay, computeKassa, confirmPays, pulStart, lineOfOrder, isFactPay, payType } = require("./cash-calc");
+const { registerMonthClose, lockedFor, lockText } = require("./month-close");
 const ins = require("./cash-insights");
 const { createCashAsk } = require("./cash-ask");
 const { createCashPay, monthPay, monthName } = require("./cash-pay");
@@ -152,6 +153,18 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   const linesOf = (e) => (e?.role === "admin" || !LINES.includes(e?.line) ? LINES : [e.line]);
   const day = (line, date = today()) => cashDay(list("uvix:orders"), list("uvix:transactions"), list("uvix:transfers"), line, date);
 
+  // Oyni yopish (month-close.js): yopilgan oyga faqat rahbar yozadi
+  const locked = (user, date) => lockedFor(list("uvix:transfers"), user, date);
+  const mustOpen = (user, date) => { if (date && locked(user, date)) throw Object.assign(new Error(lockText(date)), { status: 403, error: "month_closed" }); };
+  // Oxirgi yopilgan oyning shu kassadagi naqdi: { month, sum, text }
+  const closedNote = (line, month = null) => {
+    const tr = list("uvix:transfers"), c = activeCloses(tr, line).filter((x) => !month || x.month === month).pop();
+    if (!c) return null;
+    const k = computeKassa(list("uvix:orders"), list("uvix:transactions"), tr, { to: endOf(c.month) })[line].naqd.bal, mv = Number(c.carry?.naqd) || 0;
+    return { month: c.month, name: monthName(c.month), sum: k, mode: c.mode, moved: mv, text: c.mode === "hand" ? "rahbariyatga topshirildi" : c.mode === "move" && mv ? `${fmt(mv)} keyingi oyga o'tkazildi` : "pul shu oyda qoldi, sanashga qo'shilmaydi" };
+  };
+  registerMonthClose(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin: (req, res, next) => (req.user?.role === "admin" ? next() : res.status(403).json({ error: "forbidden", message: "Oyni faqat rahbar yopadi" })), today, now, audit });
+
   // ---- yozuvlar ----
   // 174: confirm — sanashda «kassada bor» deb belgilangan, fakti yo'q naqd to'lovlar ("all" — hammasi; bot shunday qiladi).
   // Ular fakt bo'ladi (kassaga kiradi), shuning uchun kutilgan summaga qo'shiladi; qolganlari «kutilmoqda»da qoladi.
@@ -190,12 +203,14 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     return r;
   }
   function recordIncome({ line, amount, note, user, date, via = "bot", who = null }) {
+    mustOpen(user, date);
     const rec = { id: rid(), kind: "income", date: date || today(), to: { line, type: "naqd" }, amount, note: note || "Boshqa kirim", via, createdBy: user.name, createdAt: now().toISOString(), ...(who ? { who } : {}) };
     write("uvix:transfers", [rec, ...list("uvix:transfers")]);
     audit(user.name, `Kassa boti: boshqa kirim ${fmt(amount)} so'm naqd · ${NAME[line]}${note ? ` — ${note}` : ""}`);
     return rec;
   }
   function recordExpense({ line, amount, note, category, subcategory, user, date, via = "bot", recurringId = null, employeeId = null }) {
+    mustOpen(user, date);
     // Oylik/avans: yo'nalish xodimniki (ilovadagi formadek), pul esa yozilgan kassadan chiqadi
     const staff = employeeId ? activeEmps().find((e) => e.id === employeeId) : null, own = staff && staff.role !== "admin" && ["UVIXPRINT", "UVONYX", "common"].includes(staff.line) ? staff.line : null;
     const raw = getStmt.get("uvix:transactions")?.value || "[]";
@@ -209,6 +224,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
 
   function dropTx(id, emp) {
     const raw = getStmt.get("uvix:transactions")?.value || "[]", txs = list("uvix:transactions"), t = txs.find((x) => x && x.id === id && !x.deletedAt); if (!t) return;
+    mustOpen(emp, t.date);
     t.deletedAt = now().toISOString(); t.deletedBy = emp.name;
     const next = write("uvix:transactions", txs);
     try { onExpensesWritten(raw, next); } catch (e) { console.error("Rasxod xabarnomasi:", e.message); }
@@ -654,7 +670,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     const t = today();
     const ym = /^\d{4}-\d{2}$/.test(String(req.query.ym || "")) && String(req.query.ym) <= ymOf(t) ? String(req.query.ym) : ymOf(t);
     const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
-    const start = pulStart(data.transfers);
+    const start = startFor(data.transfers, line, endOf(ym));
     const days = [];
     let mIn = 0, mOut = 0, mDiffs = 0, uncounted = 0;
     const mi = monthInsights(data, line, ym, t, start);
@@ -676,7 +692,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     const alert = mi.rep.alert ? { ...mi.rep.alert, text: alertText(line, mi.rep.alert).replace(/<[^>]+>/g, "").replace(/^🔁\s*/, "") } : null;
     const now0 = day(line);
     res.json({ line, lines: calLines(req), ym, today: t, start: start || null, days, month: { in: mIn, out: mOut, diffs: mDiffs, uncounted },
-      now: { open: now0.open, in: now0.in, out: now0.out, expected: now0.expected, counted: now0.count ? now0.count.counted : null }, ro: !!req.user.ro, backDays: BACK_DAYS,
+      now: { open: now0.open, in: now0.in, out: now0.out, expected: now0.expected, counted: now0.count ? now0.count.counted : null }, ro: !!req.user.ro, backDays: BACK_DAYS, closed: closedNote(line, ym),
       insights: { alert, suggest, expected: ym === ymOf(t) ? mi.expected : null },
       categories: (() => { const c = readJson("uvix:categories", null); return c && typeof c === "object" && !Array.isArray(c) ? Object.fromEntries(Object.entries(c).filter(([k]) => k !== "Shaxsiy").map(([k, v]) => [k, Array.isArray(v) ? v : []])) : {}; })(),
       user: { name: req.user.name, role: req.user.role } });
@@ -688,7 +704,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > ins.addDays(today(), 92)) return res.status(400).json({ error: "bad_date", message: "Sana noto'g'ri" });
     if (date > today()) { // kelajak kuni — faqat 📌 va 💰
       const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
-      const mi = monthInsights(data, line, ymOf(date), today(), pulStart(data.transfers));
+      const mi = monthInsights(data, line, ymOf(date), today(), startFor(data.transfers, line, endOf(ymOf(date))));
       return res.json({ line, date, label: dayLabel(date), future: true, open: 0, in: 0, out: 0, tr: 0, expected: 0, canAdd: false, ax: null, rep: null, pins: mi.pins.get(date) || [], proms: mi.proms.get(date) || [], count: null, entries: [] });
     }
     const d = day(line, date);
@@ -696,7 +712,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     const raw = dayEntries(line, date), seen = cashApp.look(raw, empOfReq(req));
     const entries = raw.map((e, i) => { bal += e.a; return { at: e.at || null, hm: e.hm || "", kind: e.kind, label: e.label || e.t, amount: e.a, who: e.who || "", via: e.via || "", proof: e.proof || null, bal, title: seen[i].title, sub: seen[i].sub, pic: seen[i].pic, avatar: seen[i].avatar }; });
     const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
-    const mi = monthInsights(data, line, ymOf(date), today(), pulStart(data.transfers));
+    const mi = monthInsights(data, line, ymOf(date), today(), startFor(data.transfers, line, endOf(ymOf(date))));
     let ax = null;
     if (mi.ax.has(date)) {
       const a = mi.ax.get(date);
@@ -704,7 +720,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       ax = { ...a, top: top ? { label: top.label, amount: -top.amount, share: Math.round((-top.amount / a.out) * 100) } : null };
     }
     const rep = mi.rep.marked.has(date) ? (mi.rep.alert && mi.rep.alert.dates.includes(date) ? alertText(line, mi.rep.alert).replace(/<[^>]+>/g, "").replace(/^🔁\s*/, "") : "Bu kunning farqi takroriy farqlar qatorida") : null;
-    res.json({ line, date, label: dayLabel(date), open: d.open, in: d.in, out: d.out, tr: d.tr, expected: d.expected, canAdd: canBack(date) && !req.user.ro,
+    res.json({ line, date, label: dayLabel(date), open: d.open, in: d.in, out: d.out, tr: d.tr, expected: d.expected, canAdd: canBack(date) && !req.user.ro && !locked(req.user, date), closed: date < closedTill(data.transfers, line) ? monthName(date) : null,
       ax, rep, pins: mi.pins.get(date) || [], proms: mi.proms.get(date) || [],
       count: d.count ? { counted: d.count.counted, expected: d.count.expected, diff: d.count.diff, note: d.count.note || "", by: d.count.createdBy || "", at: d.count.createdAt } : null, entries });
   });
@@ -741,6 +757,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     try {
       let r;
       if (kind === "pay") {
+        mustOpen(emp, date);
         const x = quotes.payOrderCash(String(b.orderId || ""), amount, emp, "Mini-ilova", date, "tgapp");
         const line = lineOfOrder(x.order);
         if (!linesOf(emp).includes(line)) throw Object.assign(new Error("Bu yo'nalish buyurtmasi emas"), { status: 403 });
@@ -769,6 +786,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (!r || r.userId !== req.user.id || Date.now() - r.at > UNDO_MS) return res.status(400).json({ error: "expired", message: "Bekor qilish vaqti o'tdi — ilovadan o'zgartiring" });
     try {
       const emp = empOfReq(req);
+      mustOpen(emp, r.date);
       if (r.kind === "exp") dropTx(r.id, emp);
       else if (r.kind === "inc") { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; write("uvix:transfers", all); } }
       else quotes.undoCashPayment(r.orderId, r.id, emp);
@@ -832,6 +850,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   const daysIn = (ym) => { const [y, m] = ym.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
   const dayLabel = (date) => { const x = new Date(`${date}T12:00:00Z`); return `${x.getUTCDate()}-${OY[x.getUTCMonth()].toLowerCase()}, ${HAFTA[x.getUTCDay()]}`; };
   const canBack = (date) => { const x = new Date(`${today()}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - BACK_DAYS); return date >= x.toISOString().slice(0, 10) && date <= today(); };
+  const endOf = (ym) => `${ym}-${String(daysIn(ym)).padStart(2, "0")}`;
   function dayMark(line, date, data) {
     const d = cashDay(data.orders, data.txs, data.transfers, line, date);
     if (d.count) return d.count.diff ? "🔴" : "🟢";
@@ -839,7 +858,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   }
   function calRows(emp, line, ym) {
     const data = { orders: list("uvix:orders"), txs: list("uvix:transactions"), transfers: list("uvix:transfers") };
-    const t = today(), start = pulStart(data.transfers);
+    const t = today(), start = startFor(data.transfers, line, endOf(ym));
     const rows = [];
     const ls = linesOf(emp);
     if (ls.length > 1) rows.push(ls.map((l) => btn(`${l === line ? "● " : ""}${NAME[l]} naqd`, `cal:m:${l}:${ym}`)));
@@ -866,8 +885,9 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     // 213 (B-14): «Naqd $» bo'lsa — alohida qator (dollarda)
     let usdLine = "";
     try { const kk = computeKassa(list("uvix:orders"), list("uvix:transactions"), list("uvix:transfers"))[line]; if (kk?.usd && (kk.usd.in || kk.usd.bal)) usdLine = `\n💵 Naqd $: <b>$${String(kk.usd.bal).replace(".", ",")}</b>`; } catch { /* ixtiyoriy */ }
+    const cn = closedNote(line), shutLine = cn && nextMonth1(cn.month).slice(0, 7) === ymOf(today()) ? `\n🔒 ${cn.name} ${fmt(cn.sum)} bilan yopilgan: ${cn.text}` : "";
     const st = d.count ? (d.count.diff ? `🔴 sanalgan: ${fmt(d.count.counted)} (farq ${sgn(d.count.diff)})` : `🟢 sanalgan: ${fmt(d.count.counted)} — mos`) : "⚠ bugun hali sanalmagan";
-    return `💵 <b>${NAME[line]} naqd · bugun, ${dayLabel(today())}</b>\nErtalab: ${fmt(d.open)} · Kirim: <b>+${fmt(d.in)}</b> · Chiqim: <b>−${fmt(d.out)}</b>${d.tr ? ` · O'tkazma: ${sgn(d.tr)}` : ""}\nKassada bo'lishi kerak: <b>${fmt(d.expected)}</b>${usdLine}\n${st}\n<i>🟢 mos · 🔴 farq · ⚠ sanalmagan · kunni bosing</i>`;
+    return `💵 <b>${NAME[line]} naqd · bugun, ${dayLabel(today())}</b>\nErtalab: ${fmt(d.open)} · Kirim: <b>+${fmt(d.in)}</b> · Chiqim: <b>−${fmt(d.out)}</b>${d.tr ? ` · O'tkazma: ${sgn(d.tr)}` : ""}\nKassada bo'lishi kerak: <b>${fmt(d.expected)}</b>${usdLine}\n${st}${shutLine}\n<i>🟢 mos · 🔴 farq · ⚠ sanalmagan · kunni bosing</i>`;
   }
   // 188: mini-ilova tugmasi — faqat shaxsiy chatda (Telegram guruhda web_app tugmasiga ruxsat bermaydi)
   const appUrl = (page = "kassa") => { const u = typeof webAppUrl === "function" ? webAppUrl() : webAppUrl; return u ? `${String(u).replace(/\/$/, "")}/tg/${page}` : null; };
@@ -910,16 +930,16 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     }
     return out.sort((a, b) => String(a.at || "").localeCompare(String(b.at || ""))).map((e) => ({ ...e, hm: hm(e.at) }));
   }
-  function dayView(line, date, offset = 0) {
+  function dayView(line, date, offset = 0, emp = null) {
     const d = day(line, date);
     const es = dayEntries(line, date);
     const page = es.slice(offset, offset + 15);
     const lines = page.map((e) => `<code>${e.hm || "--:--"}</code> ${esc(e.t)} · <b>${e.a >= 0 ? "+" : "−"}${fmt(Math.abs(e.a))}</b>`);
     const cnt = d.count ? `\nSanaldi: <b>${fmt(d.count.counted)}</b> · ${d.count.diff ? `farq ${sgn(d.count.diff)} 🔴${d.count.note ? ` (izoh: «${esc(d.count.note)}»)` : ""}` : "mos 🟢"}` : es.length ? "\n⚠ sanalmagan" : "";
-    const text = `📅 <b>${dayLabel(date)} · ${NAME[line]} naqd</b>\n${lines.length ? lines.join("\n") : "Yozuv yo'q."}${es.length > offset + 15 ? `\n… yana ${es.length - offset - 15} ta` : ""}\n\nErtalab ${fmt(d.open)} → kerak <b>${fmt(d.count ? d.count.expected : d.expected)}</b>${cnt}${canBack(date) ? "" : "\n<i>Eski kun — yozuvni faqat UVIX ilovasidan qo'shasiz.</i>"}`;
+    const text = `📅 <b>${dayLabel(date)} · ${NAME[line]} naqd</b>\n${lines.length ? lines.join("\n") : "Yozuv yo'q."}${es.length > offset + 15 ? `\n… yana ${es.length - offset - 15} ta` : ""}\n\nErtalab ${fmt(d.open)} → kerak <b>${fmt(d.count ? d.count.expected : d.expected)}</b>${cnt}${date < closedTill(list("uvix:transfers"), line) ? `\n🔒 ${monthName(date)} yopilgan. Yozuv shu oyda qoladi, keyingi oy o'zgarmaydi.` : ""}${canBack(date) ? "" : "\n<i>Eski kun — yozuvni faqat UVIX ilovasidan qo'shasiz.</i>"}`;
     const rows = [];
     if (es.length > offset + 15) rows.push([btn(`Yana ${Math.min(15, es.length - offset - 15)} ta ›`, `cal:y:${line}:${date}:${offset + 15}`)]);
-    if (canBack(date)) rows.push([btn("➖ Rasxod shu kunga", `cal:a:o:${line}:${date}`), btn("➕ Prixod shu kunga", `cal:a:i:${line}:${date}`)]);
+    if (canBack(date) && !(emp && locked(emp, date))) rows.push([btn("➖ Rasxod shu kunga", `cal:a:o:${line}:${date}`), btn("➕ Prixod shu kunga", `cal:a:i:${line}:${date}`)]);
     rows.push([btn("‹ Kalendar", `cal:m:${line}:${ymOf(date)}`)]);
     return { text, rows };
   }
@@ -931,7 +951,10 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       .sort((a, b) => (a.date === b.date ? String(b.createdAt).localeCompare(String(a.createdAt)) : a.date.localeCompare(b.date)));
     const rec = counts[0];
     if (!rec) return null;
-    const without = all.filter((r) => r !== rec);
+    // Yopilgan oyga yozilgan yozuv keyingi oyning sanashiga tegmaydi
+    if (activeCloses(all, line).some((c) => { const b = nextMonth1(c.month); return date < b && rec.date >= b; })) return null;
+    // Sanalgan pulda o'sha paytdagi kassa bor edi (oy yopilishidan oldin sanalgan bo'lsa — oldingi oy puli bilan)
+    const without = asOf(all.filter((r) => r !== rec), String(rec.createdAt || ""));
     const exp = cashDay(list("uvix:orders"), list("uvix:transactions"), without, line, rec.date).expected;
     if (rec.expected === exp) return rec;
     rec.expected = exp; rec.diff = rec.counted - exp; rec.reconciledAt = now().toISOString();
@@ -950,11 +973,12 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     if (p[1] === "n") return;
     if (p[1] === "m") return editOrSay(chatId, msgId, kassaView(emp, p[2], p[3]));
     if (!linesOf(emp).includes(p[p[1] === "a" ? 3 : 2])) return;
-    if (p[1] === "d") return editOrSay(chatId, msgId, dayView(p[2], p[3]));
-    if (p[1] === "y") return editOrSay(chatId, msgId, dayView(p[2], p[3], Number(p[4]) || 0));
+    if (p[1] === "d") return editOrSay(chatId, msgId, dayView(p[2], p[3], 0, emp));
+    if (p[1] === "y") return editOrSay(chatId, msgId, dayView(p[2], p[3], Number(p[4]) || 0, emp));
     if (p[1] === "a") {
       const [, , kind, line, date] = p;
       if (!canBack(date)) return say(chatId, "Eski kun — yozuvni faqat UVIX ilovasidan qo'shasiz.");
+      if (locked(emp, date)) return say(chatId, `🔒 ${lockText(date)}.`);
       dateCtx.set(chatId, { date, line, until: Date.now() + 10 * 60 * 1000 });
       return kind === "o" ? showOut(chatId, date) : showIn(chatId, emp, date);
     }
@@ -1042,7 +1066,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     try {
       if (d.kind === "expense") { const tx = recordExpense({ line: d.line, amount: d.amount, note: d.note, category: d.category, subcategory: d.subcategory, user: emp, date: d.date, employeeId: d.employeeId }); r = { kind: "exp", id: tx.id, line: d.line, amount: d.amount }; }
       else if (d.kind === "income") { const rec = recordIncome({ line: d.line, amount: d.amount, note: d.note, user: emp, date: d.date }); r = { kind: "inc", id: rec.id, line: d.line, amount: d.amount }; }
-      else { const x = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti", d.date); r = { kind: "pay", id: x.payment.id, paymentId: x.payment.id, orderId: x.order.id, orderNumber: x.order.orderNumber, customer: x.order.customer, due: x.due, line: d.line || lineOfOrder(x.order), amount: d.amount }; }
+      else { mustOpen(emp, d.date); const x = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti", d.date); r = { kind: "pay", id: x.payment.id, paymentId: x.payment.id, orderId: x.order.id, orderNumber: x.order.orderNumber, customer: x.order.customer, due: x.due, line: d.line || lineOfOrder(x.order), amount: d.amount }; }
       if (d.date) { r.date = d.date; reconcile(r.line, d.date); }
     } catch (err) { return say(chatId, `❌ Saqlanmadi: ${esc(err.message)}`); }
     touch(emp, r.kind === "pay" ? null : r.line, d.tplId, d.amount);
@@ -1107,6 +1131,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       if (!r || r.empId !== emp.id || Date.now() - r.at > UNDO_MS) { await say(chatId, "Bu yozuvni endi bot orqali o'zgartirib bo'lmaydi (5 daqiqa o'tdi). Ilovadan o'zgartiring."); return true; }
       if (parts[1] === "u") {
         try {
+          mustOpen(emp, r.date);
           if (r.kind === "exp") { const raw = getStmt.get("uvix:transactions")?.value || "[]"; const txs = list("uvix:transactions"); const t = txs.find((x) => x && x.id === r.id); if (t) { for (const x of t.splitGroup ? txs.filter((y) => y && !y.deletedAt && y.splitGroup === t.splitGroup) : [t]) { x.deletedAt = now().toISOString(); x.deletedBy = emp.name; } const next = write("uvix:transactions", txs); try { onExpensesWritten(raw, next); } catch { /* */ } } }
           else if (r.kind === "inc") { const all = list("uvix:transfers"); const t = all.find((x) => x && x.id === r.id); if (t) { t.deletedAt = now().toISOString(); t.deletedBy = emp.name; write("uvix:transfers", all); } }
           else quotes.undoCashPayment(r.orderId, r.paymentId, emp);
@@ -1376,6 +1401,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
       sessions.delete(chatId);
       try {
         if (d.kind === "pay") {
+          mustOpen(emp, d.date);
           const r = quotes.payOrderCash(d.orderId, d.amount, emp, "Kassa boti", d.date);
           if (d.date) reconcile(d.line, d.date);
           await say(chatId, `✅ Yozildi · ${NAME[d.line]} naqd · Kirim <b>${fmt(d.amount)}</b>\n${esc(r.order.orderNumber)} · ${esc(r.order.customer)} — qarz qoldi ${fmt(r.due)}\nKassada bo'lishi kerak: <b>${fmt(day(d.line).expected)}</b>`);
@@ -1479,7 +1505,14 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   app.get("/api/kassa/ask/:id", requireAuth, askRoute((req, emp) => ask.forPick(String(req.params.id), emp)));
   app.post("/api/kassa/ask/:id/pick", requireAuth, askRoute(async (req, emp) => { await ask.doPick(String(req.params.id), emp, req.body?.v); return { ok: true }; }));
   // Mini-ilova (/tg/kassa): shu qoidalar bilan yozadi
-  const cashApp = registerCashApp(app, { requireAuth, atomic, list, readJson, now, today, canBack, backDays: BACK_DAYS, canCash, empOfReq, linesOf, lineFor, NAME, activeEmps, readEmployees: () => readEmployees() || [], monthPay, monthName, day, dayEntries, guessCategory, keywords, recordExpense, dropTx, reconcile, touch, audit, fmt, esc, chatOfEmp, avatars, ask,
+  // Oldingi oy hali yopilmagan bo'lsa, shu kassada undan o'tib turgan naqd (rahbarga, ilovaning bosh ekranida)
+  const prevOpen = (line) => {
+    const tr = list("uvix:transfers"), month = addMonth(ymOf(today()), -1), b = nextMonth1(month), s = pulStart(tr);
+    if (closedTill(tr, line) >= b || s >= b) return null;
+    const sum = computeKassa(list("uvix:orders"), list("uvix:transactions"), tr, { to: endOf(month) })[line].naqd.bal;
+    return sum ? { month, name: monthName(month), sum } : null;
+  };
+  const cashApp = registerCashApp(app, { requireAuth, atomic, list, readJson, now, today, canBack, backDays: BACK_DAYS, canCash, empOfReq, linesOf, lineFor, NAME, activeEmps, readEmployees: () => readEmployees() || [], monthPay, monthName, day, dayEntries, guessCategory, keywords, recordExpense, dropTx, reconcile, touch, audit, fmt, esc, chatOfEmp, avatars, ask, closedNote, prevOpen,
     localDate: (iso) => localNow(new Date(iso)).date, localHm: (iso) => localNow(new Date(iso)).hm,
     closeMsg: (chatId, msgId, text) => bot.api("editMessageText", { ...dest(chatId), message_id: msgId, text, parse_mode: "HTML" }).catch(() => {}),
     endSession: (chatId, id) => { if (sess(chatId)?.step === "ask" && sess(chatId).draft.id === id) sessions.delete(chatId); } });
