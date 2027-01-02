@@ -1,6 +1,7 @@
 // Oylik → xodim: «Bog'lash» yozadigani, «Kimga qancha berildi» jami, qaytarish
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { setWorker, wageGroups, wageStaff } from "../../frontend/src/lib/wages.js";
 const tx = (id, o = {}) => ({ id, type: "chiqim", date: "2026-12-10", amount: 100, category: "Xodimlar", subcategory: "Oylik", paymentType: "naqd", line: "common", ...o });
 test("bog'lash: xodim va yo'nalishi yoziladi, pul chiqqan hamyon o'zgarmaydi; yechilsa asl yo'nalish qaytadi", () => {
@@ -21,4 +22,10 @@ test("izohda ismi borlari tepada, o'chirilgani ko'rinmaydi", () => {
   assert.deepEqual(l.map((e) => [e.id, e.named]), [["2", true], ["1", false]]);
   const two = [{ id: "1", name: "Ali Valiyev" }, { id: "2", name: "Ali Karimov" }];
   assert.deepEqual([wageStaff(two, { note: "Ali oylik" }).map((e) => e.named), wageStaff(two, { note: "Ali Karimov oylik" })[0].id], [[false, false], "2"]);
+});
+test("bot va Pul bir xil jami beradi", () => {
+  const { monthPay } = createRequire(import.meta.url)("../../backend/cash-pay.js");
+  const txs = [tx("1", { employeeId: "a" }), setWorker(tx("2", { paymentType: "karta", amount: 50 }), { id: "a", role: "manager", line: "UVONYX" }), tx("3", { amount: 7 }), tx("4", { category: "Ijara", employeeId: "a" }), tx("5", { deletedAt: "x", employeeId: "a" })];
+  const bot = monthPay(txs, "2026-12"), pul = wageGroups(txs.map((src) => ({ src, amount: src.amount })), []);
+  assert.deepEqual([bot.by.get("a").total, bot.none.length], [150, 1]); assert.deepEqual([pul.list[0].sum, pul.none.length], [150, 1]);
 });

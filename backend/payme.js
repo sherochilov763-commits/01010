@@ -2,7 +2,7 @@
 //   GET  /api/payme/access    → { see } — menyuda ko'rinadimi
 //   GET  /api/payme           → { cards, rows: [{…, st, pul}], only, who, edit, last } — har karta alohida, sverka shu yerda hisoblanadi
 //   POST /api/payme/import    { card, rows, skipped } — takror to'lov ikki marta yozilmaydi;  POST /api/payme/import/undo — oxirgi yuklashni qaytarish
-//   PUT  /api/payme/kind      { ids, kind, who? } — who: pul oluvchi nomi, uning keyingi to'lovlari ham shu turda (o'zi aniqlanmaganlari);  PUT /api/payme/agree { id, on };  PUT /api/payme/who { who }
+//   PUT  /api/payme/kind      { ids, kind, note?, who? } — who: pul oluvchi nomi, uning keyingi to'lovlari ham shu turda (o'zi aniqlanmaganlari);  PUT /api/payme/agree { id, on };  PUT /api/payme/who { who }
 //   POST /api/payme/to-pul    { ids };  POST /api/payme/from-pul { id }
 // Excel to'lovlari Pul, Rasxod va Hisobotga O'ZICHA qo'shilmaydi: Pulga faqat rahbar «Pulga qo'shish»ni bossa o'tadi (source: "payme").
 //   POST /api/payme/to-expense { items: [{ id, category, subcategory, free }], line } — mos kelgan chiqimlar Pulga RASXOD bo'lib yoziladi (02.01.2027)
@@ -13,7 +13,9 @@
 const crypto = require("crypto");
 const KEY = "uvix:cardPayme", TX_KEY = "uvix:transactions", CARD_KEY = "uvix:cardTx", MAX_ROWS = 20000, MAX_TX = 5000;
 const OWN = ["8313", "6305"]; // doim ko'rinadigan kartalar; boshqasi — Exceli yuklangan bo'lsa
-const KINDS = ["kraska", "material", "oylik", "taksi", "ai", "reklama", "dokon", "boshqa", "naqd", "konv"];
+const KINDS = ["kraska", "material", "oylik", "taksi", "ai", "reklama", "dokon", "boshqa", "naqd", "konv", "rahbar", "yon", "qarz", "bank"];
+const NEEDS = ["rahbar", "yon", "qarz"]; // kim va nima uchunligi yozilmasa saqlanmaydi; odamga eslab ham qolinmaydi — har safar sababi boshqa
+const APART = ["naqd", "konv", "yon", "qarz"]; // sarfga kirmaydi (frontend isApart bilan bir xil)
 const NEAR = 15, DAY = 1440; // daqiqa
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
 const tash = (iso) => new Date(new Date(iso).getTime() + 5 * 3600e3).toISOString(); // Toshkent vaqti
@@ -64,7 +66,7 @@ function spansOf(loads, no) {
 
 function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireAdmin, readEmployees }) {
   const json = (k, fb) => { try { return JSON.parse(getStmt.get(k)?.value || "null") ?? fb; } catch { return fb; } };
-  const read = () => { const v = json(KEY, {}) || {}; return { rows: Array.isArray(v.rows) ? v.rows : [], skipped: Array.isArray(v.skipped) ? v.skipped : [], kinds: v.kinds || {}, agreed: v.agreed || {}, map: v.map || {}, cats: v.cats || {}, rules: v.rules || {}, who: v.who || "me", owner: v.owner || null, loads: Array.isArray(v.loads) ? v.loads : [] }; };
+  const read = () => { const v = json(KEY, {}) || {}; return { rows: Array.isArray(v.rows) ? v.rows : [], skipped: Array.isArray(v.skipped) ? v.skipped : [], kinds: v.kinds || {}, agreed: v.agreed || {}, map: v.map || {}, cats: v.cats || {}, rules: v.rules || {}, notes: v.notes || {}, who: v.who || "me", owner: v.owner || null, loads: Array.isArray(v.loads) ? v.loads : [] }; };
   const write = (s) => upsertStmt.run(KEY, JSON.stringify(s));
   const card = () => { const v = json(CARD_KEY, {}) || {}; return { ...v, items: Array.isArray(v.items) ? v.items : [], cards: v.cards || {} }; };
   const sees = (u, s = read()) => {
@@ -95,7 +97,7 @@ function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireA
     const cards = shown.map((no) => {
       const rows = s.rows.filter((r) => r.card === no), list = inCard(c, no);
       const spans = spansOf(s.loads, no), r = compare(rows, list, s.agreed, spans); let miss = 0;
-      for (const x of rows) { const q = r.st.get(x.id); if (q.st === "miss") miss++; const e = admin && q.t && !x.in ? expState(q.t, x, live, own) : null; if (e?.k === "free" && q.st !== "diff") open.push(q.t); out.push({ ...x, kind: s.kinds[x.id] || null, st: q.st, pul: q.t ? lite(q.t) : null, ...(e ? { exp: e } : {}), ...(s.cats[x.id] ? { cat: s.cats[x.id] } : {}) }); }
+      for (const x of rows) { const q = r.st.get(x.id); if (q.st === "miss") miss++; const e = admin && q.t && !x.in ? expState(q.t, x, live, own) : null; if (e?.k === "free" && q.st !== "diff") open.push(q.t); out.push({ ...x, kind: s.kinds[x.id] || null, note: s.notes[x.id] || "", st: q.st, pul: q.t ? lite(q.t) : null, ...(e ? { exp: e } : {}), ...(s.cats[x.id] ? { cat: s.cats[x.id] } : {}) }); }
       for (const t of r.only) only.push({ ...lite(t), card: no });
       return { card: no, name: c.cards[no]?.name || "", n: rows.length, miss, spans };
     });
@@ -134,13 +136,15 @@ function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireA
     const s = read(), c = card(), l = s.loads.at(-1); if (!l) return bad(res, "Qaytaradigan yuklash yo'q");
     const gone = s.rows.filter((r) => r.b === l.b), ids = new Set(c.items.map((t) => t.id));
     if (gone.some((r) => ids.has(txId(r.id)))) return bad(res, "Bu fayldan Pulga qo'shilgan to'lov bor. Avval ularni Puldan qaytaring", 409);
-    s.rows = s.rows.filter((r) => r.b !== l.b); for (const r of gone) { delete s.kinds[r.id]; delete s.agreed[r.id]; delete s.cats[r.id]; }
+    s.rows = s.rows.filter((r) => r.b !== l.b); for (const r of gone) { delete s.kinds[r.id]; delete s.agreed[r.id]; delete s.cats[r.id]; delete s.notes[r.id]; }
     s.loads.pop(); write(s); send(req, res, { removed: gone.length });
   }));
   app.put("/api/payme/kind", ...edit, atomic.route((req, res) => {
     const s = read(), { kind, who } = req.body || {}, ids = new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).slice(0, 2000).map(String)), rows = s.rows.filter((r) => ids.has(r.id) && !r.in);
     if (!KINDS.includes(kind) || !rows.length || rows.length !== ids.size || (who != null && !rows.every((r) => r.n === who))) return bad(res, "To'lov yoki tur topilmadi");
-    for (const r of rows) s.kinds[r.id] = kind;
+    const note = clip(req.body?.note, 200);
+    if (NEEDS.includes(kind) && (!note || who)) return bad(res, note ? "Bu tur odamga eslab qolinmaydi" : "Avval izoh yozing: kim va nima uchun");
+    for (const r of rows) { s.kinds[r.id] = kind; if (note) s.notes[r.id] = note; else delete s.notes[r.id]; }
     if (who) { const m = new Map(Object.entries(s.rules)); m.delete(who); if (kind !== "boshqa") m.set(who, kind); s.rules = Object.fromEntries(m); }
     write(s); send(req, res, { marked: rows.length });
   }));
@@ -193,7 +197,7 @@ function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireA
       const rows = s.rows.filter((r) => r.card === no), { st } = compare(rows, inCard(c, no), s.agreed, spansOf(s.loads, no));
       for (const r of rows) {
         const w = want.get(r.id), q = st.get(r.id); if (!w || r.in || !q.t || q.st === "diff" || expState(q.t, r, live, own).k !== "free") continue;
-        const k = String(r.k || "").toLowerCase(), kind = s.kinds[r.id]; if (kind ? kind === "naqd" || kind === "konv" : k === "наличные" || k === "конвертация") continue; // naqdga olingan pul rasxod emas
+        const k = String(r.k || "").toLowerCase(), kind = s.kinds[r.id]; if (kind ? APART.includes(kind) : k === "наличные" || k === "конвертация" || /\bqarz/i.test(r.c || "")) continue; // naqdga olingan, qarz va boshqa yo'nalish puli rasxod emas
         const v = catOk(w); if (v.category) go.push({ r, t: q.t, w, v });
       }
     }
@@ -201,7 +205,7 @@ function registerPayme(app, { atomic, getStmt, upsertStmt, requireAuth, requireA
     for (const { r, t, w, v } of go) {
       if (sim.has(t.id) && w.free !== true) continue; // Pulda o'xshashi bor — «boshqa rasxod» demaguncha yozilmaydi
       const tx = { id: crypto.randomUUID(), createdBy: who, createdAt: at, type: "chiqim", date: tash(t.at).slice(0, 10), paymentType: "karta", paidFrom: "UVIXPRINT", source: "payme", paymeId: r.id, ...v, line, amount: Math.round(t.amount),
-        note: `${[r.c, r.n || t.merchant].filter(Boolean).join(" · ") || "Karta"}${t.card ? ` · karta ••${t.card}` : ""}` };
+        note: `${[s.notes[r.id] || r.c, r.n || t.merchant].filter(Boolean).join(" · ") || "Karta"}${t.card ? ` · karta ••${t.card}` : ""}` };
       Object.assign(t, { txId: tx.id, txIds: [tx.id], label: [v.category, v.subcategory].filter(Boolean).join(" / "), updatedAt: at, updatedBy: who }); made.push(tx);
     }
     if (!made.length) return bad(res, "O'tkazadigan to'lov yo'q: hammasi Pulda yozilgan yoki holati o'zgargan", 409);

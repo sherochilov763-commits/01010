@@ -101,7 +101,7 @@ function normMerchant(m) { return String(m || "").toLowerCase().replace(/,?\s*(u
 const rid = () => require("crypto").randomBytes(6).toString("hex") + Date.now().toString(36).slice(-4);
 
 // ---------------- Saqlash va API ----------------
-module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey, requireAuth, requireAdmin, bots: crmBots, cardBot, cardLogin, cardSlots: slotsIn, readCreds }) {
+module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey, requireAuth, requireAdmin, bots: crmBots, cardBot, cardLogin, cardSlots: slotsIn, readCreds, onOut = null }) {
   // crmBots: [{ line, bot }] — CRM chatlari uchun ulangan Telegram akkauntlar (ular orqali ham CardXabar o'qiladi)
   // Karta uchun alohida shaxsiy akkauntlar (171): cardSlots — [{ id: "CARD", bot, login }, { id: "CARD2", bot, login }]
   //   (eski: cardBot / cardLogin — bitta slot "CARD"). Sessiya: CARD → uvix:cardTgSession, CARD2 → uvix:cardTgSession:CARD2
@@ -179,8 +179,11 @@ module.exports = function registerCardFeed(app, { getStmt, upsertStmt, deleteKey
       try {
         const state = read();
         state.meta[line] = { ...(state.meta[line] || {}), chatId: m.chatId, name: m.name, found: true, lastMsgAt: m.date };
+        const had = new Set(state.items.map((x) => x.id));
         ingest(state, line, m.chatId, [m]);
         write(state);
+        // Yangi chiqim — kassa boti «Bu nima uchun?» deb so'raydi (yashirilgan karta va qoidasi borlar so'ralmaydi)
+        if (onOut) for (const it of state.items.filter((x) => !had.has(x.id) && x.dir === "out" && !x.auto && !state.cards?.[x.card]?.hidden)) Promise.resolve(onOut({ ...it })).catch((e) => console.error("Karta savoli:", e.message));
       } catch (e) { console.error("CardXabar xabarini saqlashda xato:", e.message); }
     };
   }

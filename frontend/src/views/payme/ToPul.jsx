@@ -9,7 +9,7 @@ const INFO = {
   go: ["O'tkazishga tayyor", "", "#1f7a4d"], type: ["Turi aniq emas", "Kategoriyasini tanlasangiz, tayyorlar qatoriga o'tadi", "#e0a800"],
   sim: ["Pulda o'xshashi bor", "Summasi teng rasxod oldin qo'lda yozilgan. O'shami yoki boshqami, ayting", "#e2502b"],
   miss: ["Karta xabari kelmagan", "Avval Pulga qo'shilsa, keyin o'tkazsa bo'ladi", "#d6247f"], diff: ["Summasi boshqa", "Bitta to'lov ekanini tasdiqlasangiz, Puldagi summa bilan yoziladi", "#8257e0"],
-  busy: ["Shaxsiy, buyurtma yoki o'chirilgan", "Pulda boshqa joyga belgilangan", "#5f7387"], apart: ["Naqd pul va konvertatsiya", "Bu rasxod emas, o'tkazilmaydi", "#3c4f66"],
+  busy: ["Shaxsiy, buyurtma yoki o'chirilgan", "Pulda boshqa joyga belgilangan", "#5f7387"], apart: ["Sarfga kirmaydi", "Naqd, konvertatsiya, qarz va boshqa yo'nalish puli: rasxod emas, o'tkazilmaydi", "#3c4f66"],
   sent: ["Shu yerdan o'tgan", "", "#1f5fd6"], had: ["Pulda oldin yozilgan", "Tegilmaydi", "#8793a3"],
 };
 const WHY = { personal: "Shaxsiy deb belgilangan", order: "Buyurtmaga bog'langan", deleted: "Rasxodi Pulda o'chirilgan" };
@@ -41,7 +41,7 @@ export function ToPul({ rows, data, categories, busy, act, setCat, som, add, dl,
   const all = GROUPS.flatMap((k) => g[k]), pick = g.go.filter((r) => !off.has(r.id)), kinds = Object.keys(KINDS).filter((k) => !isApart(k) && rows.some((r) => !r.in && r.kd === k));
   const flip = (set, v) => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); return n; };
   const sorted = (l) => [...l].sort((a, b) => (b.d + b.t).localeCompare(a.d + a.t));
-  const title = (r) => r.c || r.n || "Izohsiz", under = (r) => [r.c ? r.n : "", KINDS[r.kd]?.[0]].filter(Boolean).join(" · ");
+  const title = (r) => r.note || r.c || r.n || "Izohsiz", under = (r) => [r.note || r.c ? r.n : "", KINDS[r.kd]?.[0]].filter(Boolean).join(" · ");
   const go = () => act("exp", "to-expense", "POST", { line, items: pick.map((r) => ({ id: r.id, ...r.cat, ...(free.has(r.id) ? { free: true } : {}) })) }, (x) => { setAsk(false); setLast(x.ids); onTxRefresh?.(); showToast?.(`${x.added} ta rasxod Pulga yozildi`); });
   const undo = (ids) => act("undo", "from-expense", "POST", { ids }, (x) => { setLast(null); onTxRefresh?.(); showToast?.(`${x.removed} ta rasxod Puldan qaytarildi`); });
   const link = (r, txId) => act(r.id, "link-expense", "PUT", { id: r.id, txId }, () => showToast?.(txId ? "O'sha rasxod bilan bog'landi" : "Qayta ochildi"));
