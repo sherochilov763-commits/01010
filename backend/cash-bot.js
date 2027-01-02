@@ -1460,6 +1460,7 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
     clearButtons: (chatId, msgId) => bot.api("editMessageReplyMarkup", { ...dest(chatId), message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {}),
     expenseBind, chats, ripAreas, avatars, transcribe, chatLink, chatOfEmp, nameScore: chatLink?.nameScore,
   });
+  if (quotes?.hooks) quotes.hooks.onPaid = (order, emp, chatId) => ask.askHas(chatId, emp, order.id);
   ask.init();
   const askRoute = (fn) => async (req, res) => {
     const emp = empOfReq(req);

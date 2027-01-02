@@ -18,7 +18,7 @@ function setup({ advancePct = 50 } = {}) {
   const app = { get: reg("GET"), put: reg("PUT"), post: reg("POST"), delete: reg("DELETE") };
   const sent = []; const handlers = []; const apiCalls = [];
   const bot = { sendToEmployee: async (id, text, extra) => { sent.push({ id, text, extra }); return true; }, onMessage: (fn) => handlers.push(fn), api: async (m, b) => { apiCalls.push({ m, b }); return {}; } };
-  registerQuotes(app, {
+  const q = registerQuotes(app, {
     getStmt: { get: (k) => (kv.has(k) ? { value: kv.get(k) } : undefined) }, upsertStmt: { run: (k, v) => kv.set(k, v) },
     readEmployees: () => EMPS, requireAuth: () => {}, requireAdmin: () => {}, requireStaff: () => {}, bot, now: () => new Date("2026-11-01T10:00:00Z"),
   });
@@ -27,7 +27,7 @@ function setup({ advancePct = 50 } = {}) {
     Promise.resolve(routes[key]({ body, params, user, can: () => true, lineScope: null }, res));
   });
   const read = (k) => JSON.parse(kv.get(k) || "null");
-  return { call, read, sent, handlers, apiCalls };
+  return { q, write: (k, v) => kv.set(k, JSON.stringify(v)), call, read, sent, handlers, apiCalls };
 }
 const ITEMS = [
   { id: "a", kind: "material", name: "Akril", calc: "m2", cur: "uzs", price: 100000, parts: [{ w: 1200, h: 600, n: 2 }, { w: 800, h: 400, n: 4 }] },
@@ -86,6 +86,11 @@ test("so'rov → Telegram tugmasi «Tasdiqlash» → buyurtma ochiladi (kiritgan
   assert.equal(o.createdBy, "Aziza"); assert.equal(o.approvedBy, "Admin"); assert.equal(o.agreementUzs, 608000);
   assert.equal(t.read("uvix:orderRequests")[0].status, "approved");
   assert.ok(t.apiCalls.some((c) => c.m === "editMessageText" && /Tasdiqlandi/.test(c.b.text)));
+  // Puli bilan so'ralgan zakaz tasdiqlansa — «Materiali bormi?» kassa botidan so'raladi
+  const asked = []; t.q.hooks.onPaid = (x, who, chat) => asked.push([x.payments[0].amount, who.id, chat]);
+  await t.call("POST /api/quotes/request", { body: { customer: "Yangi", items: ITEMS, payments: [{ amount: 100000, paymentType: "naqd" }] }, user: EMPS[1] }); await new Promise((ok) => setTimeout(ok, 10));
+  await h({ empId: "adm", chatId: "1", callback: { id: "q9", data: t.sent.filter((s) => s.id === "adm").at(-1).extra.reply_markup.inline_keyboard[0][0].callback_data, message: { message_id: 8, text: "" } } });
+  assert.deepEqual(asked, [[100000, "adm", "1"]]); t.write("uvix:orders", t.read("uvix:orders").slice(1));
   // Qayta bosish — ikkinchi buyurtma yo'q
   await h({ empId: "adm", chatId: "1", callback: { id: "q2", data: kb[0].callback_data, message: { message_id: 7, text: "" } } });
   assert.equal(t.read("uvix:orders").length, 1);

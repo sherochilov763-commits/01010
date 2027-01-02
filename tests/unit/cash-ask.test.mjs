@@ -199,6 +199,19 @@ test("«Materiali bormi?»: to'lovdan keyin bir xil savol; Bor → nechi pul; Ha
   t = mk({ matNone: { at: "x" } }); await pay(t, "Aziz Mebel"); assert.equal(t.matQ(), undefined);
   t = mk(); await pay(t, "Aziz Mebel"); await t.tap("Bor", "adm", t.matQ()); await t.say("taksi 30 000"); assert.ok(!ord(t).materialSum, "boshqa yozuv summa deb olinmaydi");
 });
+test("bir joyda berilgan javob hammasiga asos: CRMdagi javobni botdagi eski tugma va «Bekor» bosmaydi", async () => {
+  const pay = async (t) => { await t.say("+300 000"); await t.tap("Aziz Mebel"); await t.tap("Izohsiz"); }, ord = (t) => t.read("uvix:orders")[0], { setMaterial } = breq("./order-material.js");
+  const mk = () => setup({ "uvix:orders": [O("a", "Aziz Mebel", 900000)] }), crm = (t, body, at = "2099-01-01T00:00:00Z") => { const os = t.read("uvix:orders"); setMaterial(os[0], body, { by: "CRM", at }); t.set("uvix:orders", os); };
+  for (const [body, re] of [[{ state: "none" }, /kerak emas/], [{ state: "sum", amount: 600000 }, /600 000/], [{ state: "has" }, /summasi keyin/]]) {
+    for (const label of ["Yo'q", "Bor"]) {
+      const t = mk(); await pay(t); const q = t.matQ(); crm(t, body); const was = JSON.stringify(ord(t));
+      await t.tap(label, "adm", q); assert.match(t.last().text, /javob berilgan/); assert.match(t.last().text, re); assert.equal(JSON.stringify(ord(t)), was);
+      await pay(t); assert.equal(t.msgs.filter((m) => /materiali bormi\?/.test(m.text || "")).length, 1, "boshqa joyda javob berilgan — qayta so'ralmaydi");
+    }
+  }
+  let t = mk(); await pay(t); await t.tap("Bor", "adm", t.matQ()); crm(t, { state: "none" }); await t.say("600 000"); assert.ok(ord(t).matNone && !ord(t).materialSum); assert.match(t.last().text, /javob berilgan/); // summa yozilayotganda CRMda javob berildi
+  t = mk(); await pay(t); await t.tap("Yo'q", "adm", t.matQ()); crm(t, { state: "sum", amount: 5 }); await t.tap("Bekor"); assert.equal(ord(t).materialSum, 5); assert.match(t.last().text, /bekor qilinmadi/);
+});
 test("material summasi yozilgan ishga xarid bog'lansa — ikki marta sanalmaydi; summasi yo'q bo'lsa kechqurun so'raladi", async () => {
   const { materialOf } = breq("./order-material.js"), t = setup({ "uvix:orders": [O("a", "Aziz Mebel", 0, { materialSum: 600000, matHas: { at: "2026-12-09T10:00:00Z" } })] });
   await t.say("450.000 material"); await t.tap("Aziz Mebel"); assert.deepEqual(materialOf(t.read("uvix:orders")[0], t.read("uvix:transactions")).sum, 450000);

@@ -30,8 +30,9 @@ export function MaterialAsk({ orders, transactions, onSaved, showToast }) {
     if (busy) return;
     setBusy(true); setErr("");
     try {
-      onSaved((await saveOrderMaterial(id, body)).order); skip();
-      showToast?.(text, async () => { try { onSaved((await saveOrderMaterial(id, { state: "wait" })).order); } catch (e) { showToast?.(e.message); } });
+      const r = await saveOrderMaterial(id, { ...body, ask: true }); onSaved(r.order); skip();
+      if (r.answered) { showToast?.(`Javob berilgan: ${r.answered}`); setBusy(false); return; }
+      showToast?.(text, async () => { try { const u = await saveOrderMaterial(id, { state: "wait", seen: r.order.matAt }); onSaved(u.order); if (u.answered) showToast?.(`Bekor qilinmadi: ${u.answered}`); } catch (e) { showToast?.(e.message); } });
     } catch (e) { setErr(e.message || "Saqlanmadi"); }
     setBusy(false);
   }

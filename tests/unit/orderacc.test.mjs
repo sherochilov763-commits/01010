@@ -60,6 +60,10 @@ test("CRMdagi material javobi: bor, summa, kerak emas, qaytarish; xarid bog'lang
   put({ state: "has" }); assert.deepEqual([mat().mat, mat().has], ["wait", true]); put({ state: "sum", amount: 600000 }); assert.deepEqual([mat().mat, mat().material, mat().linked], ["set", 600000, false]);
   put({ state: "none" }); assert.deepEqual([mat().mat, mat().material], ["none", 0]); put({ state: "wait" }); assert.deepEqual([mat().mat, mat().has], ["wait", false]);
   assert.deepEqual([put({ state: "sum", amount: 0 }).code, put({ state: "x" }).code, put({ state: "none" }, "b").code, put({ state: "none" }, "yo'q").code], [400, 400, 409, 404]);
+  // Savol kartasi: bu orada botda javob berilgan bo'lsa bosmaydi; «Bekor» ham keyingi javobni o'chirmaydi
+  put({ state: "sum", amount: 9 }); const late = put({ state: "none", ask: true }); assert.deepEqual([late.code, late.d.answered, o().materialSum, !!o().matNone], [200, "material 9", 9, false]);
+  assert.ok(put({ state: "wait", seen: "eski" }).d.answered); assert.equal(o().materialSum, 9); assert.ok(!put({ state: "wait", seen: o().matAt }).d.answered); assert.equal(o().materialSum, 0);
+  assert.equal(put({ state: "none", ask: true }).d.answered, undefined); assert.ok(o().matNone); put({ state: "wait" });
   const [s] = mergeOrderState([{ id: "a", materialSum: 0, note: "n" }], [{ id: "a", materialSum: 7, matHas: { at: "1" }, matAt: "2" }]); assert.deepEqual([s.materialSum, s.matHas, s.note], [7, { at: "1" }, "n"]);
 });
 

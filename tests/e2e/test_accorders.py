@@ -119,6 +119,13 @@ async def main():
         await T("mat-yes").click(); await T("mat-sum").fill("700000"); await T("mat-save").click(); await d.wait_for_timeout(900); nw = next(x for x in orders(adm) if x["customer"] == "Jasur Mebel" and x["agreementUzs"] == 4000000)
         ok("javob zakazga yozildi, savol yopildi", nw.get("materialSum") == 700000 and bool(nw.get("matHas")) and await T("mat-ask").count() == 0, nw)
         ok("Pulda chiqim yozilmadi", not any(x.get("relatedOrderId") == nw["id"] for x in json.loads(dbget("uvix:transactions"))))
+        # Zakaz puli bilan birga ochilsa ham so'raladi; boshqa joyda berilgan javobni karta bosmaydi
+        await T("new-order").first.click(); await d.wait_for_timeout(900); await T("no-name").fill("Pulli Yangi"); await T("no-title").fill("Kovrik"); await T("no-sum").fill("500000"); await d.locator("[data-no-basis=paid]").click(); await T("no-got").fill("300000"); await T("no-save").click(); await d.wait_for_timeout(1800)
+        ok("zakaz puli bilan ochilganda «Materiali bormi?»", await T("mat-ask").count() == 1 and "Pulli Yangi" in await T("mat-ask").inner_text())
+        pn = lambda: next(x for x in orders(adm) if x["customer"] == "Pulli Yangi")
+        await T("mat-yes").click(); await T("mat-sum").fill("90000"); api(f"/api/orders/{pn()['id']}/material", {"state": "none"}, adm, "PUT")
+        if await T("mat-save").count(): await T("mat-save").click()
+        await d.wait_for_timeout(1200); ok("boshqa joyda berilgan javob asos bo'lib qoldi", bool(pn().get("matNone")) and not pn().get("materialSum") and await T("mat-ask").count() == 0, pn())
         await d.locator("[data-open-order='UV-270109-001']").click(); await d.wait_for_timeout(900)
         ok("«To'liq ochish» — o'ng panel", await T("customer-groups").get_attribute("data-mode") in ("compact", "cards") and await d.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         await d.screenshot(path=OUT + "acc_panel.png")
