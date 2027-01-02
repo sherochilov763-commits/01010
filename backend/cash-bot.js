@@ -97,17 +97,39 @@ function guessCategory(note, cats, kw) {
   for (const [re, c, s] of CAT_RULES) if (re.test(note || "") && has(c)) return { category: c, subcategory: s };
   return { category: "Boshqa", subcategory: "Boshqa" };
 }
-// «+1 200 000 izoh», «-45 000 taksi», «+500k Aziz», «+1.5 mln»
-function parseEntry(text) {
-  const m = /^\s*([+\-−–])\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(k|ming|mln|million)?\b\s*(.*)$/is.exec(String(text || ""));
-  if (!m) return null;
-  let n = Number(m[2].replace(/\s/g, "").replace(",", "."));
-  const mult = /^k|ming/i.test(m[3] || "") ? 1000 : /^mln|million/i.test(m[3] || "") ? 1e6 : 1;
+// Yozilgan son → so'm: «1 200 000», «1.500.000», «600,000» (nuqta/vergul — minglik ajratkich), «1.5 mln», «1,5 mln», «45 ming», «500k».
+// Birliksiz kasr («1.5») — tushunarsiz: 0 (2 so'm deb yozib qo'yilmasin)
+function readSum(num, unit) {
+  const t = String(num || "").replace(/\s/g, "").replace(/[.,]+$/, "");
+  const mult = /^(mln|million)/i.test(unit || "") ? 1e6 : /^(k|ming)/i.test(unit || "") ? 1000 : 1;
+  let n;
+  if (/^\d+$/.test(t)) n = Number(t);
+  else if (mult !== 1e6 && /^\d+([.,]\d{3})+$/.test(t)) n = Number(t.replace(/[.,]/g, ""));
+  else if (mult === 1e6 && /^\d+([.,]\d{3}){2,}$/.test(t)) n = Number(t.replace(/[.,]/g, ""));
+  else if (/^\d+([.,]\d{3})+[.,]\d{1,2}$/.test(t)) n = Number(t.replace(/[.,]\d{1,2}$/, "").replace(/[.,]/g, "")); // «1.500.000,00» — tiyin tashlanadi
+  else if (/^\d+[.,]\d+$/.test(t) && (mult > 1 || Number(t.replace(",", ".")) >= 100)) n = Number(t.replace(",", "."));
+  else return 0;
   n = Math.round(n * mult);
-  if (!(n > 0) || n > 10_000_000_000) return null;
-  return { in: m[1] === "+", amount: n, note: m[4].trim().slice(0, 200) };
+  return n > 0 && n <= 10_000_000_000 ? n : 0;
 }
-const parseAmount = (text) => { const d = String(text || "").replace(/[^\d]/g, ""); const n = Number(d); return d && n > 0 && n <= 10_000_000_000 ? n : 0; };
+// «+1 200 000 izoh», «-45 000 taksi», «+500k Aziz», «+1.5 mln», «+600.000 so'm»
+const ENTRY_RE = /^\s*([+\-−–])\s*(\d[\d\s]*(?:[.,]\d[\d\s]*)*[.,]?)\s*(k|ming|mln|million)?(?![\p{L}\d])\s*(.*)$/isu;
+function parseEntry(text) {
+  const m = ENTRY_RE.exec(String(text || ""));
+  if (!m) return null;
+  // «-12 000 2 ta non» — izoh boshidagi son summaga yopishmasin
+  const tail = !m[3] && m[4].trim() && /^(\d{1,3}(?:\s\d{3})+)\s(\d{1,2})\s*$/.exec(m[2]);
+  if (tail) { m[2] = tail[1]; m[4] = `${tail[2]} ${m[4]}`; }
+  const amount = readSum(m[2], m[3]);
+  if (!amount) return null;
+  return { in: m[1] === "+", amount, note: m[4].replace(/^(so['ʻ‘’`]?m|сум|uzs)(?![\p{L}])\.?\s*/iu, "").trim().slice(0, 200) };
+}
+// Faqat summa so'ralgan joyda: «600 000», «600.000 so'm», «1,5 mln», «45 ming»
+const parseAmount = (text) => {
+  const m = /^\D*?(\d[\d\s]*(?:[.,]\d[\d\s]*)*)\s*(k|ming|mln|million)?(?![\p{L}])/iu.exec(String(text || ""));
+  if (m) { const n = readSum(m[1], m[2]); if (n) return n; if (/[.,]/.test(m[1])) return 0; }
+  const d = String(text || "").replace(/[^\d]/g, ""); const n = Number(d); return d && n > 0 && n <= 10_000_000_000 ? n : 0;
+};
 function localNow(d = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
@@ -1558,5 +1580,6 @@ module.exports = function registerCashBot(app, { atomic = require("./atomic").pl
   return { handle, eveningTick, morningTick, morningText, checkRepeat, makePromise, recordCount, day, splitIncome, _sessions: sessions };
 };
 module.exports.parseEntry = parseEntry;
+module.exports.parseAmount = parseAmount;
 module.exports.guessCategory = guessCategory;
 module.exports.cleanKeywords = cleanKeywords;

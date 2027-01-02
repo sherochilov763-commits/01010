@@ -11,7 +11,7 @@ const breq = createRequire(path.resolve(here, "../../backend/package.json"));
 const registerQuotes = breq("./quotes.js");
 const registerCashBot = breq("./cash-bot.js");
 const calc = breq("./cash-calc.js");
-const { parseEntry, guessCategory } = registerCashBot;
+const { parseEntry, parseAmount, guessCategory } = registerCashBot;
 const { createChatLink } = breq("./chat-link.js");
 
 const EMPS = [
@@ -65,6 +65,17 @@ test("matn tahlili: +/− summa, izoh, ming/mln", () => {
   assert.deepEqual(guessCategory("taksi uyga"), { category: "Logistika", subcategory: "Taxi" });
   assert.deepEqual(guessCategory("benzin"), { category: "Logistika", subcategory: "Transport" });
   assert.deepEqual(guessCategory("non"), { category: "Boshqa", subcategory: "Boshqa" });
+});
+
+test("nuqta yoki vergul bilan yozilgan minglik summa 1000 marta kichrayib ketmaydi", () => {
+  const sum = { "+600.000": 600000, "+1.500.000": 1500000, "+600,000": 600000, "+1.500.000 so'm": 1500000, "+1 500.000": 1500000, "+1.500.000,00": 1500000, "+1.5 mln": 1500000, "+1,5 mln": 1500000, "+1,25 mln": 1250000, "+45 ming": 45000, "+2.500 ming": 2500000, "+500k": 500000, "+600 000": 600000, "+600000.": 600000, "+45000": 45000 };
+  for (const [t, n] of Object.entries(sum)) { assert.equal(parseEntry(t)?.amount, n, t); assert.equal(parseAmount(t.slice(1)), n, `faqat summa: ${t}`); }
+  assert.deepEqual(parseEntry("-1.450.000 material"), { in: false, amount: 1450000, note: "material" });
+  assert.deepEqual(parseEntry("+600.000 so'm Kamron"), { in: true, amount: 600000, note: "Kamron" });
+  assert.deepEqual(parseEntry("+1.200.000 UV-261209-002"), { in: true, amount: 1200000, note: "UV-261209-002" });
+  assert.deepEqual(parseEntry("-12 000 2 ta non"), { in: false, amount: 12000, note: "2 ta non" });
+  assert.equal(parseEntry("+1.5"), null, "birliksiz kasr 2 so'm bo'lib yozilmaydi");
+  assert.equal(parseAmount("1.5"), 0);
 });
 
 test("buyurtma raqami bilan to'lov: 183 — savolsiz darhol yoziladi («↩ Bekor» bilan), qarzdan ko'p bo'lmaydi", async () => {
