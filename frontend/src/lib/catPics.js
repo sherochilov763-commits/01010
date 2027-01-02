@@ -24,6 +24,8 @@ const WORDS = [["Kraska", /krask|bo'?yoq|siyoh|краск/], ["Material", /mater
 const SPARE = ["#5f7387", "#0f766e", "#9333ea", "#be185d", "#4d7c0f", "#b45309", "#4338ca", "#0369a1", "#a16207", "#9f1239"];
 const norm = (s) => String(s || "").toLowerCase().replace(/[‘’ʻʼ`]/g, "'");
 const keyOf = (name) => (P[name] ? name : WORDS.find(([, re]) => re.test(norm(name)))?.[0] || (name ? "Boshqa" : "__none"));
+// Egasining qoidasi (02.01.2027): mijozga faqat MATERIAL rasxodi bog'lanadi (buyurtma orqali); taksi, ijara, oylik kabilarga turi va izohi yetadi
+export const isMaterial = (cat) => !!cat && keyOf(cat) === "Material";
 export const catSvg = (key, s = 64, bg = null) => `<svg viewBox="0 0 64 64" width="${s}" height="${s}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="64" height="64" rx="14" fill="${bg || P[key][1]}"/><g transform="translate(4.5 4) scale(.86)">${P[key][2]}</g></svg>`;
 // Nomlar ro'yxati → Map(nom → { key, color, svg }): ranglar takrorlanmaydi, diagrammada adashmaydi
 export function catLooks(names) {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { buildPulBook, catTree } from "../../frontend/src/lib/pulExcel.js";
-import { catLooks } from "../../frontend/src/lib/catPics.js";
+import { catLooks, isMaterial } from "../../frontend/src/lib/catPics.js";
 const rq = createRequire(new URL("../../frontend/package.json", import.meta.url)), ExcelJS = rq("exceljs"), JSZip = rq("jszip");
 const R = (date, cat, sub, amount, title = "x", wallet = "Naqd UVIX") => ({ date, cat, sub, amount, title, wallet });
 export const ROWS = [R("2026-12-03", "Material", "Xolst", 1480000), R("2026-12-10", "Material", "Akril", 930000), R("2026-12-22", "Material", "", 310000), R("2026-12-07", "Logistika", "Taxi", 64000, "Taksi <&>", "Karta UVIX"), R("2026-12-21", "Logistika", "Taxi", 48000), R("2026-12-05", "Ijara", "", 4000000, "Sex", "Bank UVIX"), R("2026-12-24", "", "", 230000), R("2026-12-29", "O'zimning turim", "Umumiy", 555)];
@@ -26,3 +26,4 @@ test("kategoriya → subkategoriya → rasxod; jami va guruhlar", async () => {
 test("ranglar takrorlanmaydi, boshqacha yozilgan nomga ham rasm topiladi", () => {
   const l = catLooks(["Kraska", "Taksi", "Logistika", "A", "B", "Kategoriyasiz"]); assert.equal(new Set([...l.values()].map((x) => x.color)).size, 6); assert.equal(l.get("Taksi").key, "Logistika"); assert.equal(l.get("Kraska").color, "#d6247f");
 });
+test("mijozga faqat material rasxodi bog'lanadi", () => { assert.deepEqual(["Material", "Materiallar", "Ijara", "Logistika", "Xodimlar", "Kraska", "Boshqa", ""].map(isMaterial), [true, true, false, false, false, false, false, false]); });

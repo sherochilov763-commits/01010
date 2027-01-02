@@ -3,7 +3,7 @@
 //   income   — Boshqa kirim:   Bog'lash · Tahrirlash · O'chirish
 //   card     — Karta xabari:   Bog'lash / O'zgartirish · Shaxsiy · Ko'rildi · 🔒 bankdan (o'chirilmaydi)
 //   pay      — Buyurtma to'lovi: Bog'lanishni o'zgartirish · Buyurtmani ochish · To'lovni o'chirish (rahbar)
-//   tx       — Rasxod:         Bog'lash (buyurtmaga) · Tahrirlash · O'chirish
+//   tx       — Rasxod:         Bog'lash tugmasi faqat materialda (boshqasida kerak bo'lsa ⋯ ichida) · Tahrirlash · O'chirish
 //   transfer — O'tkazma:       O'chirish (rahbar)
 // «Bog'lash» hamma joyda bitta oynani ochadi (BindChatModal) — kirim ham, rasxod ham.
 // api — KassaView beradi (useRowApi); qaysi funksiya yo'q bo'lsa — o'sha amal ko'rinmaydi (huquq).
@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Eye, Link2, Lock, MoreHorizontal, Pencil, ExternalLink, Trash2, User } from "lucide-react";
 import { THEME } from "../../theme.js";
+import { isMaterial } from "../../lib/catPics.js";
 
 const menuItem = (danger) => ({ display: "flex", alignItems: "center", gap: 9, width: "100%", textAlign: "left", border: 0, background: "none", color: danger ? THEME.rose : THEME.text, borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: THEME.font, fontSize: 13 });
 const miniBtn = { border: `1px solid ${THEME.border}`, background: THEME.card, color: THEME.muted, borderRadius: 8, padding: "4px 8px", cursor: "pointer", fontFamily: "inherit", display: "inline-flex", alignItems: "center" };
@@ -42,7 +43,7 @@ export function rowActions(row, api = {}) {
     if (oid && api.openOrder) items.push({ k: "order", label: "Buyurtmani ochish", Icon: ExternalLink, fn: () => api.openOrder(oid) });
     if (oid && api.delPay) items.push({ k: "del", label: "To'lovni o'chirish…", Icon: Trash2, fn: () => api.delPay(oid, row.paymentId || s.id), danger: true });
   } else if (row.kind === "tx") {
-    if (!s.relatedOrderId && api.linkTx) bind = () => api.linkTx(s);
+    if (!s.relatedOrderId && api.linkTx && isMaterial(s.category)) bind = () => api.linkTx(s);
     if (api.editTx) items.push({ k: "edit", label: "Tahrirlash", Icon: Pencil, fn: () => api.editTx(s) });
     if (api.linkTx) items.push({ k: "bind", label: s.relatedOrderId ? "Boshqa buyurtmaga bog'lash" : "Buyurtmaga bog'lash", Icon: Link2, fn: () => api.linkTx(s) });
     if (s.relatedOrderId && api.openOrder) items.push({ k: "order", label: "Buyurtmani ochish", Icon: ExternalLink, fn: () => api.openOrder(s.relatedOrderId) });

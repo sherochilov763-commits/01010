@@ -18,7 +18,7 @@ async def main():
         # Naqd hamyon ro'yxati
         await d.locator("[data-testid=pul-wallets] [data-w^='naqd:UVIX'], [data-testid=pul-wallets] [data-w^='naqd:']").first.click(); await d.wait_for_timeout(800)
         row = d.locator("[data-w-move]", has_text="e2e rowact rasxod").first
-        ok("hamyon: rasxod qatorida «Bog'lash» va ⋯", await row.locator("[data-testid=an-row-bind]").count() == 1 and await row.locator("[data-testid=an-row-more]").count() == 1)
+        ok("hamyon: ijara qatorida «Bog'lash» so'ralmaydi, ⋯ bor", await row.locator("[data-testid=an-row-bind]").count() == 0 and await row.locator("[data-testid=an-row-more]").count() == 1)
         await row.locator("[data-testid=an-row-more]").click(); await d.wait_for_timeout(250)
         items = await d.evaluate("[...document.querySelectorAll('[data-testid=an-more-menu] [data-more]')].map(x=>x.dataset.more).join()")
         ok("rasxod menyusi: Tahrirlash · Buyurtmaga bog'lash · O'chirish", items == "edit,bind,del", items)
@@ -28,7 +28,7 @@ async def main():
         # Rasxodlar sahifasi — xuddi shu amallar
         await d.locator("[role=tab][data-tab=rx]").first.click(); await d.wait_for_timeout(900)
         rr = d.locator("[data-kind=tx]", has_text="e2e rowact rasxod").first
-        ok("Rasxodlar: qatorda ⋯ va Bog'lash", await rr.locator("[data-testid=an-row-more]").count() == 1 and await rr.locator("[data-testid=an-row-bind]").count() == 1)
+        ok("Rasxodlar: ijarada faqat ⋯ (mijozga faqat material bog'lanadi)", await rr.locator("[data-testid=an-row-more]").count() == 1 and await rr.locator("[data-testid=an-row-bind]").count() == 0)
         # Harakatlar jadvali
         await d.locator("[role=tab][data-tab=moves]").first.click(); await d.wait_for_timeout(900)
         hr = d.locator("[data-testid=kassa-moves] tr", has_text="e2e rowact rasxod").first
