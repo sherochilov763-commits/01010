@@ -52,6 +52,7 @@ async def main():
         emps = json.loads(dbget("uvix:employees")); dbset("uvix:employees", emps + [{**next(e for e in emps if e["role"] == "admin"), "id": "adm2", "name": "Ikkinchi rahbar"}])
         t2 = api("/api/auth/login", {"employeeId": "adm2", "pin": "0000"}).get("token"); ok("boshqa rahbarga yopiq", bool(t2) and api("/api/card-exp", token=t2).get("_code") == 403 and api("/api/card-exp/access", token=t2) == {"allowed": False})
         ok("KV orqali o'qib bo'lmaydi", not api("/api/kv/uvix:cardExp", token=adm).get("value"))
+        dbset("uvix:employees", emps)
         m = await (await b.new_context(viewport={"width": 390, "height": 844}, timezone_id="Asia/Tashkent", has_touch=True, is_mobile=True)).new_page(); m.on("pageerror", lambda e: errs.append(str(e)))
         await mob_login(m, "Administrator", "0000"); await m.wait_for_timeout(2500)
         await m.evaluate("(() => { const b = [...document.querySelectorAll('.uvix-nav-item')].find(b => b.textContent.includes('Karta rasxodlari')); b && b.click(); })()"); await m.wait_for_timeout(1500)
