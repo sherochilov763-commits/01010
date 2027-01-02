@@ -1,5 +1,5 @@
 import { THEME, mixColors } from "./theme.js";
-import { Banknote, CalendarDays, ClipboardCheck, Clock, Contact, Droplets, CreditCard, FileBarChart2, FolderTree, Landmark, LayoutDashboard, ListChecks, MessageCircle, Package, Printer, Settings, TrendingDown, Users, Users2, Wallet } from "lucide-react";
+import { Banknote, ClipboardCheck, Clock, Contact, Droplets, CreditCard, FileBarChart2, FolderTree, Landmark, LayoutDashboard, ListChecks, MessageCircle, Package, Printer, Settings, TrendingDown, Users, Users2, Wallet } from "lucide-react";
 
 export const DEFAULT_CATEGORIES = {
   "Material": ["Shisha", "MDF", "Plastik", "Alyuminiy", "Qog'oz", "Boshqa material"],
@@ -61,8 +61,8 @@ export const NAV = [
   { key: "operations", label: "Operatsiyalar", icon: ListChecks },
   { key: "kassa", label: "Pul", icon: Wallet, adminOnly: true, managerOk: true },
   { key: "report", label: "Hisobot", icon: FileBarChart2, adminOnly: true, managerOk: true },
-  { key: "cardexp", label: "Karta rasxodlari", icon: CalendarDays, adminOnly: true }, // kimga ochiqligini server aytadi (/api/card-exp/access)
   { key: "card", label: "Karta", icon: CreditCard, adminOnly: true },
+  { key: "payme", label: "Karta rasxodlari", icon: CreditCard, tag: "Payme", gate: true }, // alohida bo'lim: kim ko'rishini serverda egasi belgilaydi
   { key: "jobs", label: "Vazifalar", icon: ClipboardCheck },
   { key: "categories", label: "Kategoriyalar", icon: FolderTree },
   { key: "paint", label: "Bo'yoq ombori", icon: Droplets },
@@ -75,7 +75,7 @@ export const NAV = [
 // Sidebar'dagi guruh sarlavhalari (Dashboard va Sozlamalar guruhsiz)
 export const NAV_GROUP = {
   orders: "Savdo", crm: "Savdo", chats: "Savdo", customers: "Savdo",
-  expense: "Moliya", operations: "Moliya", kassa: "Moliya", report: "Moliya", cardexp: "Moliya", card: "Moliya",
+  expense: "Moliya", operations: "Moliya", kassa: "Moliya", report: "Moliya", card: "Moliya", payme: "Moliya",
   jobs: "Ishlab chiqarish", paint: "Ishlab chiqarish", rip: "Ishlab chiqarish", attendance: "Ishlab chiqarish", categories: "Ishlab chiqarish",
   employees: "Jamoa",
 };

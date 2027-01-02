@@ -644,27 +644,6 @@ async function fetchBotChat(match, { limit = 300 } = {}) {
   };
 }
 
-// Bot chatining butun tarixi, yangisidan eskisiga (max gacha). end: true — chat boshigacha yetildi
-async function fetchBotHistory(match, { max = 20000, page = 200, pause = 700 } = {}) {
-  if (!isConnected()) throw new Error("Telegram akkauntga ulanmagan");
-  const dialogs = await client.getDialogs({ limit: 500 });
-  const d = dialogs.find((x) => x.entity?.bot && (match.test(x.entity.username || "") || match.test(describeEntity(x.entity, "").name)));
-  if (!d) return null;
-  const messages = [];
-  let offsetId = 0, seen = 0, end = false;
-  while (seen < max) {
-    const msgs = await client.getMessages(d.entity, { limit: page, offsetId });
-    if (!msgs.length) { end = true; break; }
-    seen += msgs.length;
-    for (const m of msgs) if (!m.out) messages.push(botMessageOf(m, d.entity));
-    const min = Math.min(...msgs.map((m) => m.id));
-    if (offsetId && min >= offsetId) break; // surilmadi — cheksiz aylanmasin
-    offsetId = min;
-    await new Promise((r) => setTimeout(r, pause));
-  }
-  return { chatId: String(d.entity.id), name: describeEntity(d.entity, "").name, messages, end };
-}
-
 // Kirish oqimi (telegram-login.js) va boshqa modullar uchun
 function clearExpired() { expired = null; lastError = null; }
 
@@ -672,7 +651,7 @@ function clearExpired() { expired = null; lastError = null; }
     listPrivateDialogs: guarded(listPrivateDialogs), getFolderDefs: guarded(getFolderDefs), describeChat: guarded(describeChat), fetchHistory: guarded(fetchHistory),
     isBotChat: guarded(isBotChat), sendMessage: guarded(sendMessage), sendPhoto: guarded(sendPhoto), sendVideo: guarded(sendVideo),
     sendDocument: guarded(sendDocument), sendVoice: guarded(sendVoice), sendLocation: guarded(sendLocation), sendReaction: guarded(sendReaction),
-    getRecentMessages: guarded(getRecentMessages), resolveChatNames: guarded(resolveChatNames), loadMedia: guarded(loadMedia), fetchAvatar: guarded(fetchAvatar), resolveUsername: guarded(resolveUsername), setMediaPolicy, fetchBotChat: guarded(fetchBotChat), fetchBotHistory: guarded(fetchBotHistory),
+    getRecentMessages: guarded(getRecentMessages), resolveChatNames: guarded(resolveChatNames), loadMedia: guarded(loadMedia), fetchAvatar: guarded(fetchAvatar), resolveUsername: guarded(resolveUsername), setMediaPolicy, fetchBotChat: guarded(fetchBotChat),
     connectFromSettings, disconnect, getStatus, isConnected, setMediaDir, clearExpired, friendlyError, authErrorCode, CLIENT_OPTS,
   };
 }

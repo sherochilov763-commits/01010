@@ -663,15 +663,6 @@ export const unlinkCashIncome = (incomeId) => apiReq("/kassa/income/unlink", "PO
 // 193: bitta naqd kirimni bir nechta buyurtmaga taqsimlash
 export const splitCardTx = (id, parts) => apiReq(`/card-tx/${encodeURIComponent(id)}/split`, "PUT", { parts });
 export const splitCashIncome = (incomeId, parts, relink = false) => apiReq("/kassa/income/split", "POST", { incomeId, parts, relink });
-// ---- Karta rasxodlari: Payme Excel va Pul bilan sverka (card-expenses.js) ----
-export const fetchCardExpAccess = () => apiReq("/card-exp/access");
-export const fetchCardExp = () => apiReq("/card-exp");
-export const importCardExp = (rows) => apiReq("/card-exp/import", "POST", { rows });
-export const setCardExpKind = (id, k) => apiReq("/card-exp/kind", "PUT", { id, k });
-export const agreeCardExp = (id, cardId) => apiReq("/card-exp/agree", "PUT", { id, cardId });
-export const addCardExp = (ids) => apiReq("/card-exp/add", "POST", { ids });
-export const undoCardExp = (id) => apiReq("/card-exp/undo", "POST", { id });
-export const setCardExpAccess = (mode) => apiReq("/card-exp/access", "PUT", { mode });
 export const fetchPulStart = () => apiReq("/pul-start", "GET").then((r) => String(r?.start || ""));
 export const bindExpense = (body) => apiReq("/expense-bind", "PUT", body);
 // 198: «Boshqa kirim»ni tuzatish (faqat rahbar)
@@ -977,3 +968,7 @@ export const unlinkRipJob = (id) => apiReq(`/rip/jobs/${id}/link`, "DELETE").the
 export const fetchCollect = () => apiReq("/collect");
 export const holdIncome = (src, id, chat) => apiReq("/collect/hold", "PUT", { src, id, chat });
 export const orderFromCollected = (body) => apiReq("/collect/order", "POST", body);
+// «Karta rasxodlari» (Payme Excel) — alohida bo'lim
+export const fetchPaymeAccess = () => apiReq("/payme/access");
+export const fetchPayme = () => apiReq("/payme");
+export const paymeReq = (path, method, body) => apiReq(`/payme/${path}`, method, body);

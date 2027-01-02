@@ -25,7 +25,7 @@ async def main():
         await dlogin(d, "Administrator", "0000")
         await d.evaluate("localStorage.removeItem('uvix:pulTab'); localStorage.removeItem('uvix:pulWallet')")
         await nav(d, "Pul"); await d.wait_for_timeout(1500)
-        ok("menyuda «Pul» (Karta alohida yo'q)", await d.locator(".uvix-nav-item", has_text="Karta").count() == await d.locator(".uvix-nav-item", has_text="Karta rasxodlari").count())
+        ok("menyuda «Pul» (Karta alohida yo'q)", await d.locator(".uvix-nav-item", has_text="Karta").count() == 1 and await d.locator(".uvix-nav-item", has_text="Karta rasxodlari").count() == 1)
         ws = d.locator("[data-testid=pul-wallets]")
         ok("hamyonlar: 2 karta + naqd ×2 + bank ×2", await ws.locator("[data-w^='card:']").count() == 2 and await ws.locator("[data-w^='naqd:']").count() == 2 and await ws.locator("[data-w^='bank:']").count() == 2)
         ok("karta hamyonida qoldiq va «belgilash kerak» soni", "2 000 000" in await ws.locator("[data-w='card:8313']").inner_text() and await ws.locator("[data-w='card:8313'] [data-w-open]").count() == 1)

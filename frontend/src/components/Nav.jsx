@@ -10,7 +10,7 @@ import { BrandMark, Avatar } from "./ui.jsx";
 
 export const NAV_SHORT = {
   dashboard: "Asosiy", orders: "Buyurtma", crm: "CRM", chats: "Chatlar", expense: "Rasxod",
-  operations: "Operatsiya", report: "Hisobot", categories: "Kategoriya", employees: "Xodimlar", attendance: "Davomat", paint: "Bo'yoq", rip: "RIP", cardexp: "Rasxodlar", card: "Karta", customers: "Mijozlar", settings: "Sozlama",
+  operations: "Operatsiya", report: "Hisobot", categories: "Kategoriya", employees: "Xodimlar", attendance: "Davomat", paint: "Bo'yoq", rip: "RIP", card: "Karta", payme: "Payme", customers: "Mijozlar", settings: "Sozlama",
 };
 const ALL_KEYS = NAV.map((n) => n.key);
 // Menyu A varianti (eskiz 121): bu bo'limlar menyuda alohida turmaydi — ota bo'lim ichida tab bo'ladi.
@@ -33,9 +33,9 @@ export const LAYOUTS = [
 
 export function normalizeNav(p, role) {
   const src = p && typeof p === "object" ? p : {};
-  const order = [...(src.order || []).filter((k) => ALL_KEYS.includes(k)), ...ALL_KEYS.filter((k) => !(src.order || []).includes(k))];
-  // Menyu tartibi avval saqlangan bo'lsa, yangi bo'lim oxiriga emas, o'z guruhiga tushadi
-  if (src.order?.length && !src.order.includes("cardexp")) { order.splice(order.indexOf("cardexp"), 1); order.splice(order.indexOf("report") + 1, 0, "cardexp"); }
+  const order = (src.order || []).filter((k) => ALL_KEYS.includes(k));
+  // Saqlangan tartibda yo'q (yangi) bo'lim — standart tartibdagi qo'shnisidan keyin
+  ALL_KEYS.forEach((k, i) => { if (!order.includes(k)) order.splice(i ? order.indexOf(ALL_KEYS[i - 1]) + 1 : 0, 0, k); });
   const hidden = (src.hidden || []).filter((k) => ALL_KEYS.includes(k) && k !== "settings");
   let mobileBar = (src.mobileBar || []).filter((k) => ALL_KEYS.includes(k)).slice(0, 4);
   const barSet = barIsCustom(src, mobileBar);
@@ -46,7 +46,7 @@ export function normalizeNav(p, role) {
 const forSave = (n) => ({ ...n, mobileBar: n.barSet ? n.mobileBar : [] });
 
 // ---------------- Holat ----------------
-export function useNavPrefs({ currentUser, settings, onSaveSettings, isAdmin, can = null, cardExp = false }) {
+export function useNavPrefs({ currentUser, settings, onSaveSettings, isAdmin, can = null, gates = {} }) {
   const [mine, setMine] = useState(null);
   const [globalDraft, setGlobalDraft] = useState(null); // admin "Hamma uchun" tahrirlayotganda darhol ko'rinishi uchun
   const [editing, setEditing] = useState(false);
@@ -76,7 +76,7 @@ export function useNavPrefs({ currentUser, settings, onSaveSettings, isAdmin, ca
 
   const byKey = Object.fromEntries(NAV.map((n) => [n.key, n]));
   // Rollar va huquqlar: bo'lim huquqi bo'lsa ko'rinadi (yo'q bo'lsa — eski qoida: adminOnly / managerOk)
-  const allowed = (n) => n && (n.key === "cardexp" ? cardExp : can && NAV_PERM[n.key] ? navAllowed(n.key, can) : (!n.adminOnly || isAdmin || (n.managerOk && role === "manager")));
+  const allowed = (n) => n && (n.gate ? !!gates[n.key] : can && NAV_PERM[n.key] ? navAllowed(n.key, can) : (!n.adminOnly || isAdmin || (n.managerOk && role === "manager")));
   const mergedInto = (k) => { const p = NAV_PARENT[k]; return p && allowed(byKey[p]) ? p : null; };
   const editorItems = prefs.order.map((k) => byKey[k]).filter((n) => allowed(n) && !mergedInto(n.key));
   const items = editorItems.filter((n) => !prefs.hidden.includes(n.key));

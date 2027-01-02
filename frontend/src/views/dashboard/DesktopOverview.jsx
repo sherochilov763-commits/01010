@@ -35,7 +35,7 @@ export function orderDue(o, days = DEFAULT_DUE_DAYS) {
 export function DesktopOverview({ orders, today, cashNow, canCash, plans, debtNow, debtors, debtOld, expTotal, expParts, isAdmin, noMoney, attn, onAttn, stageOf, dueDays, onIncome, onDebt, onExpense, onCash, onOpenOrder, onBind }) {
   const [list, setList] = useState(null);
   const [cardOpen, setCardOpen] = useState(null);
-  useEffect(() => { if (isAdmin) fetchCardTx().then((d) => setCardOpen((d?.items || []).filter((t) => t.dir === "in" && !t.old && !t.personal && !t.orderId && !t.txId))).catch(() => setCardOpen([])); }, [isAdmin]);
+  useEffect(() => { if (isAdmin) fetchCardTx().then((d) => setCardOpen((d?.items || []).filter((t) => t.dir === "in" && !t.personal && !t.orderId && !t.txId))).catch(() => setCardOpen([])); }, [isAdmin]);
   const S = useMemo(() => {
     const yd = prevDay(today), ym = today.slice(0, 7);
     let t = 0, y = 0, m = 0;
