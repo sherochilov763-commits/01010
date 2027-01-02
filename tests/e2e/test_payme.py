@@ -11,6 +11,7 @@ A = xlsx("a8313.xlsx", [("20-10-2026", "10:15:00", 640000, "Ranglar", "Kraska oq
 B = xlsx("b6305.xlsx", [("21-10-2026", "13:22:00", 96000, "Oshxona", "", "Магазин")])
 C = xlsx("c8313.xlsx", [(f"{i}-10-2026", "12:00:00", 1500000, "Karimov A.", "", "") for i in (12, 14, 16)] + [(f"{i}-10-2026", "13:00:00", 210000 + i * 1000, f"Odam {i}.", "", "") for i in range(11, 18)] + [("13-10-2026", "15:00:00", 400000, "Ranglar", "Kraska", ""), ("18-10-2026", "15:00:00", 900000, "Instagram", "Reklama", "")])
 D = xlsx("d8313.xlsx", [("27-10-2026", "12:00:00", 700000, "Karimov A.", "", ""), ("27-10-2026", "14:00:00", 90000, "Karimov A.", "Kraska oq", "")])
+E = xlsx("e8313.xlsx", [("28-10-2026", "16:32:00", 162493.09, "UB AVTOSPISANIE APT", "Оплата услуг на терминалах", "Кредит"), ("28-10-2026", "17:00:00", 100000, "Azizov A.", "Aziz qarz", "")])
 BAD = xlsx("bad.xlsx", []); 
 tx = lambda i, at, a, card, d="out": {"id": i, "line": "CARD", "tgId": i, "kind": "Platezh", "dir": d, "amount": a, "currency": "UZS", "card": card, "merchant": "PAYME", "at": at + ":00+05:00", "balance": 100, "sig": i}
 
@@ -33,7 +34,7 @@ async def main():
         m = await up("8313", A); ok("Excel yuklandi", "5 ta" in m, m)
         ok("oy to'lovi bor oyda ochiladi; naqd sarfga kirmaydi", "Oktabr 2026" in await T("pm-month").inner_text() and "1\u00a0928\u00a0000" in await fig() and "500\u00a0000" in await fig(), await fig())
         await d.locator("[data-pm-day='2026-10-20']").click(); await d.wait_for_timeout(300); ok("kun bosilsa o'sha kun to'lovlari", await T("pm-panel").locator("[data-pm-row]").count() == 2); await d.screenshot(path=OUT + "pm_cal.png")
-        await T("pm-panel").locator("[data-pm-row]").first.click(); await d.locator("[data-pm-set=boshqa]").click(); await d.wait_for_timeout(500); ok("to'lov bosilsa turi o'zgaradi", await T("pm-panel").locator("[data-kd=boshqa]").count() == 1 and await T("pm-mark").count() == 0)
+        await T("pm-panel").locator("[data-pm-row]").first.click(); await d.locator("[data-pm-set=ai]").click(); await d.wait_for_timeout(500); ok("to'lov bosilsa turi o'zgaradi", await T("pm-panel").locator("[data-kd=ai]").count() == 1 and await T("pm-mark").count() == 0)
         m = await up("8313", A); ok("takror fayl — yangi yo'q", "oldin yuklangan" in m, m)
         await d.locator("[data-pm-tab=sv]").click(); await d.wait_for_timeout(400); await d.screenshot(path=OUT + "pm_sv.png")
         ok("sverka: 3 ta xabarsiz, 1 farqli, 1 faqat Pulda", [await d.locator(f"[data-pm-f={k}]").inner_text() for k in ["miss", "diff", "pul", "ok"]] == ["Xabari kelmagan 3", "Summasi boshqa 1", "Faqat Pulda 1", "Mos keldi 1"])
@@ -45,7 +46,7 @@ async def main():
         await d.locator("[data-pm-f=miss]").click(); await T("pm-all").click(); await T("pm-all-ok").click(); await d.wait_for_timeout(800); ok("hammasi tasdiq bilan qo'shildi", len(api("/api/card-tx", token=adm)["items"]) == 7)
         await d.locator("[data-pm-f=diff]").click(); await d.locator("[data-pm-sv] button").first.click(); await d.wait_for_timeout(700); ok("farqli to'lov bitta deb belgilandi", await d.locator("[data-pm-f=ok]").inner_text() == "Mos keldi 2")
         ok("rasxod va buyurtmalarga tegmadi", len(json.loads(api("/api/kv/uvix:transactions", token=adm).get("value") or "[]")) == n_tx and json.loads(api("/api/kv/uvix:orders", token=adm)["value"]) == cur)
-        await d.reload(); await d.wait_for_timeout(2500); await nav(d, "Karta rasxodlari"); await d.wait_for_timeout(900); await d.locator("[data-pm-day='2026-10-20']").click(); await d.wait_for_timeout(300); ok("turi saqlangan", await T("pm-panel").locator("[data-kd=boshqa]").count() == 1); await d.locator("[data-pm-day='2026-10-20']").click()
+        await d.reload(); await d.wait_for_timeout(2500); await nav(d, "Karta rasxodlari"); await d.wait_for_timeout(900); await d.locator("[data-pm-day='2026-10-20']").click(); await d.wait_for_timeout(300); ok("turi saqlangan", await T("pm-panel").locator("[data-kd=ai]").count() == 1); await d.locator("[data-pm-day='2026-10-20']").click()
         # ixcham ko'rinish: «Boshqa»ni belgilash, shu odamning hammasi birdan, keyingi Excelda ham
         m = await up("8313", C); ok("yana fayl", "12 ta" in m, m); await d.wait_for_timeout(400)
         ok("8 ta to'lov, qolgani tugma bilan", await d.locator("[data-pm-row]").count() == 8 and "Yana" in await T("pm-more").inner_text()); await T("pm-more").click(); ok("hammasi ochildi", await d.locator("[data-pm-row]").count() > 12); await T("pm-more").click()
@@ -55,7 +56,14 @@ async def main():
         await d.locator("[data-pm-kind=boshqa]").click(); await d.locator("[data-pm-who='Karimov A.'] button").nth(1).click(); await d.wait_for_timeout(500); await d.screenshot(path=OUT + "pm_mark.png"); ok("yana 2 tasiga ham taklif qiladi", "yana 2 ta" in await T("pm-mark").inner_text() and await T("pm-too").is_checked())
         await d.locator("[data-pm-set=oylik]").click(); await d.wait_for_timeout(600); ok("uchalasi birdan «Oylik»", await d.locator("[data-pm-who='Karimov A.']").count() == 0); await d.locator("[data-pm-kind=oylik]").click(); ok("oylikda 3 ta", await d.locator("[data-pm-row]").count() == 3); await d.locator("[data-pm-kind=oylik]").click()
         m = await up("8313", D); await d.wait_for_timeout(300); await d.locator("[data-pm-kind=oylik]").click(); ok("keyingi Excelda ham eslab qoldi, izohlisi o'z turida", await d.locator("[data-pm-row]").count() == 4 and "Kraska" in await T("payme-view").inner_text()); await d.locator("[data-pm-kind=oylik]").click()
-        n = int("".join(filter(str.isdigit, await T("pm-ask").inner_text()))); await T("pm-ask").click(); await T("pm-skip").click(); ok("navbatma-navbat belgilash", f"qoldi {n - 1} ta" in await T("pm-mark").inner_text()); await d.keyboard.press("Escape")
+        n = int("".join(filter(str.isdigit, await T("pm-ask").inner_text()))); await T("pm-ask").click(); await T("pm-skip").click(); ok("navbatma-navbat belgilash", f"qoldi {n - 1} ta" in await T("pm-mark").inner_text())
+        # «Boshqa» ichi: rahbar, boshqa yo'nalish, qarz — faqat izoh bilan; bank yechgani — «Bankdan so'rang»
+        before = await fig(); await d.locator("[data-pm-set=yon]").click(); await T("pm-save").click(); ok("izohsiz saqlanmaydi", "Avval izoh" in await T("pm-note-msg").inner_text()); await d.wait_for_timeout(400); await d.screenshot(path=OUT + "pm_mark2.png")
+        await T("pm-note").fill("Shaxzodning puli, egasiga berildi"); await d.keyboard.press("Enter"); await d.wait_for_timeout(600); ok("boshqa yo'nalish puli sarfdan chiqdi", await fig() != before and "Boshqa yo'nalish puli" in await T("pm-aside").inner_text())
+        await d.locator("[data-pm-set=rahbar]").click(); await T("pm-note").fill("Aka aytdi"); await T("pm-save").click(); await d.wait_for_timeout(600); await d.locator(".uvix-modal-panel [aria-label=Yopish]").click(); await d.wait_for_timeout(300)
+        m = await up("8313", E); await d.locator("[data-pm-kind=boshqa]").click(); await d.wait_for_timeout(200); await d.screenshot(path=OUT + "pm_sub.png", full_page=True)
+        ok("«Boshqa» ichi: uchta qator", [await x.get_attribute("data-pm-kind") for x in await T("pm-sub").locator("[data-pm-kind]").all()] == ["rahbar", "bank", "x"]); ok("qarz izohi o'zi ajraldi", "Qarz" in await T("pm-aside").inner_text())
+        await d.locator("[data-pm-kind=bank]").click(); ok("tushunarsiz yechilgan pul", "Bankdan so'rang" in await T("pm-panel").inner_text()); await d.locator("[data-pm-row]").first.click(); await T("pm-note").fill("Kredit to'lovi"); await T("pm-save").click(); await d.wait_for_timeout(600); ok("izoh yozilsa belgi ketadi", "Bankdan so'rang" not in await T("pm-panel").inner_text() and "Kredit to'lovi" in await T("pm-panel").inner_text()); await d.locator("[data-pm-kind=bank]").click()
         ok("KV orqali o'qib bo'lmaydi", "value" not in api("/api/kv/uvix:cardPayme", token=adm) or not api("/api/kv/uvix:cardPayme", token=adm).get("value"))
         await nav(d, "Pul"); await d.wait_for_timeout(1500); await d.screenshot(path=OUT + "pm_pul.png")
         m = await (await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, timezone_id="Asia/Tashkent")).new_page(); m.on("pageerror", lambda e: errs.append(str(e)))

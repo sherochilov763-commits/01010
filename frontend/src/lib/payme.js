@@ -1,13 +1,15 @@
 // payme.js — Payme Excel ko'chirmasini o'qish va to'lovlarni turlarga ajratish («Karta rasxodlari»)
-export const KINDS = { kraska: ["Kraska", "#d6247f"], material: ["Material", "#96602f"], oylik: ["Oylik", "#2f6fdc"], taksi: ["Taksi va yetkazish", "#e0a800"], ai: ["AI va xizmatlar", "#8257e0"], reklama: ["Reklama", "#e2502b"], dokon: ["Do'kon va ovqat", "#239a5b"], boshqa: ["Boshqa", "#8793a3"], naqd: ["Naqd pul", "#5f7387"], konv: ["Konvertatsiya", "#3c4f66"] };
-export const isApart = (k) => k === "naqd" || k === "konv"; // sarfga qo'shilmaydi
+export const KINDS = { kraska: ["Kraska", "#d6247f"], material: ["Material", "#96602f"], oylik: ["Oylik", "#2f6fdc"], taksi: ["Taksi va yetkazish", "#e0a800"], ai: ["AI va xizmatlar", "#8257e0"], reklama: ["Reklama", "#e2502b"], dokon: ["Do'kon va ovqat", "#239a5b"], boshqa: ["Boshqa", "#8793a3"], naqd: ["Naqd pul", "#5f7387"], konv: ["Konvertatsiya", "#3c4f66"], rahbar: ["Rahbar topshirig'i", "#2f9aab"], bank: ["Bank yechgan", "#c98a3a"], yon: ["Boshqa yo'nalish puli", "#6f86c9"], qarz: ["Qarz", "#a06cc0"] };
+export const SUB = ["rahbar", "bank", "boshqa"]; // «Boshqa» ichidagilar; "boshqa"ning o'zi — hali aniqlanmagan
+export const isApart = (k) => ["naqd", "konv", "yon", "qarz"].includes(k); // sarfga qo'shilmaydi
 
 // Egasining izohi bank toifasidan ustun
 export function kindOf(r) {
   const c = (r.c || "").toLowerCase(), n = (r.n || "").toLowerCase(), k = (r.k || "").toLowerCase(), has = (x) => x.test(c);
   if (k === "конвертация") return "konv";
   if (k === "наличные" || has(/\bnaqd/)) return "naqd";
-  if (has(/\bqarz/)) return "boshqa";
+  if (has(/\bqarz/)) return "qarz";
+  if (k === "кредит" || /avtospisanie/.test(n)) return "bank"; // bank o'zi yechgan
   if (has(/\boylik/)) return "oylik";
   if (has(/\breklama/)) return "reklama";
   if (has(/\b(taxi|taksi|taks)\b|\byand/)) return "taksi";
@@ -22,11 +24,11 @@ export function kindOf(r) {
 
 // Umumiy nomlar — orqasida har xil odam bo'lishi mumkin, shuning uchun ularga tur eslab qolinmaydi
 export const isCommon = (n) => !n || /перевод|visa direct|mastercard|bankomat|oplata/i.test(n);
-// Qo'lda belgilangani → izoh/toifadan aniqlangani → shu odam uchun eslab qolingani. Qarz izohli to'lovga qoida tegmaydi
+// Qo'lda belgilangani → izoh/toifadan aniqlangani → shu odam uchun eslab qolingani. Eslab qolingani faqat aniqlanmaganiga qo'yiladi
 export function typeOf(r, rules = {}) {
   if (r.kind) return r.kind;
   const k = kindOf(r);
-  return k === "boshqa" && !/\bqarz/i.test(r.c || "") && !isCommon(r.n) && Object.hasOwn(rules, r.n) ? rules[r.n] : k;
+  return k === "boshqa" && !isCommon(r.n) && Object.hasOwn(rules, r.n) ? rules[r.n] : k;
 }
 
 const fail = (t) => new Error(t);
