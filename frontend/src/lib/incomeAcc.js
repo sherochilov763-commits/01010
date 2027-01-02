@@ -1,6 +1,6 @@
 // incomeAcc.js — kirim qaysi mijoz AKKAUNTIniki (Telegram chati): Pul → Kirimlar → «Vizual». Egasining qoidasi: «akkauntga bog'langan joyi asos».
-// To'lov: o'zida yozilgan chat → buyurtma chati (RIP «Mijozlar va to'lovlari» Exceli bilan bitta qoida). Buyurtmasiz pul: «faqat mijozga» bog'langani (hold).
-import { clientIndex } from "../views/rip/ripClientRows.js";
+// To'lov: o'zida yozilgan chat → buyurtma chati («Akkauntlar va PRN» Exceli bilan bitta qoida). Buyurtmasiz pul: «faqat mijozga» bog'langani (hold).
+import { clientIndex } from "./accRows.js";
 
 export function withAccounts(rows, { orders = [], leads = [], profiles = [], holds = {} } = {}) {
   const ix = clientIndex(orders, leads, profiles), by = new Map(orders.map((o) => [o.id, o]));
