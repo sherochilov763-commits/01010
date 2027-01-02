@@ -66,7 +66,7 @@ export function RowActions({ row, api, compact = false }) {
   const place = (el) => { const b = el.getBoundingClientRect(); const up = window.innerHeight - b.bottom < 240; setAnchor({ right: Math.max(8, window.innerWidth - b.right), ...(up ? { bottom: window.innerHeight - b.top + 4 } : { top: b.bottom + 4 }) }); };
   useEffect(() => {
     if (!open) return undefined;
-    const close = () => setOpen(null);
+    const y0 = window.scrollY, close = (e) => { if (e?.type === "scroll" && e.target === document && window.scrollY === y0) return; setOpen(null); }; // ochilishdan oldingi surilishning kechikkan xabari menyuni yopmasin
     const down = (e) => { if (!e.target.closest?.("[data-an-menu], [data-an-menu-btn]")) close(); };
     window.addEventListener("scroll", close, true); window.addEventListener("resize", close); document.addEventListener("mousedown", down);
     return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); document.removeEventListener("mousedown", down); };
