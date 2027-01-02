@@ -461,7 +461,7 @@ export function OrdersView({ onNewOrder, onEditOrder, onOpenLead = null, orders,
         <span style={{ flex: 1 }} />
         {isAdmin && onNotDup && <DupOrders orders={orders} onDelete={onTrashOrder} onNotDup={onNotDup} />}
         {viewToggle}
-        <Button variant="ghost" onClick={exportCust} disabled={xlBusy || !groups.length} data-testid="orders-excel" title="Excel: mijoz bo'yicha" style={{ minHeight: 38 }}><Download size={15} /> {xlBusy ? "Tayyorlanmoqda…" : "Excel"}</Button>
+        {isAdmin && <Button variant="ghost" onClick={exportCust} disabled={xlBusy || !groups.length} data-testid="orders-excel" title="Excel: mijoz bo'yicha" style={{ minHeight: 38 }}><Download size={15} /> {xlBusy ? "Tayyorlanmoqda…" : "Excel"}</Button>}
         {canCreate && <Button onClick={() => setNewOpen(true)} data-testid="new-order" aria-label="Yangi buyurtma" style={{ minHeight: 38 }}><Plus size={15} />{!isMobile && " Yangi"}</Button>}
       </div>
       <div data-testid={isMobile ? "m-filters" : "orders-filters"} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, position: "relative", ...(isMobile ? { position: "sticky", top: 0, zIndex: 30, background: THEME.surface, margin: "0 -16px 8px", padding: "6px 16px" } : {}) }}>

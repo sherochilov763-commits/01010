@@ -2,13 +2,14 @@
 import { avatarColor } from "../components/Avatar.jsx";
 const loadImg = (src) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
-export async function thumbPng(src, maxW = 108, maxH = 84) {
+// box — [eni, bo'yi]: rasm shu o'lchamli oq katak o'rtasiga chiziladi (katakni to'liq to'ldiradigan rasm uchun)
+export async function thumbPng(src, maxW = 108, maxH = 84, box = null) {
   const i = src && (await loadImg(src));
   if (!i?.naturalWidth) return null;
   const k = Math.min(maxW / i.naturalWidth, maxH / i.naturalHeight), w = Math.max(4, Math.round(i.naturalWidth * k)), h = Math.max(4, Math.round(i.naturalHeight * k));
-  const c = canvas(w * 2, h * 2), x = c.getContext("2d");
-  x.fillStyle = "#fff"; x.fillRect(0, 0, w * 2, h * 2); x.drawImage(i, 0, 0, w * 2, h * 2);
-  return { base64: c.toDataURL("image/jpeg", 0.85), extension: "jpeg", w, h };
+  const [W, H] = box || [w, h], c = canvas(W * 2, H * 2), x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W * 2, H * 2); x.drawImage(i, W - w, H - h, w * 2, h * 2);
+  return { base64: c.toDataURL("image/jpeg", 0.85), extension: "jpeg", w: W, h: H };
 }
 export async function avatarPng(name, src) {
   const i = src && (await loadImg(src)), c = canvas(96, 96), x = c.getContext("2d");

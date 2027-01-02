@@ -276,6 +276,7 @@ export function AnalysisView({ mode, orders, transactions, transfers, cardItems,
               {pop === "more" && <div style={{ ...popBox, width: 220, padding: 5 }}>
                 <button type="button" onClick={() => { setPop(""); setXl(true); }} data-testid="an-excel" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Excel yuklash</button>
                 {!isIn && <button type="button" onClick={() => { setPop(""); pictureExcel(); }} data-testid="an-excel-pic" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Rasmli Excel hisobot</button>}
+                {isIn && incomeApi?.accounts && <button type="button" onClick={() => { setPop(""); incomeApi.accounts(month); }} data-testid="an-excel-acc" style={{ width: "100%", minHeight: 40, border: 0, background: "none", color: THEME.text, borderRadius: 8, padding: "0 10px", display: "flex", alignItems: "center", gap: 8, fontFamily: "inherit", fontSize: 13, fontWeight: 600, cursor: "pointer" }}><Download size={15} /> Akkauntlar va PRN</button>}
               </div>}
             </span>
           </div>
