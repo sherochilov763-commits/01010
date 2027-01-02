@@ -18,6 +18,17 @@ jobs:
     name: Unit + (kechqurun) E2E
     runs-on: ubuntu-24.04  # Playwright 1.56 ubuntu-26.04 ni qo'llamaydi
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        s:
+          - "test_money test_smartorder test_accorders test_errors test_jobs3 test_bigexp test_chatlink test_autoreply test_glassdash"
+          - "test_tgapp test_ripinfo test_deskcal test_mobile test_jobs4 test_kassa test_lineprof test_card test_tgnight"
+          - "test_tgkassa test_chala test_payme test_mobile2 test_geo test_cashcount test_themes test_card2 test_chatfiles"
+          - "test_tgpick test_cardsplit test_close test_mobile3 test_tg_lines test_card3 test_dash test_quote2 test_chathistory"
+          - "test_cashbind test_onewin test_incfix test_lines test_stages test_pul test_visual test_ustama test_teamchat"
+          - "test_paysuggest test_custcard test_rowact test_jobs test_roles test_fact test_crmcard test_orderview test_feedback"
+          - "test_monthclose test_pultop test_custblocks test_session test_jobs2 test_perms test_bindchat test_voice test_season"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,7 +79,7 @@ jobs:
       - name: Playwright (Chromium)
         if: steps.changed.outputs.e2e == '1' && steps.changed.outputs.skip != '1'
         run: |
-          pip install playwright==1.56.0 pillow libfaketime
+          pip install playwright==1.56.0 pillow libfaketime openpyxl
           python -m playwright install --with-deps chromium
 
       - name: E2E testlar (haqiqiy server + brauzer)
@@ -78,12 +89,12 @@ jobs:
         # Kechasi push qilinganda ham yiqilmasin — run.sh testlarni soxta «bugun 20:00» da ishlatadi (libfaketime)
         env:
           TZ: Asia/Tashkent
-        run: npm run test:e2e
+        run: bash tests/e2e/run.sh ${{ matrix.s }}
 
       - name: Xato bo'lsa — rasmlar va server logi
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-natijalar
+          name: e2e-${{ strategy.job-index }}
           path: tests/e2e/out/
           retention-days: 7
