@@ -12,6 +12,10 @@ on:
   schedule:
     - cron: "0 17 * * *"   # 17:00 UTC = 22:00 Toshkent
   workflow_dispatch:
+    inputs:
+      suites:
+        description: "Faqat shu brauzer testlari (bo'sh — hammasi), masalan: test_rowact"
+        default: ""
 
 jobs:
   test:
@@ -78,7 +82,8 @@ jobs:
         # Kechasi push qilinganda ham yiqilmasin — run.sh testlarni soxta «bugun 20:00» da ishlatadi (libfaketime)
         env:
           TZ: Asia/Tashkent
-        run: npm run test:e2e
+          SUITES_IN: ${{ inputs.suites }}
+        run: bash tests/e2e/run.sh $SUITES_IN
 
       - name: Xato bo'lsa — rasmlar va server logi
         if: failure()

@@ -20,6 +20,7 @@ async def main():
         await d.locator("[data-testid=pul-wallets] [data-w^='naqd:UVIX'], [data-testid=pul-wallets] [data-w^='naqd:']").first.click(); await d.wait_for_timeout(800)
         row = d.locator("[data-w-move]", has_text="e2e rowact rasxod").first
         ok("hamyon: ijara qatorida «Bog'lash» so'ralmaydi, ⋯ bor", await row.locator("[data-testid=an-row-bind]").count() == 0 and await row.locator("[data-testid=an-row-more]").count() == 1)
+        await row.scroll_into_view_if_needed(); await d.wait_for_timeout(500) # sahifa surilsa menyu o'zi yopiladi
         await row.locator("[data-testid=an-row-more]").click(); await d.wait_for_timeout(250)
         items = await d.evaluate("[...document.querySelectorAll('[data-testid=an-more-menu] [data-more]')].map(x=>x.dataset.more).join()")
         ok("rasxod menyusi: Tahrirlash · Buyurtmaga bog'lash · O'chirish", items == "edit,bind,del", items)
@@ -32,6 +33,7 @@ async def main():
         ok("Rasxodlar: ijarada faqat ⋯ (mijozga faqat material bog'lanadi)", await rr.locator("[data-testid=an-row-more]").count() == 1 and await rr.locator("[data-testid=an-row-bind]").count() == 0)
         # Oylik: «Bog'lash» → xodim tanlanadi (mijoz emas), jami «Kimga qancha berildi»da
         wr = d.locator("[data-kind=tx]", has_text="e2e oylik").first
+        await wr.scroll_into_view_if_needed(); await d.wait_for_timeout(400)
         await wr.locator("[data-testid=an-row-bind]").click(); await d.wait_for_timeout(400)
         ok("oylik: xodim tanlash oynasi, chat oynasi emas", await d.locator("[data-testid=wage-picker]").count() == 1 and await d.locator("[data-testid=bind-chat]").count() == 0)
         emp = await d.locator("[data-wage-emp]").first.get_attribute("data-wage-emp")
