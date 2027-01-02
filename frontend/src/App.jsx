@@ -646,6 +646,7 @@ function AppInner() {
         : `Buyurtmaga bog'liq material xarajati qo'shildi: ${money(linkedExpenseTx.amount)} (${linkedExpenseTx.date})`);
     }
     showToast(isEdit ? "O‘zgartirildi" : "Qo‘shildi");
+    if (!isEdit && (order.payments || []).length) askMaterial([order.id]);
     return order;
   }
   // 163: buyurtma smetasi o'zgarsa — bog'langan lid smetasi ham (bitta manba: lid, smeta, buyurtma bir xil)

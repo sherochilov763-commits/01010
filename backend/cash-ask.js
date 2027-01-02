@@ -8,7 +8,7 @@
 // Tugmalarda Telegram akkaunt nomi turadi, buyurtma raqami emas. Hech narsa egasining bosishisiz yozilmaydi.
 // Savollar bazada turadi (uvix:cashAsk) — server qayta ishga tushsa ham tugmalar ishlayveradi.
 // Pulni yozish bor yo'llar orqali: naqd — taqsimlash (cash-bot splitCore), rasxod — expense-link, mijozda turgan pul — uvix:incomeHold.
-const { materialOf, setMaterial, snapshot, restore } = require("./order-material");
+const { materialOf, setMaterial, snapshot, restore, answered } = require("./order-material");
 const KEY = "uvix:cashAsk", HOLD = "uvix:incomeHold";
 const DAY = 86400000, KEEP_DONE = 4 * DAY, KEEP_OPEN = 14 * DAY, UNDO_MS = 5 * 60 * 1000;
 const WAIT_DAYS = 3, CAND_DAYS = 45, MAX_REMIND = 2;
@@ -281,16 +281,24 @@ function createCashAsk(c) {
     return ask(a, `🧱 ${esc(ordLabel(o))}: <b>materiali bormi?</b>`, [[btn("Bor", B(a, "mh")), btn("Yo'q", B(a, "nm"))], [btn("Keyin aytaman", B(a, "ml"))]]);
   }
   const askSum = (a) => ask(a, "Materialga <b>nechi pul?</b> Summani yozing.", [[btn("Hali bilmayman", B(a, "mu"))]], "matsum");
+  // CRMda yoki ilovada javob berilgan: o'sha asos, botdagi eski tugma uni o'zgartirmaydi
+  const oldText = (old) => `Bunga javob berilgan: <b>${esc(old)}</b>. O'zgartirish kerak bo'lsa, CRMda zakazning ichida.`;
+  function startSum(a) {
+    const o = list("uvix:orders").find((x) => x && x.id === a.ref && !x.deletedAt), old = o && answered(o, list("uvix:transactions"), a.at);
+    if (!old) return askSum(a);
+    a.status = "done"; put(a); return say(a.chatId, oldText(old));
+  }
   const matCore = (a, emp, body) => atomic.run(() => {
     const os = list("uvix:orders"), x = os.find((y) => y && y.id === a.ref && !y.deletedAt); if (!x) fail(404, "Buyurtma topilmadi");
-    const was = snapshot(x), what = setMaterial(x, body, { by: emp.name, at: now().toISOString(), txs: list("uvix:transactions") });
-    write("uvix:orders", os); Object.assign(a, { status: "done", doneAt: now().toISOString(), was }); put(a);
+    const txs = list("uvix:transactions"), old = answered(x, txs, a.at); if (old) { a.status = "done"; put(a); return { old }; }
+    const was = snapshot(x), what = setMaterial(x, body, { by: emp.name, at: now().toISOString(), txs });
+    write("uvix:orders", os); Object.assign(a, { status: "done", doneAt: now().toISOString(), was, matAt: x.matAt }); put(a);
     audit(emp.name, `Kassa boti: ${x.orderNumber} — ${what}`); return x;
   });
   function saveMat(a, emp, body) {
     try {
       const o = matCore(a, emp, body);
-      sessions.delete(a.chatId);
+      sessions.delete(a.chatId); if (o.old) return say(a.chatId, oldText(o.old));
       const t = body.state === "none" ? "Belgilandi: bu ishda bizning material yo'q." : body.state === "has" ? "Belgilandi: material bor, summasi kutilyapti. Keyin eslataman." : `✅ Material: <b>${fmt(o.materialSum)}</b>\nXaridning o'zini yozib shu ishga bog'lasangiz, hisobda o'sha summa turadi.`;
       return say(a.chatId, t, [[btn("↩ Bekor", B(a, "u"))]]);
     } catch (e) { if (!e.status) throw e; return say(a.chatId, `❌ ${esc(e.message)}`); }
@@ -390,7 +398,7 @@ function createCashAsk(c) {
       }
       Object.assign(a, { status: "open", bound: [], pick: [], pickOpts: null }); put(a);
     } else if (a.kind === "nomat") {
-      atomic.run(() => { const os = list("uvix:orders"), o = os.find((x) => x && x.id === a.ref && !x.deletedAt); if (!o) fail(404, "Buyurtma topilmadi"); restore(o, a.was, now().toISOString()); write("uvix:orders", os); a.status = "open"; put(a); });
+      atomic.run(() => { const os = list("uvix:orders"), o = os.find((x) => x && x.id === a.ref && !x.deletedAt); if (!o) fail(404, "Buyurtma topilmadi"); if (a.matAt && o.matAt !== a.matAt) fail(409, "Bu javob keyin boshqa joyda o'zgartirilgan, bekor qilinmadi"); restore(o, a.was, now().toISOString()); write("uvix:orders", os); a.status = "open"; put(a); });
     }
   }
   async function undo(a, emp) {
@@ -440,7 +448,7 @@ function createCashAsk(c) {
     if (act === "z" && mat && arr(a.pick).length > 1) { a.parts = []; return askPart(a, emp); }
     if (act === "y" && mat && arr(a.parts).length && a.parts.reduce((s, p) => s + p.amount, 0) === a.amount && a.parts.every((p) => p.amount > 0)) return bindMat(a, emp, a.parts);
     if (act === "nm" && a.kind === "nomat") return saveMat(a, emp, { state: "none" });
-    if (act === "mh" && a.kind === "nomat") return askSum(a);
+    if (act === "mh" && a.kind === "nomat") return startSum(a);
     if (act === "mu" && a.kind === "nomat") return saveMat(a, emp, { state: "has" });
     if (act === "ml" && a.kind === "nomat") { a.status = "done"; put(a); return say(chatId, `Mayli. ${WAIT_DAYS} kunda yozilmasa, kechqurun eslataman.`); }
     if (act === "j" && a.kind === "join") {

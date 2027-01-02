@@ -100,6 +100,12 @@ async def main():
         await T("no-save").click(); await d.wait_for_timeout(1800)
         k = next(x for x in kv("uvix:orders", adm) if x.get("title") == "Kovrik")
         ok("to'lov bilan: 200 000 naqd — fakt", len(k["payments"]) == 1 and k["payments"][0]["amount"] == 200000 and k["payments"][0].get("fact", {}).get("by") == "cash", k["payments"])
+        # Puli bilan ochilgan zakazda ham «Materiali bormi?»; bu orada boshqa joyda berilgan javobni karta bosmaydi
+        mk = lambda: next(x for x in kv("uvix:orders", adm) if x["id"] == k["id"])
+        ok("zakaz puli bilan ochilganda «Materiali bormi?»", await T("mat-ask").count() == 1 and "Yangi Mijoz" in await T("mat-ask").inner_text())
+        await T("mat-yes").click(); await T("mat-sum").fill("90000"); api(f"/api/orders/{k['id']}/material", {"state": "none"}, adm, "PUT")
+        if await T("mat-save").count(): await T("mat-save").click()
+        await d.wait_for_timeout(1200); ok("boshqa joydagi javob asos bo'lib qoldi, savol yopildi", bool(mk().get("matNone")) and not mk().get("materialSum") and await T("mat-ask").count() == 0, mk())
         await T("dk-more").click(); await d.wait_for_timeout(700)
         ok("kartada «Qisman to'langan», chat ulanmagan", "Qisman" in await T("order-basis").inner_text() and await T("order-tg-link").count() == 1)
         await T("order-tg-link").click(); await d.wait_for_timeout(1200)

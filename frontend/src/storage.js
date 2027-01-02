@@ -654,13 +654,15 @@ export const fetchSalesConfig = () => apiReq("/sales/config").then((d) => (d.con
 export const saveSalesConfig = (cfg) => apiReq("/sales/config", "PUT", cfg).then((d) => (d.config ? { ...d.config, fx: d.fx || null } : d.config));
 export const saveQuote = (leadId, body) => apiReq(`/quotes/${encodeURIComponent(leadId)}`, "PUT", body);
 export const createQuote = (body) => apiReq("/quotes", "POST", body);
-export const convertQuote = (body) => apiReq("/quotes/convert", "POST", body);
+// Zakaz puli bilan birga ochilsa ham «Materiali bormi?» so'raladi
+export const convertQuote = (body) => thenAsk(apiReq("/quotes/convert", "POST", body), paidOrders);
 // 191: naqd «Boshqa kirim» → buyurtma to'lovi (va bekor qilish)
 // 197: davrda yozishgan chatlar — [{ chatId, last, n }]
 export const fetchActiveChats = (from, to) => apiReq(`/chat-tools/active?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((d) => d.chats || []);
 // «Materiali bormi?» — to'lov buyurtmaga bog'langach so'raladi (components/MaterialAsk.jsx). Javobni o'zi o'zgartirmaydi
 export const askMaterial = (ids) => { const l = [...new Set((ids || []).filter(Boolean).map(String))]; if (l.length) window.dispatchEvent(new CustomEvent("uvix:mat-ask", { detail: l })); };
 export const holdMaterialAsk = (n) => window.dispatchEvent(new CustomEvent("uvix:mat-hold", { detail: n }));
+const paidOrders = (r) => (r?.orders || [r?.order]).filter((o) => (o?.payments || []).some((p) => p && !p.deletedAt && Number(p.amount) > 0)).map((o) => o.id);
 const thenAsk = (p, ids) => p.then((r) => { askMaterial(ids(r)); return r; });
 export const saveOrderMaterial = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/material`, "PUT", body);
 export const linkCashIncome = (incomeId, orderId) => thenAsk(apiReq("/kassa/income/link", "POST", { incomeId, orderId }), () => [orderId]);
@@ -680,7 +682,7 @@ export const putOrdersView = (prefs) => apiReq("/me/orders-view", "PUT", { prefs
 // Avans kam — rahbarga so'rov (Telegram'da tasdiqlanadi)
 export const requestQuoteOrder = (body) => apiReq("/quotes/request", "POST", body);
 export const fetchQuoteRequests = () => apiReq("/quotes/requests");
-export const decideQuoteRequest = (id, action) => apiReq(`/quotes/requests/${encodeURIComponent(id)}/${action}`, "POST", {});
+export const decideQuoteRequest = (id, action) => thenAsk(apiReq(`/quotes/requests/${encodeURIComponent(id)}/${action}`, "POST", {}), paidOrders);
 export const payOrdersBatch = (body) => thenAsk(apiReq("/orders/pay-batch", "POST", body), (r) => (r.orders || []).map((o) => o.id));
 export const setOrderStage = (id, stage) => apiReq(`/orders/${encodeURIComponent(id)}/stage`, "POST", { stage });
 export const assignOrderTask = (id, body) => apiReq(`/orders/${encodeURIComponent(id)}/task`, "POST", body);

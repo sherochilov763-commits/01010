@@ -131,7 +131,7 @@ export default function TgKassa() {
       await refresh();
     } catch (e) {
       buzz("error");
-      if (e.code === "answered") { close(); setTab("open"); await refresh(); setErr("Bu savolga botda javob berilgan."); } else { setErr(e.message); if (e.code === "exists") setC((o) => ({ ...o, exists: true })); }
+      if (e.code === "answered") { close(); setTab("open"); await refresh(); setErr("Bu savolga boshqa joyda javob berilgan."); } else { setErr(e.message); if (e.code === "exists") setC((o) => ({ ...o, exists: true })); }
     }
     lock.current = false; setBusy(false);
   }
@@ -151,7 +151,7 @@ export default function TgKassa() {
   const askMat = (list, step, fromOpen) => { begin("out", { mat: list, fromOpen }); setSteps([step]); };
   const finish = () => { const { fromOpen, has } = done; haptic(); if (has?.length) return askMat(has, "has", fromOpen); if (fromOpen) setTab("open"); close(); };
   const matNext = () => { const rest = c.mat.slice(1); if (rest.length) return askMat(rest, "has", c.fromOpen); if (c.fromOpen) setTab("open"); close(); };
-  const matSay = (state) => save("has", { id: c.mat[0].id, state, amount: c.s, op: `${c.op}${state}` }, null, matNext);
+  const matSay = (state) => save("has", { id: c.mat[0].id, had: !!c.mat[0].has, state, amount: c.s, op: `${c.op}${state}` }, null, matNext);
 
   const cls = `ks${light ? " light" : ""}`;
   if (gate) return <div className={cls}><style>{CSS}</style><div className="ks-gate" data-testid="tk-gate" role="status">{gate === "init" ? "Yuklanmoqda…" : <div><b>UVIX kassa</b>{gate}</div>}</div></div>;
@@ -192,7 +192,7 @@ export default function TgKassa() {
             <div className="ks-r"><Av name={o.title} src={o.avatar} pic={o.pic} /><span><b>{o.title}</b><small>{o.text}</small><small>{o.when}</small></span>{o.sum > 0 && <span className={`s n ${o.kind === "in" ? "a" : o.kind === "mat" ? "z" : ""}`}>{o.kind === "in" ? "+" : o.kind === "mat" ? "−" : ""}{fmt(o.sum)}</span>}</div>
             <div className="two">
               {o.kind === "wait" && <button type="button" className="p" onClick={() => askMat([{ id: o.id, name: o.title, avatar: o.avatar }], "hasSum", true)}>{o.has ? "Summasini yozish" : "Bor"}</button>}
-              {o.kind === "wait" && !o.has && <button type="button" disabled={busy} onClick={() => { setC(null); save("has", { id: o.id, state: "none", op: opId() }); }}>Material kerak emas</button>}
+              {o.kind === "wait" && !o.has && <button type="button" disabled={busy} onClick={() => { setC(null); save("has", { id: o.id, had: !!o.has, state: "none", op: opId() }); }}>Material kerak emas</button>}
               {(o.kind === "in" || o.kind === "what") && <button type="button" className="p" onClick={() => { const x = { s: o.sum, ask: o.id, d: o.date || d.today, line: o.line }; begin("in", x); openWho(x); setSteps(["who"]); }}>{o.kind === "in" ? "Kimdanligini tanlash" : "Pul oldim"}</button>}
               {o.kind === "mat" && <button type="button" className="p" onClick={() => { const x = { s: o.sum, ask: o.id, d: o.date || d.today, line: o.line, t: "Material" }; begin("out", x); openWorks(x); setSteps(["mat"]); }}>Buyurtmasini tanlash</button>}
               {o.kind === "what" && <><button type="button" className="p" onClick={() => { begin("out", { s: o.sum, ask: o.id, line: o.line }); setSteps(["type"]); }}>Rasxod</button><button type="button" disabled={busy} onClick={() => { setC(null); save("skip", { ask: o.id, op: opId() }); }}>Hech narsa</button></>}
