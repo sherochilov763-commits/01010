@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { kindOf, parseGrid, typeOf } from "../../frontend/src/lib/payme.js";
+import { isApart, kindOf, parseGrid, typeOf } from "../../frontend/src/lib/payme.js";
 const breq = createRequire(new URL("../../backend/package.json", import.meta.url));
 const { createAtomic } = breq("./atomic.js"), Database = breq("better-sqlite3");
 const H = ["Дата платежа", "Время платежа", "Тип операции", "Имя поставщика", "Сумма платежа", "Состояние чека", "Комментарий к платежу", "Категория", "Номер карты"];
@@ -69,6 +69,13 @@ test("tur: bir nechta to'lov birdan; odam uchun eslab qolinadi, lekin izohi aniq
   const t = setup(), a = (await imp(t, "8313", L("20-12-2026", "10:15", 1, { n: "Ali" }), L("21-12-2026", "10:15", 2, { n: "Ali" }), L("21-12-2026", "11:15", 3, { n: "Vali" }), L("21-12-2026", "12:15", 4, { n: "Ali", in: 1 }))).data.rows, k = (b, w) => t.call("PUT /api/payme/kind", b, w);
   const r = (await k({ ids: [a[0].id, a[1].id], kind: "oylik", who: "Ali" })).data; assert.equal(r.marked, 2); assert.deepEqual(r.rules, { Ali: "oylik" }); assert.deepEqual(r.rows.map((x) => x.kind), ["oylik", "oylik", null, null]);
   assert.equal((await k({ ids: [a[2].id], kind: "oylik", who: "Ali" })).code, 400); assert.equal((await k({ ids: [a[3].id], kind: "oylik" })).code, 400); assert.equal((await k({ ids: ["yoq", a[2].id], kind: "oylik" })).code, 400); assert.equal((await k({ ids: [a[2].id], kind: "xx" })).code, 400); assert.equal((await k({ ids: [a[2].id], kind: "oylik" }, "m")).code, 403);
-  const ru = { Ali: "oylik", "Перевод на карту": "taksi" }; assert.deepEqual([{ n: "Ali" }, { n: "Ali", c: "Kraska" }, { n: "Ali", c: "Ali qarz" }, { n: "Ali", kind: "ai" }, { n: "Перевод на карту" }, { n: "constructor" }].map((x) => typeOf(x, ru)), ["oylik", "kraska", "boshqa", "ai", "boshqa", "boshqa"]);
+  const ru = { Ali: "oylik", "Перевод на карту": "taksi" }; assert.deepEqual([{ n: "Ali" }, { n: "Ali", c: "Kraska" }, { n: "Ali", c: "Ali qarz" }, { n: "Ali", kind: "ai" }, { n: "Перевод на карту" }, { n: "constructor" }].map((x) => typeOf(x, ru)), ["oylik", "kraska", "qarz", "ai", "boshqa", "boshqa"]);
   assert.deepEqual((await k({ ids: [a[0].id], kind: "boshqa", who: "Ali" })).data.rules, {});
+});
+test("rahbar, boshqa yo'nalish, qarz — faqat izoh bilan va bittalab; bank yechgani izohsiz ham bo'ladi", async () => {
+  const t = setup(), a = (await imp(t, "8313", L("20-12-2026", "10:15", 1, { n: "Ali" }), L("21-12-2026", "10:15", 2, { n: "UB AVTOSPISANIE APT", k: "Кредит" }))).data.rows, k = (b) => t.call("PUT /api/payme/kind", b), id = a[0].id;
+  for (const kind of ["rahbar", "yon", "qarz"]) { assert.equal((await k({ ids: [id], kind })).code, 400); assert.equal((await k({ ids: [id], kind, note: "  " })).code, 400); assert.equal((await k({ ids: [id], kind, note: "Aka", who: "Ali" })).code, 400); }
+  assert.deepEqual((({ kind, note }) => [kind, note])((await k({ ids: [id], kind: "yon", note: " Aka puli " })).data.rows[0]), ["yon", "Aka puli"]);
+  assert.equal((await k({ ids: [id], kind: "oylik" })).data.rows[0].note, ""); assert.equal((await k({ ids: [a[1].id], kind: "bank" })).code, 200);
+  assert.equal(typeOf(a[1]), "bank"); assert.deepEqual(["yon", "qarz", "rahbar", "bank"].map(isApart), [true, true, false, false]);
 });
